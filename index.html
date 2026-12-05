@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 경영관리</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-<link rel="stylesheet" href="css/common.css?v=3.11.3">
+<link rel="stylesheet" href="css/common.css?v=3.13.0">
 <style>
   :root {
     --bg:        #F2F4F7;
@@ -271,12 +271,12 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=3.11.3"></script>
-<script src="js/common.js?v=3.11.3"></script>
-<script src="js/auth.js?v=3.11.3"></script>
-<script src="js/cmn-drive.js?v=3.11.3"></script>
-<script src="js/calc.js?v=3.11.3"></script>
-<script src="js/nav.js?v=3.11.3"></script>
+<script src="js/schema.js?v=3.13.0"></script>
+<script src="js/common.js?v=3.13.0"></script>
+<script src="js/auth.js?v=3.13.0"></script>
+<script src="js/cmn-drive.js?v=3.13.0"></script>
+<script src="js/calc.js?v=3.13.0"></script>
+<script src="js/nav.js?v=3.13.0"></script>
 <script>
 // ── 설정 ──────────────────────────────────────────────────────
 
@@ -413,6 +413,8 @@ async function render() {
     const revenues  = toObjects(revRows).filter(r=>okPrj.has(r.project_id));
     const costs     = toObjects(costRows).filter(c=>okPrj.has(c.project_id));
     const fixed     = toObjects(fixRows);
+    // v3.13.0: 부가세 알림은 부가세 시트 행이 없는 분기도 납부 일정(calc.js vatSchedule·vatNextDue)으로 안내한다 — 자금수지·월마감 리포트와 같은 계산
+    const vatCtxD = {vats:vatList, revs:revenues, costs:costs, fixedTax:fixed.filter(f=>f.fixed_id&&f.has_tax_invoice==='Y')};
     const dashboard = toObjects(dashRows);
     const estimates = toObjects(estRows);
 
@@ -468,11 +470,11 @@ async function render() {
         if (d >= 0 && d <= 7) addAlert('red', `마감 D-${d} ⚠️`, `${p.project_name} (${p.end_date} 종료)`);
       }
     });
-    vatList.filter(v => v.status !== '납부완료' && (num(v.estimated_payment)||0) > 0).forEach(v => {
-      const due = parseDate(v.due_date);
+    vatSchedule(vatCtxD, kstToday.slice(0,7), (Number(kstToday.slice(0,4))+1)+'-12').filter(v => !v.paid && v.due >= kstToday).forEach(v => {
+      const due = parseDate(v.due);
       if (due) {
         const d = diffDays(todayDate, due);
-        if (d >= 0 && d <= 30) addAlert('amber', `부가세 납부 D-${d}`, `${v.memo||v.quarter_code} · ${won(v.estimated_payment)} (기한 ${v.due_date})`);
+        if (d >= 0 && d <= 30) addAlert('amber', `부가세 납부 D-${d}`, `${v.name} · ${won(v.amount)} (기한 ${v.due} · 추정)`);
       }
     });
     revenues.filter(r => r.is_received === 'N' && r.cash_recv_date).forEach(r => {
@@ -536,9 +538,8 @@ async function render() {
     const agingCnt=agingList.length;
     const agingAmt=agingList.reduce((t,r)=>t+(num(r.cash_recv_amt)||0),0);
     const csvDone=dashboard.some(d=>d.year_month===prevYmStr&&d.act_balance);
-    const vatSoonAll=vatList.filter(v=>v.status!=='납부완료'&&(num(v.estimated_payment)||0)>0&&v.due_date>=todayStr2).sort((a,b)=>a.due_date.localeCompare(b.due_date));
-    const vatSoon=vatSoonAll.length?vatSoonAll[0]:null;
-    const vatD=vatSoon?diffDays(today(),parseDate(vatSoon.due_date)):null;
+    const vatSoon=vatNextDue(vatCtxD,todayStr2);   // v3.13.0: 부가세 시트 행이 없어도 납부 일정으로 계산
+    const vatD=vatSoon?diffDays(today(),parseDate(vatSoon.due)):null;
     const s02U=estimates.reduce((m,e)=>(e.updated_at||'')>m?e.updated_at:m,'');
     const s09U=dashboard.reduce((m,d)=>(d.updated_at||'')>m?d.updated_at:m,'');
     const recalcNeeded=s09U&&s09U>s02U;
@@ -551,7 +552,7 @@ async function render() {
     const payDue=costs.filter(c=>c.invoice_date&&!c.pay_actual_date&&c.payment_date&&c.payment_date<todayStr2);
     closeItems+=ci(payDue.length===0,payDue.length?`미지급금 <b>${payDue.length}건</b> (${wonFull(payDue.reduce((t,c)=>t+costTot2(c),0))} · VAT 포함) — 지급예정 경과`:'미지급금 없음 (누계)','cashflow.html',payDue.length>0);
     closeItems+=ci(agingCnt===0,agingCnt?`미수금 <b>${agingCnt}건</b> (${wonFull(agingAmt)} · VAT 포함) — 수금예정일 경과`:'미수금 없음 (누계)','cashflow.html',agingCnt>0);
-    if(vatSoon&&vatD!==null&&vatD<=30) closeItems+=ci(false,`부가세 ${vatSoon.memo||vatSoon.quarter_code} 납부 D-${vatD} (${wonFull(vatSoon.estimated_payment)})`,'vat.html',true);
+    if(vatSoon&&vatD!==null&&vatD<=30) closeItems+=ci(false,`부가세 ${vatSoon.name} 납부 D-${vatD} (${wonFull(vatSoon.amount)} · 추정)`,'vat.html',true);
     closeItems+=ci(!recalcNeeded,recalcNeeded?'추정 자금수지 재계산 권고 (실적 업로드 이후 미실행)':`추정 자금수지 최신 (${s02U?s02U.slice(0,10):'미실행'} 재계산)`,'cashflow.html',recalcNeeded);
     const closeHtml=`
       <div style="background:var(--surface);border-radius:12px;padding:14px 16px;border:1px solid var(--border);box-shadow:0 1px 4px rgba(0,0,0,.08);margin-bottom:14px">

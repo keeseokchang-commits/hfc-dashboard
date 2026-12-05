@@ -217,3 +217,124 @@ function calcSumMatch(amts,txnAmt,tol){
   const sum=a.reduce((s,x)=>s+x,0), diff=sum-t;
   return {count:a.length,sum,txnAmt:t,diff,tol:T,ok:a.length>=2&&t>0&&Math.abs(diff)<=T};
 }
+
+// ══ 부가세 계산 (v3.12.0, vat.html 에서 이관 — SSOT, DOM 무관 순수 함수) ══════════════════════
+// 같은 분기에 대해 부가세 화면·자금수지·월마감 리포트·대시보드가 같은 금액을 보도록 계산을 한 곳에 둔다.
+// ctx = { vats: S13 행 배열, revs: S04(재무 대상 프로젝트만), costs: S05(같은 기준), fixedTax: S06 중 has_tax_invoice==='Y' }
+// y(연도)는 항상 명시한다(화면 기본 연도는 호출하는 화면이 정한다).
+const VAT_QORD=['1P','1F','2P','2F'];
+function vatHas(x){return String(x??'').trim()!=='';}
+function vatLocked(v){return !!v&&v.status==='납부완료';}
+function vatNum(x){return parseInt(String(x??'').replace(/,/g,'').trim())||0;}
+function vatBuildQ(y){
+  const n=y+1;
+  return {'1P':{name:'1기 예정',months:[y+'-01',y+'-02',y+'-03'],due:y+'-04-25',payYm:y+'-04'},
+  '1F':{name:'1기 확정',months:[y+'-04',y+'-05',y+'-06'],due:y+'-07-25',payYm:y+'-07'},
+  '2P':{name:'2기 예정',months:[y+'-07',y+'-08',y+'-09'],due:y+'-10-25',payYm:y+'-10'},
+  '2F':{name:'2기 확정',months:[y+'-10',y+'-11',y+'-12'],due:n+'-01-25',payYm:n+'-01'}};
+}
+function vatFind(ctx,code,y){return (ctx.vats||[]).find(x=>x.quarter_code===code&&String(x.year||'2026')===String(y));}
+// v2.9.27: vat_amt가 명시적으로 0인 경우(계산서 없음, 사업소득형·급여형 매입)를 "값 없음"으로 오인해
+// amount*10%로 폴백 계산하던 결함 수정 — 이 폴백은 vat_amt 필드 자체가 비어있을 때만 적용해야 한다.
+function vatAmtOf(r,base){
+  const raw=(r.vat_amt??'').toString().trim();
+  if(raw!=='') return vatNum(r.vat_amt);
+  return Math.round((parseInt(r[base])||0)*.1);
+}
+// 예정 분기의 신고 방식. 확정 분기는 항상 직접 신고. 비어 있으면 「신고」(구 행 호환)
+function vatFtOf(ctx,code,y){ if(code[1]!=='P') return '신고'; const v=vatFind(ctx,code,y); return v&&v.filing_type==='고지'?'고지':'신고'; }
+// 분기 자체의 매출·매입(S04·S05·고정비) 집계
+function vatBaseQ(ctx,code,y){
+  const q=vatBuildQ(y)[code];
+  const sRows=(ctx.revs||[]).filter(r=>q.months.includes(r.year_month));
+  const pRows=(ctx.costs||[]).filter(c=>q.months.includes(c.year_month));
+  // v2.9.22: 프로젝트 매입(S05)에 안 걸리는 기타경비(임대료·통신비 등) 중 세금계산서 수취분을 매입세액에 합산.
+  const fxRows=(ctx.fixedTax||[]).filter(f=>q.months.includes(f.year_month));
+  const sVat=sRows.reduce((s,r)=>s+vatAmtOf(r,'tax_invoice_amt'),0);
+  const pVatPrj=pRows.reduce((s,c)=>s+vatAmtOf(c,'amount'),0);
+  const pVatFx=fxRows.reduce((s,f)=>s+(vatNum(f.vat_amt)||0),0);
+  return {sVat,pVat:pVatPrj+pVatFx,pVatPrj,pVatFx,sRows,pRows,fxRows};
+}
+// 그 밖의 공제매입세액(카드·현금영수증 등): 입력값 우선, 없으면 직전 분기 입력값으로 예상(납부완료 분기는 예상 안 함)
+function vatOther(ctx,code,y){
+  const v=vatFind(ctx,code,y);
+  if(v&&vatHas(v.other_deduct_vat)) return {val:vatNum(v.other_deduct_vat),est:false};
+  if(vatLocked(v)) return {val:0,est:false};
+  let i=VAT_QORD.indexOf(code),yy=y;
+  for(let k=0;k<4;k++){ i--; if(i<0){i=3;yy--;} const pv=vatFind(ctx,VAT_QORD[i],yy);
+    if(pv&&vatHas(pv.other_deduct_vat)&&vatNum(pv.other_deduct_vat)>0) return {val:vatNum(pv.other_deduct_vat),est:true}; }
+  return {val:0,est:false};
+}
+// 신고서 기준 분기 세액(매출−매입−카드 등). 납부완료 분기는 신고 시점 저장값 사용
+function vatEff(ctx,code,y){
+  const v=vatFind(ctx,code,y),b=vatBaseQ(ctx,code,y),o=vatOther(ctx,code,y),locked=vatLocked(v);
+  const s=locked?(vatNum(v.sales_vat)||0):b.sVat, p=locked?(vatNum(v.purchase_vat)||0):b.pVat;
+  return {b,o,locked,s,p,net:s-p-o.val};
+}
+// 예정고지 예상액: 직전 반기 세액 합계의 1/2, 천원 미만 버림, 50만원 미만이면 소액부징수 0. 실제 고지액은 납부 입력으로 덮어쓴다
+function vatNoticeEst(ctx,code,y){
+  const h=code[0];
+  const a=h==='1'?vatEff(ctx,'2P',y-1):vatEff(ctx,'1P',y), c=h==='1'?vatEff(ctx,'2F',y-1):vatEff(ctx,'1F',y);
+  const t=a.net+c.net; if(t<=0) return 0;
+  const e=Math.floor(t/2/1000)*1000; return e<500000?0:e;
+}
+function vatCalcQ(ctx,code,y){
+  const e=vatEff(ctx,code,y),b=e.b,o=e.o,v=vatFind(ctx,code,y)||{};
+  const isP=code[1]==='P',ft=vatFtOf(ctx,code,y);
+  let net=e.net,deduct=0,deductNote='',scope='분기',notice=0,pay=0,refund=0,carryAuto=0;
+  if(isP){
+    if(ft==='고지'){ notice=vatNoticeEst(ctx,code,y); pay=notice; scope='고지'; }
+    else { pay=Math.max(0,net); refund=Math.max(0,-net); }
+  }else{
+    const pc=code[0]+'P',pft=vatFtOf(ctx,pc,y),pe=vatEff(ctx,pc,y),pv=vatFind(ctx,pc,y)||{};
+    if(pft==='고지'){
+      scope='반기'; net=pe.net+e.net;
+      carryAuto=(vatLocked(pv)&&vatNum(pv.actual_payment))?vatNum(pv.actual_payment):vatNoticeEst(ctx,pc,y);
+      deductNote='예정고지 기납부';
+    }else{
+      carryAuto=Math.max(0,-pe.net); deductNote='예정신고 미환급';
+    }
+    deduct=vatHas(v.carry_offset)?vatNum(v.carry_offset):carryAuto;
+    const r=net-deduct; pay=Math.max(0,r); refund=Math.max(0,-r);
+  }
+  return {sVat:b.sVat,pVat:b.pVat,pVatPrj:b.pVatPrj,pVatFx:b.pVatFx,sRows:b.sRows,pRows:b.pRows,fxRows:b.fxRows,
+    other:o.val,otherEst:o.est,net,deduct,deductNote,scope,ft,notice,pay,refund,carryAuto};
+}
+
+// ══ 부가세 납부 일정 (v3.13.0, 설계서 cash-vat-unified-design-v0.1 §3-1) ══════════════════════════
+// 부가세 시트(S13)에 분기 행이 없어도(버튼을 누르지 않아도) 납부 예정 분기를 계산에 포함하기 위한 공통 일정 산출.
+// 자금수지(추정 재계산·배너)·월마감 리포트·대시보드 알림이 모두 이 함수 하나를 쓴다(같은 분기는 같은 금액).
+//   납부 완료(납부일 있음): 실납부액(0원은 0원 그대로, 칸이 비었을 때만 저장된 예상액), 납부일이 속한 달에 반영
+//   납부 예정(그 외, 행 유무 무관): 현재 매출·매입으로 계산한 예상 납부액(vatCalcQ), 납부 기한이 속한 달에 반영
+// fromYm~toYm(YYYY-MM): 현금이 나가는 달이 이 범위에 드는 분기만 돌려준다. 금액 0원(환급 포함)은 제외한다.
+const VAT_FIRST_YEAR=2026;   // 시스템 사용 시작 연도(부가세 화면 연도 선택과 동일) — 그 이전 분기는 만들지 않는다
+function vatSchedule(ctx,fromYm,toYm){
+  const out=[];
+  const y0=Math.max(VAT_FIRST_YEAR,Number(String(fromYm).slice(0,4))-1), y1=Number(String(toYm).slice(0,4));
+  for(let y=y0;y<=y1;y++){
+    const Q=vatBuildQ(y);
+    for(const code of VAT_QORD){
+      const q=Q[code], v=vatFind(ctx,code,y);
+      const paid=!!(v&&(vatHas(v.paid_date)||vatLocked(v)));
+      let amount,date,refund=0,c=null;
+      if(paid){
+        amount=vatHas(v.actual_payment)?vatNum(v.actual_payment):vatNum(v.estimated_payment);
+        date=vatHas(v.paid_date)?String(v.paid_date).slice(0,10):q.due;
+      }else{
+        c=vatCalcQ(ctx,code,y); amount=c.pay; refund=c.refund; date=q.due;
+      }
+      const ym=date.slice(0,7);
+      if(ym<fromYm||ym>toYm) continue;
+      if(!amount) continue;
+      out.push({id:`VAT-${y}-${code}`,year:y,code,name:q.name,due:q.due,date,ym,amount,paid,est:!paid,refund,
+        ft:vatFtOf(ctx,code,y),scope:c?c.scope:'',deductNote:c?c.deductNote:'',label:`${y} ${code} 부가세`});
+    }
+  }
+  return out.sort((a,b)=>a.date.localeCompare(b.date));
+}
+// 아직 내지 않은 가장 가까운 납부 예정(오늘 이후 기한) — 대시보드 알림·자금수지 배너용. 환급·0원 분기는 건너뛴다.
+function vatNextDue(ctx,today){
+  const y=Number(String(today).slice(0,4));
+  const list=vatSchedule(ctx,today.slice(0,7),(y+1)+'-12').filter(x=>!x.paid&&x.due>=today);
+  return list.sort((a,b)=>a.due.localeCompare(b.due))[0]||null;
+}
