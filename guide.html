@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>HFC 업무 안내</title>
-<link rel="stylesheet" href="css/common.css?v=3.16.0">
+<link rel="stylesheet" href="css/common.css?v=3.16.2">
 <style>
   :root{--bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;--border:#E2E8F0;--text:#1A202C;--text2:#4A5568;--text3:#A0AEC0;--blue:#2563EB;--blue-lt:#EBF4FF;--green:#059669;--green-lt:#ECFDF5;--amber:#D97706;--amber-lt:#FFFBEB;--red:#DC2626;--red-lt:#FEF2F2;--nav-h:56px;--radius:12px;--shadow:0 1px 4px rgba(0,0,0,.08)}
   *{box-sizing:border-box;margin:0;padding:0}
@@ -76,7 +76,7 @@
     .main{max-width:680px;padding:20px 24px 24px}
   }
   @media(max-width:767px){.side-nav{display:none}}
-  /* v3.16.0 손익 표: 제목 가운데, 금액 오른쪽, 구분 왼쪽, 비고(짧은 값) 가운데 */
+  /* v3.16.2 손익 표: 제목 가운데, 금액 오른쪽, 구분 왼쪽, 비고(짧은 값) 가운데 */
   .pl-t{width:100%;border-collapse:collapse;font-size:12px}
   .pl-t.dtable th{text-align:center;white-space:nowrap}
   .pl-t td.l{text-align:left}.pl-t td.l.sub{color:var(--text2);padding-left:14px}
@@ -84,10 +84,11 @@
   .pl-t td.c{text-align:center;color:var(--text3);white-space:nowrap}
   .pl-t tr.pl-sum td{font-weight:700;border-top:2px solid var(--border)}
 
-  /* v3.16.0 업무 안내 */
-  .gd-chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;position:sticky;top:52px;background:var(--bg);padding:6px 0;z-index:5}
-  .gd-chip{padding:7px 12px;border-radius:16px;border:1px solid var(--border);background:var(--surface);font-size:12px;color:var(--text2);cursor:pointer;text-decoration:none}
-  .gd-chip.on{background:var(--blue);color:#fff;border-color:var(--blue)}
+  /* v3.16.2 업무 안내 */
+  .gd-tabs{margin:-14px -14px 12px;position:sticky;top:52px;z-index:5}
+  @media(min-width:768px){.gd-tabs{margin:-20px -24px 14px}}
+  .gd-tabs .tab-btn{padding:13px 16px}
+  .gd-sec{display:none}.gd-sec.on{display:block}
   .gd-sec{margin-bottom:6px;scroll-margin-top:110px}
   .gd-sec h2{font-size:15px;margin:14px 0 4px}
   .gd-intro{font-size:12px;color:var(--text3);margin-bottom:10px}
@@ -129,22 +130,23 @@
 <nav class="side-nav"></nav>
 
 <main class="main">
-  <div class="gd-chips" id="gdChips"></div>
+  <div class="tab-nav gd-tabs" id="gdChips" role="tablist"></div>
   <div id="gdBody"></div>
 </main>
 
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=3.16.0"></script>
-<script src="js/common.js?v=3.16.0"></script>
-<script src="js/auth.js?v=3.16.0"></script>
-<script src="js/guide-data.js?v=3.16.0"></script>
-<script src="js/nav.js?v=3.16.0"></script>
+<script src="js/schema.js?v=3.16.2"></script>
+<script src="js/common.js?v=3.16.2"></script>
+<script src="js/auth.js?v=3.16.2"></script>
+<script src="js/guide-data.js?v=3.16.2"></script>
+<script src="js/nav.js?v=3.16.2"></script>
 <script>
 const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function renderGuide(){
-  document.getElementById('gdChips').innerHTML=GUIDE.map(s=>`<a class="gd-chip" href="#${s.id}" data-sec="${s.id}">${esc(s.title.replace(/^[A-Z]\. /,s.id+' · '))}</a>`).join('');
+  const short={A:'사업 흐름',B:'매월 반복',C:'분기·연',D:'수시 업무',E:'인력 공급'};
+  document.getElementById('gdChips').innerHTML=GUIDE.map(s=>`<button class="tab-btn" role="tab" data-sec="${s.id}" onclick="showSec('${s.id}')">${s.id} · ${short[s.id]||esc(s.title)}</button>`).join('');
   document.getElementById('gdBody').innerHTML=GUIDE.map(s=>`
     <section class="gd-sec" id="${s.id}"><h2>${esc(s.title)}</h2><div class="gd-intro">${esc(s.intro)}</div>
     ${s.items.map(it=>`<div class="card gd-item" id="${it.id}">
@@ -156,10 +158,17 @@ function renderGuide(){
         <div class="gd-meta"><b>완료 기준</b>${esc(it.done)}</div>
         ${it.note?`<div class="gd-meta"><b>주의</b>${esc(it.note)}</div>`:''}
       </div></div>`).join('')}</section>`).join('');
-  const mark=()=>{ const h=(location.hash||'').slice(1).charAt(0); document.querySelectorAll('.gd-chip').forEach(c=>c.classList.toggle('on',c.dataset.sec===h)); };
-  window.addEventListener('hashchange',mark); mark();
-  if(location.hash){ const el=document.getElementById(location.hash.slice(1)); if(el) el.scrollIntoView(); }
+  window.addEventListener('hashchange',fromHash); fromHash();
 }
+// 탭 하나에 구분 하나만 표시한다(스크롤 대신 탭 이동). 주소의 #B 또는 #B5 형식을 받아 해당 탭을 열고, 항목이면 그 위치로 이동한다.
+function showSec(id,item){
+  if(!GUIDE.some(s=>s.id===id)) id=GUIDE[0].id;
+  document.querySelectorAll('.gd-sec').forEach(e=>e.classList.toggle('on',e.id===id));
+  document.querySelectorAll('#gdChips .tab-btn').forEach(b=>b.classList.toggle('active',b.dataset.sec===id));
+  try{ history.replaceState(null,'','#'+(item||id)); }catch(e){}
+  if(item){ const el=document.getElementById(item); if(el) el.scrollIntoView(); } else window.scrollTo(0,0);
+}
+function fromHash(){ const h=(location.hash||'').slice(1); showSec(h?h.charAt(0):GUIDE[0].id,h.length>1?h:null); }
 window.addEventListener('load',renderGuide);
 </script>
 <script src="https://accounts.google.com/gsi/client" async defer onload="initOAuth()"></script>
