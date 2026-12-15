@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 월마감 리포트</title>
-<link rel="stylesheet" href="css/common.css?v=3.15.0">
+<link rel="stylesheet" href="css/common.css?v=3.16.0">
 <style>
   :root{--bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;--border:#E2E8F0;--text:#1A202C;--text2:#4A5568;--text3:#A0AEC0;--blue:#2563EB;--blue-lt:#EBF4FF;--green:#059669;--green-lt:#ECFDF5;--amber:#D97706;--amber-lt:#FFFBEB;--red:#DC2626;--red-lt:#FEF2F2;--nav-h:56px;--radius:12px;--shadow:0 1px 4px rgba(0,0,0,.08)}
   *{box-sizing:border-box;margin:0;padding:0}
@@ -130,6 +130,7 @@
 
 <main class="main" style="max-width:900px">
   <div class="card" id="ctlCard">
+    <div style="font-size:12px;margin-bottom:8px"><a href="guide.html#B" style="color:var(--blue);text-decoration:none">📖 월마감 순서 보기 →</a></div>
     <div class="card-title">기준 잔액 <span style="font-size:11px;color:var(--text3);font-weight:400">통장 앱에서 본 현재 잔액을 넣으면 그날 이후의 입출금을 계산합니다</span></div>
     <div class="rp-ctl">
       <div><label>기준일</label><input class="fi" type="date" id="baseDate" onchange="recalc()"></div>
@@ -151,12 +152,12 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=3.15.0"></script>
-<script src="js/common.js?v=3.15.0"></script>
-<script src="js/auth.js?v=3.15.0"></script>
-<script src="js/calc.js?v=3.15.0"></script>
-<script src="js/payout.js?v=3.15.0"></script>
-<script src="js/nav.js?v=3.15.0"></script>
+<script src="js/schema.js?v=3.16.0"></script>
+<script src="js/common.js?v=3.16.0"></script>
+<script src="js/auth.js?v=3.16.0"></script>
+<script src="js/calc.js?v=3.16.0"></script>
+<script src="js/payout.js?v=3.16.0"></script>
+<script src="js/nav.js?v=3.16.0"></script>
 <script>
 let cutoff='',showDone=false;
 let D={},s10=[],skips={},items=[],okPrj=new Set(),prjName={},csvBal=null,usedCsv=false;
@@ -212,7 +213,7 @@ function buildItems(){
     add({id:'CARD-'+ym,dir:'out',grp:'고정비',date:d,label:'법인카드 남은 사용 예상',sub:'월 예산 '+won(st.budget)+' · 사용 '+won(st.used)+' (말일)',amt:st.remain,est:true}); });
   D.fix.forEach(f=>{ if(isCardBudget(f)) return; if(f.pay_actual_date||f.matched_txn_id) return; const a=num2(f.amount); if(!a) return;
     add({id:f.fixed_id,dir:'out',grp:'고정비',date:f.payment_date||mEnd(f.year_month),label:f.category||'고정비',sub:f.memo||'',amt:a,est:false}); });
-  // v3.15.0: 부가세는 부가세 시트의 행 유무와 관계없이 납부 일정(calc.js vatSchedule)으로 올린다 — 자금수지와 같은 함수·같은 금액.
+  // v3.16.0: 부가세는 부가세 시트의 행 유무와 관계없이 납부 일정(calc.js vatSchedule)으로 올린다 — 자금수지와 같은 함수·같은 금액.
   //  납부 예정 분기: 현재 매출·매입 기준 예상액(추정), 납기일에. 납부 완료 분기: 납부일이 기준일 이후면 실납부액을 그대로 올리고,
   //  기준일 이전이면 이미 통장 잔액에 반영된 돈이므로 합계에서 빼고 참고 문구로만 안내한다(이중 차감 방지).
   vatPaidRef=[]; { const bV=document.getElementById('baseDate').value||'0000-00-00', eV=document.getElementById('endDate').value||'2099-12-31';

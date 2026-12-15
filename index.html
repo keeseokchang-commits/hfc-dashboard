@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 경영관리</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-<link rel="stylesheet" href="css/common.css?v=3.15.0">
+<link rel="stylesheet" href="css/common.css?v=3.16.0">
 <style>
   :root {
     --bg:        #F2F4F7;
@@ -261,7 +261,8 @@
 <div class="notif-panel" id="notifPanel" role="dialog" aria-label="알림">
   <div class="notif-head">
     알림
-    <button class="btn-icon" onclick="closeNotif()" style="background:none">✕</button>
+    <span style="display:flex;gap:6px;align-items:center"><button id="notifClear" class="btn-icon" onclick="dismissAllAlerts()" style="background:none;width:auto;padding:0 8px;font-size:12px">모두 지우기</button>
+    <button class="btn-icon" onclick="closeNotif()" style="background:none">✕</button></span>
   </div>
   <div class="notif-list" id="notifList"></div>
 </div>
@@ -271,12 +272,12 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=3.15.0"></script>
-<script src="js/common.js?v=3.15.0"></script>
-<script src="js/auth.js?v=3.15.0"></script>
-<script src="js/cmn-drive.js?v=3.15.0"></script>
-<script src="js/calc.js?v=3.15.0"></script>
-<script src="js/nav.js?v=3.15.0"></script>
+<script src="js/schema.js?v=3.16.0"></script>
+<script src="js/common.js?v=3.16.0"></script>
+<script src="js/auth.js?v=3.16.0"></script>
+<script src="js/cmn-drive.js?v=3.16.0"></script>
+<script src="js/calc.js?v=3.16.0"></script>
+<script src="js/nav.js?v=3.16.0"></script>
 <script>
 // ── 설정 ──────────────────────────────────────────────────────
 
@@ -303,24 +304,49 @@ function pct(n) { return (parseFloat(n)||0).toFixed(1) + '%'; }
 // ── 알림 ─────────────────────────────────────────────────────
 const alerts = [];
 
-function addAlert(type, title, desc) {
-  alerts.push({ type, title, desc });
+// v3.16.0: 알림 삭제(사용자 요청 — 같은 알림이 계속 나옴). 알림은 데이터 조건에서 매번 새로 만들어지므로, 지운 알림의 「기준 키」를 이 브라우저에 기록해 숨긴다.
+//   키는 알림의 원인(프로젝트·월·분기 등)으로 만들어 날짜가 바뀌어도(D-n) 같은 알림으로 인식하고, 원인이 바뀌면(새 월·새 건) 다시 나타난다. 기록은 90일 지나면 정리한다.
+const DISMISS_KEY = 'hfc_notif_dismissed';
+function loadDismissed() { try { return JSON.parse(localStorage.getItem(DISMISS_KEY) || '{}') || {}; } catch (e) { return {}; } }
+function saveDismissed(m) { try { localStorage.setItem(DISMISS_KEY, JSON.stringify(m)); } catch (e) {} }
+let dismissed = loadDismissed();
+(function pruneDismissed() {
+  const lim = Date.now() - 90 * 86400000; let ch = false;
+  Object.keys(dismissed).forEach(k => { if (!(dismissed[k] > lim)) { delete dismissed[k]; ch = true; } });
+  if (ch) saveDismissed(dismissed);
+})();
+
+function addAlert(type, title, desc, key) {
+  alerts.push({ type, title, desc, key: key || (type + '|' + title + '|' + desc) });
 }
+const visibleAlerts = () => alerts.filter(a => !dismissed[a.key]);
 
 function renderNotif() {
   const list = document.getElementById('notifList');
-  if (!alerts.length) {
+  const vis = visibleAlerts();
+  const badge = document.getElementById('notifBadge');
+  const clr = document.getElementById('notifClear');
+  if (clr) clr.style.display = vis.length ? '' : 'none';
+  if (!vis.length) {
     list.innerHTML = '<div style="padding:24px;text-align:center;color:#A0AEC0;font-size:13px">알림이 없습니다</div>';
+    badge.style.display = 'none';
     return;
   }
-  list.innerHTML = alerts.map(a => `
-    <div class="notif-item ${a.type}">
-      <div class="ni-title">${a.title}</div>
-      <div class="ni-desc">${a.desc}</div>
+  list.innerHTML = vis.map((a, i) => `
+    <div class="notif-item ${a.type}" style="display:flex;gap:8px;align-items:flex-start">
+      <div style="flex:1;min-width:0"><div class="ni-title">${a.title}</div>
+      <div class="ni-desc">${a.desc}</div></div>
+      <button class="btn-icon" title="이 알림 지우기" aria-label="이 알림 지우기" style="background:none;flex:none;width:26px;height:26px;font-size:14px" onclick="dismissAlert(${i})">✕</button>
     </div>`).join('');
-  const badge = document.getElementById('notifBadge');
-  badge.textContent = alerts.length;
+  badge.textContent = vis.length;
   badge.style.display = 'flex';
+}
+function dismissAlert(i) {
+  const a = visibleAlerts()[i]; if (!a) return;
+  dismissed[a.key] = Date.now(); saveDismissed(dismissed); renderNotif();
+}
+function dismissAllAlerts() {
+  visibleAlerts().forEach(a => { dismissed[a.key] = Date.now(); }); saveDismissed(dismissed); renderNotif();
 }
 
 function openNotif()  {
@@ -413,7 +439,7 @@ async function render() {
     const revenues  = toObjects(revRows).filter(r=>okPrj.has(r.project_id));
     const costs     = toObjects(costRows).filter(c=>okPrj.has(c.project_id));
     const fixed     = toObjects(fixRows);
-    // v3.15.0: 부가세 알림은 부가세 시트 행이 없는 분기도 납부 일정(calc.js vatSchedule·vatNextDue)으로 안내한다 — 자금수지·월마감 리포트와 같은 계산
+    // v3.16.0: 부가세 알림은 부가세 시트 행이 없는 분기도 납부 일정(calc.js vatSchedule·vatNextDue)으로 안내한다 — 자금수지·월마감 리포트와 같은 계산
     const vatCtxD = {vats:vatList, revs:revenues, costs:costs, fixedTax:fixed.filter(f=>f.fixed_id&&f.has_tax_invoice==='Y')};
     const dashboard = toObjects(dashRows);
     const estimates = toObjects(estRows);
@@ -467,30 +493,30 @@ async function render() {
       const end = parseDate(p.end_date);
       if (end) {
         const d = diffDays(todayDate, end);
-        if (d >= 0 && d <= 7) addAlert('red', `마감 D-${d} ⚠️`, `${p.project_name} (${p.end_date} 종료)`);
+        if (d >= 0 && d <= 7) addAlert('red', `마감 D-${d} ⚠️`, `${p.project_name} (${p.end_date} 종료)`, 'end|' + p.project_id + '|' + p.end_date);
       }
     });
     vatSchedule(vatCtxD, kstToday.slice(0,7), (Number(kstToday.slice(0,4))+1)+'-12').filter(v => !v.paid && v.due >= kstToday).forEach(v => {
       const due = parseDate(v.due);
       if (due) {
         const d = diffDays(todayDate, due);
-        if (d >= 0 && d <= 30) addAlert('amber', `부가세 납부 D-${d}`, `${v.name} · ${won(v.amount)} (기한 ${v.due} · 추정)`);
+        if (d >= 0 && d <= 30) addAlert('amber', `부가세 납부 D-${d}`, `${v.name} · ${won(v.amount)} (기한 ${v.due} · 추정)`, 'vat|' + v.name + '|' + v.due);
       }
     });
     revenues.filter(r => r.is_received === 'N' && r.cash_recv_date).forEach(r => {
       const due = parseDate(r.cash_recv_date);
       if (due && due < todayDate)
-        addAlert('amber', '입금 미확인', `${r.project_id} ${r.year_month} ${won(r.cash_recv_amt)} — 예정일 초과`);
+        addAlert('amber', '입금 미확인', `${r.project_id} ${r.year_month} ${won(r.cash_recv_amt)} — 예정일 초과`, 'rev|' + (r.revenue_id || r.project_id + r.year_month) + '|' + r.cash_recv_date);
     });
     estimates.forEach(e => {
       const bal = num(e.est_balance)||0;
       if (bal < 0) {
         const [, m] = (e.year_month||'').split('-');
-        addAlert('red', `${m}월 현금 부족 예상`, `추정 잔액 ${won(bal)}`);
+        addAlert('red', `${m}월 현금 부족 예상`, `추정 잔액 ${won(bal)}`, 'neg|' + e.year_month);
       }
     });
     if (accuracy !== null && accuracy < 80)
-      addAlert('yellow', '정합도 이탈', `추정 vs 실잔액 차이 — 정합도 ${pct(accuracy)}`);
+      addAlert('yellow', '정합도 이탈', `추정 vs 실잔액 차이 — 정합도 ${pct(accuracy)}`, 'acc|' + kstToday.slice(0, 7));
 
     renderNotif();
 
@@ -538,7 +564,7 @@ async function render() {
     const agingCnt=agingList.length;
     const agingAmt=agingList.reduce((t,r)=>t+(num(r.cash_recv_amt)||0),0);
     const csvDone=dashboard.some(d=>d.year_month===prevYmStr&&d.act_balance);
-    const vatSoon=vatNextDue(vatCtxD,todayStr2);   // v3.15.0: 부가세 시트 행이 없어도 납부 일정으로 계산
+    const vatSoon=vatNextDue(vatCtxD,todayStr2);   // v3.16.0: 부가세 시트 행이 없어도 납부 일정으로 계산
     const vatD=vatSoon?diffDays(today(),parseDate(vatSoon.due)):null;
     const s02U=estimates.reduce((m,e)=>(e.updated_at||'')>m?e.updated_at:m,'');
     const s09U=dashboard.reduce((m,d)=>(d.updated_at||'')>m?d.updated_at:m,'');
@@ -556,7 +582,7 @@ async function render() {
     closeItems+=ci(!recalcNeeded,recalcNeeded?'추정 자금수지 재계산 권고 (실적 업로드 이후 미실행)':`추정 자금수지 최신 (${s02U?s02U.slice(0,10):'미실행'} 재계산)`,'cashflow.html',recalcNeeded);
     const closeHtml=`
       <div style="background:var(--surface);border-radius:12px;padding:14px 16px;border:1px solid var(--border);box-shadow:0 1px 4px rgba(0,0,0,.08);margin-bottom:14px">
-        <div style="font-size:13px;font-weight:600;margin-bottom:4px">🗓️ ${parseInt(prevYmStr.slice(5))}월 마감 체크리스트</div>
+        <div style="font-size:13px;font-weight:600;margin-bottom:4px;display:flex;justify-content:space-between;align-items:center">🗓️ ${parseInt(prevYmStr.slice(5))}월 마감 체크리스트<a href="guide.html#B" style="font-size:11px;font-weight:500;color:var(--blue);text-decoration:none">월마감 순서 보기 →</a></div>
         ${closeItems}
           <div style="font-size:12px;font-weight:600;margin:10px 0 4px;color:var(--text2)">🗓 ${parseInt(thisYmStr.slice(5))}월 할 일</div>
           ${ci(invDue.length===0,invDue.length?`발행할 매출 세금계산서 <b>${invDue.length}건</b>${carryR?` <span style="color:var(--amber)">(이월 ${carryR}건 포함)</span>`:''} (${wonFull(invDue.reduce((t,r)=>t+revTot(r),0))} · VAT 포함)`:'발행할 매출 세금계산서 없음','input.html',invDue.length>0)}
