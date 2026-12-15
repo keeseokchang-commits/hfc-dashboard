@@ -150,3 +150,54 @@ function poBuildPlan(prjList,estAll,payoutRows,okPrj){
   const fb=poFallbackCosts((prjList||[]).filter(p=>(!okPrj||okPrj.has(p.project_id))&&!have.has(p.project_id)),estAll);
   return {costs:[...poToPlanCosts(payoutRows,okPrj),...fb.costs],fallbackProjects:fb.projects};
 }
+
+// ───────── 프로젝트 손익 (프로젝트 손익 개정 설계서 v0.1, v3.14.0) ─────────
+// 원가 = 세금계산서 매입(S05 공급가) + 계산서 없는 지급(S15: 사업소득·기타경비=세전, 급여=세전+회사부담). 원천세·4대보험 납부 행은 비용에서 이미 계산되므로 제외(poCost).
+// 기준월 = 귀속월(year_month). 실적 = 입금완료 매출 / 지급완료(pay_actual_date 또는 통장 대사) 원가.
+// 지급 스케줄이 없는 프로젝트는 견적 계산(poFallbackCosts)을 「견적 기준」으로 쓰고 실적은 0.
+// 입력 ctx={revs,costs,payouts,est,okPrj?}. 반환 {rev,cost,parts,estShare,months,fallback,estBuy,...}
+const PNL_PARTS=['세금계산서 매입','사업소득','급여','기타경비','견적 기준(지급 스케줄 미생성)'];
+function poProjectPnL(prj,ctx){
+  const pid=prj.project_id, c=ctx||{};
+  const mk=()=>({plan:0,act:0,est:0});
+  const parts={}; PNL_PARTS.forEach(k=>parts[k]=mk());
+  const months={};
+  const mo=ym=>(months[ym]=months[ym]||{ym,planRev:0,planCost:0,actRev:0,actCost:0});
+  const out={plan:{rev:0,cost:0},act:{rev:0,cost:0}};
+  (c.revs||[]).filter(r=>r.project_id===pid).forEach(r=>{
+    const a=poN(r.tax_invoice_amt), m=mo(r.year_month||'-');
+    out.plan.rev+=a; m.planRev+=a;
+    if(r.is_received==='Y'){ out.act.rev+=a; m.actRev+=a; }
+  });
+  const addCost=(part,ym,amt,paid,estimated)=>{
+    const p=parts[part], m=mo(ym||'-');
+    p.plan+=amt; m.planCost+=amt; out.plan.cost+=amt;
+    if(paid){ p.act+=amt; m.actCost+=amt; out.act.cost+=amt; }
+    if(estimated) p.est+=amt;
+  };
+  (c.costs||[]).filter(r=>r.project_id===pid&&!String(r.cost_id||'').startsWith('NOINV-')).forEach(r=>
+    addCost('세금계산서 매입',r.year_month,poN(r.amount),!!(r.pay_actual_date||r.matched_txn_id),false));
+  const pays=(c.payouts||[]).filter(r=>r.payout_id&&r.project_id===pid);
+  pays.forEach(r=>{
+    const amt=poCost(r); if(!amt) return;
+    const part=PO_PAY.includes(r.pay_type)?r.pay_type:null; if(!part) return;
+    addCost(part,r.year_month,amt,!!(r.pay_actual_date||r.matched_txn_id),r.est_status!=='확정');
+  });
+  let fallback=false;
+  if(!pays.length){
+    const fb=poFallbackCosts([prj],c.est||[]);
+    if(fb.costs.length){ fallback=true;
+      fb.costs.forEach(r=>addCost('견적 기준(지급 스케줄 미생성)',r.year_month,poN(r.amount),false,true)); }
+  }
+  const items=(c.est||[]).filter(e=>e.pipeline_id===prj.pipeline_id);
+  const estBuy=items.reduce((s,e)=>s+(e.comp_type==='인건비'?laborAmt(e,'buy_price'):(poN(e.qty)||1)*poN(e.buy_price)),0);
+  const estSell=items.reduce((s,e)=>s+(e.comp_type==='인건비'?laborAmt(e,'unit_price'):(poN(e.qty)||1)*poN(e.unit_price)),0);
+  const fin=o=>{ o.profit=o.rev-o.cost; o.margin=o.rev?Math.round(o.profit/o.rev*1000)/10:0; return o; };
+  const monthList=Object.keys(months).sort().map(k=>{ const m=months[k]; m.planProfit=m.planRev-m.planCost; m.actProfit=m.actRev-m.actCost; return m; });
+  const estimated=Object.values(parts).reduce((s,p)=>s+p.est,0);
+  return {plan:fin(out.plan),act:fin(out.act),parts,months:monthList,fallback,hasItems:items.length>0,estBuy,estSell,
+    estimatedCost:estimated,estimatedPct:out.plan.cost?Math.round(estimated/out.plan.cost*100):0,
+    costDiff:out.plan.cost-estBuy,
+    payRatio:out.plan.cost?Math.round(out.act.cost/out.plan.cost*100):0,
+    recvRatio:out.plan.rev?Math.round(out.act.rev/out.plan.rev*100):0};
+}
