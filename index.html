@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 경영관리</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-<link rel="stylesheet" href="css/common.css?v=3.16.2">
+<link rel="stylesheet" href="css/common.css?v=3.16.3">
 <style>
   :root {
     --bg:        #F2F4F7;
@@ -272,12 +272,12 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=3.16.2"></script>
-<script src="js/common.js?v=3.16.2"></script>
-<script src="js/auth.js?v=3.16.2"></script>
-<script src="js/cmn-drive.js?v=3.16.2"></script>
-<script src="js/calc.js?v=3.16.2"></script>
-<script src="js/nav.js?v=3.16.2"></script>
+<script src="js/schema.js?v=3.16.3"></script>
+<script src="js/common.js?v=3.16.3"></script>
+<script src="js/auth.js?v=3.16.3"></script>
+<script src="js/cmn-drive.js?v=3.16.3"></script>
+<script src="js/calc.js?v=3.16.3"></script>
+<script src="js/nav.js?v=3.16.3"></script>
 <script>
 // ── 설정 ──────────────────────────────────────────────────────
 
@@ -304,7 +304,7 @@ function pct(n) { return (parseFloat(n)||0).toFixed(1) + '%'; }
 // ── 알림 ─────────────────────────────────────────────────────
 const alerts = [];
 
-// v3.16.2: 알림 삭제(사용자 요청 — 같은 알림이 계속 나옴). 알림은 데이터 조건에서 매번 새로 만들어지므로, 지운 알림의 「기준 키」를 이 브라우저에 기록해 숨긴다.
+// v3.16.3: 알림 삭제(사용자 요청 — 같은 알림이 계속 나옴). 알림은 데이터 조건에서 매번 새로 만들어지므로, 지운 알림의 「기준 키」를 이 브라우저에 기록해 숨긴다.
 //   키는 알림의 원인(프로젝트·월·분기 등)으로 만들어 날짜가 바뀌어도(D-n) 같은 알림으로 인식하고, 원인이 바뀌면(새 월·새 건) 다시 나타난다. 기록은 90일 지나면 정리한다.
 const DISMISS_KEY = 'hfc_notif_dismissed';
 function loadDismissed() { try { return JSON.parse(localStorage.getItem(DISMISS_KEY) || '{}') || {}; } catch (e) { return {}; } }
@@ -319,7 +319,7 @@ let dismissed = loadDismissed();
 function addAlert(type, title, desc, key) {
   alerts.push({ type, title, desc, key: key || (type + '|' + title + '|' + desc) });
 }
-// v3.16.2: 대시보드 위쪽 안내 줄(통장 CSV 업로드 안내, 현금 부족 예상)도 같은 기록으로 지울 수 있다. 종 모양 알림과 키를 공유하므로 한쪽에서 지우면 다른 쪽도 사라진다.
+// v3.16.3: 대시보드 위쪽 안내 줄(통장 CSV 업로드 안내, 현금 부족 예상)도 같은 기록으로 지울 수 있다. 종 모양 알림과 키를 공유하므로 한쪽에서 지우면 다른 쪽도 사라진다.
 const xBtn = k => `<button title="이 안내 지우기" aria-label="이 안내 지우기" data-k="${encodeURIComponent(k)}" onclick="dismissBanner(this)" style="float:right;border:none;background:none;color:inherit;font-size:14px;line-height:1;cursor:pointer;opacity:.7;margin-left:8px">✕</button>`;
 function dismissBanner(btn) {
   dismissed[decodeURIComponent(btn.dataset.k)] = Date.now(); saveDismissed(dismissed);
@@ -445,7 +445,7 @@ async function render() {
     const revenues  = toObjects(revRows).filter(r=>okPrj.has(r.project_id));
     const costs     = toObjects(costRows).filter(c=>okPrj.has(c.project_id));
     const fixed     = toObjects(fixRows);
-    // v3.16.2: 부가세 알림은 부가세 시트 행이 없는 분기도 납부 일정(calc.js vatSchedule·vatNextDue)으로 안내한다 — 자금수지·월마감 리포트와 같은 계산
+    // v3.16.3: 부가세 알림은 부가세 시트 행이 없는 분기도 납부 일정(calc.js vatSchedule·vatNextDue)으로 안내한다 — 자금수지·월마감 리포트와 같은 계산
     const vatCtxD = {vats:vatList, revs:revenues, costs:costs, fixedTax:fixed.filter(f=>f.fixed_id&&f.has_tax_invoice==='Y')};
     const dashboard = toObjects(dashRows);
     const estimates = toObjects(estRows);
@@ -569,8 +569,11 @@ async function render() {
     const agingList=revenues.filter(r=>r.is_received!=='Y'&&r.cash_recv_date&&r.cash_recv_date<todayStr2);
     const agingCnt=agingList.length;
     const agingAmt=agingList.reduce((t,r)=>t+(num(r.cash_recv_amt)||0),0);
-    const csvDone=dashboard.some(d=>d.year_month===prevYmStr&&d.act_balance);
-    const vatSoon=vatNextDue(vatCtxD,todayStr2);   // v3.16.2: 부가세 시트 행이 없어도 납부 일정으로 계산
+    // v3.16.3: 체크리스트의 마감월 = 통장 실잔액이 있는 가장 최근 월(thisMon). 달력상 전월로 고정하지 않는다(12월 마감을 마쳤는데 11월로 표시되던 문제).
+    // CSV 완료 기준은 기존과 같다(그 달 실잔액이 있으면 완료). 업로드 지연은 위쪽 CSV 안내 줄이 따로 알린다.
+    const closeYm=thisMon||prevYmStr;
+    const csvDone=dashboard.some(d=>d.year_month===closeYm&&d.act_balance);
+    const vatSoon=vatNextDue(vatCtxD,todayStr2);   // v3.16.3: 부가세 시트 행이 없어도 납부 일정으로 계산
     const vatD=vatSoon?diffDays(today(),parseDate(vatSoon.due)):null;
     const s02U=estimates.reduce((m,e)=>(e.updated_at||'')>m?e.updated_at:m,'');
     const s09U=dashboard.reduce((m,d)=>(d.updated_at||'')>m?d.updated_at:m,'');
@@ -579,7 +582,7 @@ async function render() {
       <a href="${link}" style="display:flex;align-items:center;gap:9px;padding:9px 0;border-bottom:1px solid var(--border);font-size:13px;text-decoration:none;color:${warn?'#B45309':'var(--text2)'}">
         <span style="font-size:15px">${done?'✅':(warn?'⚠️':'☐')}</span><span style="flex:1">${txt}</span><span style="color:var(--text3);font-size:11px">›</span></a>`;
     let closeItems='';
-    closeItems+=ci(csvDone,`${parseInt(prevYmStr.slice(5))}월 통장 CSV 업로드${csvDone?' 완료':' 필요'}`,'cashflow.html',!csvDone);
+    closeItems+=ci(csvDone,`${parseInt(closeYm.slice(5))}월 통장 CSV 업로드${csvDone?' 완료':' 필요'} (마지막 거래일 ${lastTxn||'없음'})`,'cashflow.html',!csvDone);
     const costTot2=c=>{const su=num(c.amount)||0;return su+(num(c.vat_amt)||Math.round(su*0.1));};
     const payDue=costs.filter(c=>c.invoice_date&&!c.pay_actual_date&&c.payment_date&&c.payment_date<todayStr2);
     closeItems+=ci(payDue.length===0,payDue.length?`미지급금 <b>${payDue.length}건</b> (${wonFull(payDue.reduce((t,c)=>t+costTot2(c),0))} · VAT 포함) — 지급예정 경과`:'미지급금 없음 (누계)','cashflow.html',payDue.length>0);
@@ -588,7 +591,7 @@ async function render() {
     closeItems+=ci(!recalcNeeded,recalcNeeded?'추정 자금수지 재계산 권고 (실적 업로드 이후 미실행)':`추정 자금수지 최신 (${s02U?s02U.slice(0,10):'미실행'} 재계산)`,'cashflow.html',recalcNeeded);
     const closeHtml=`
       <div style="background:var(--surface);border-radius:12px;padding:14px 16px;border:1px solid var(--border);box-shadow:0 1px 4px rgba(0,0,0,.08);margin-bottom:14px">
-        <div style="font-size:13px;font-weight:600;margin-bottom:4px;display:flex;justify-content:space-between;align-items:center">🗓️ ${parseInt(prevYmStr.slice(5))}월 마감 체크리스트<a href="guide.html#B" style="font-size:11px;font-weight:500;color:var(--blue);text-decoration:none">월마감 순서 보기 →</a></div>
+        <div style="font-size:13px;font-weight:600;margin-bottom:4px;display:flex;justify-content:space-between;align-items:center">🗓️ ${parseInt(closeYm.slice(5))}월 마감 체크리스트<a href="guide.html#B" style="font-size:11px;font-weight:500;color:var(--blue);text-decoration:none">월마감 순서 보기 →</a></div>
         ${closeItems}
           <div style="font-size:12px;font-weight:600;margin:10px 0 4px;color:var(--text2)">🗓 ${parseInt(thisYmStr.slice(5))}월 할 일</div>
           ${ci(invDue.length===0,invDue.length?`발행할 매출 세금계산서 <b>${invDue.length}건</b>${carryR?` <span style="color:var(--amber)">(이월 ${carryR}건 포함)</span>`:''} (${wonFull(invDue.reduce((t,r)=>t+revTot(r),0))} · VAT 포함)`:'발행할 매출 세금계산서 없음','input.html',invDue.length>0)}

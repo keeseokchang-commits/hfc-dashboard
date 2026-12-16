@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 자금수지</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-<link rel="stylesheet" href="css/common.css?v=3.16.2">
+<link rel="stylesheet" href="css/common.css?v=3.16.3">
 <style>
   :root {
     --bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;
@@ -376,12 +376,12 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=3.16.2"></script>
-<script src="js/common.js?v=3.16.2"></script>
-<script src="js/auth.js?v=3.16.2"></script>
-<script src="js/calc.js?v=3.16.2"></script>
-<script src="js/payout.js?v=3.16.2"></script>
-<script src="js/nav.js?v=3.16.2"></script>
+<script src="js/schema.js?v=3.16.3"></script>
+<script src="js/common.js?v=3.16.3"></script>
+<script src="js/auth.js?v=3.16.3"></script>
+<script src="js/calc.js?v=3.16.3"></script>
+<script src="js/payout.js?v=3.16.3"></script>
+<script src="js/nav.js?v=3.16.3"></script>
 <script>
 let estData = [], actData = [], dashData = [], settings = {};
 let parsedTxns = [], parsedMonthly = {};
@@ -768,7 +768,7 @@ function renderKPI(){
   if(!baseYm){ const d=new Date(); d.setMonth(d.getMonth()-1); baseYm=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`; }
   const ym=baseYm, mLabel=parseInt(ym.slice(5,7))+'월 말';
   const labels=document.querySelectorAll('#kpiGrid .kpi-label');
-  // v3.16.2: 실잔액은 그 달 통장 마지막 거래일의 잔액이다(월 중이면 월말이 아님) — 「12월 10일 기준 실잔액」처럼 기준일을 밝힌다.
+  // v3.16.3: 실잔액은 그 달 통장 마지막 거래일의 잔액이다(월 중이면 월말이 아님) — 「12월 10일 기준 실잔액」처럼 기준일을 밝힌다.
   //   마지막 거래일을 알 수 없으면(월별 실적만 있고 거래 내역이 없을 때) 기존 「N월 말 실잔액」으로 둔다.
   const lastTxnD=(detailAll||[]).map(d=>String(d.txn_date||'').slice(0,10)).filter(d=>d.slice(0,7)===ym).sort().pop();
   const actLabel=lastTxnD?`${parseInt(lastTxnD.slice(5,7))}월 ${parseInt(lastTxnD.slice(8,10))}일 기준 실잔액`:mLabel+' 실잔액';
@@ -1087,7 +1087,7 @@ function renderPoBanner(){
   el.innerHTML=`<div style="background:#FFFBEB;border:1px solid #FDE68A;border-radius:8px;padding:10px 12px;font-size:12px;color:#92400E;margin-bottom:12px;line-height:1.6">지급 스케줄 미생성 프로젝트 ${nm.length}건(${nm.map(n=>n.replace(/[&<>]/g,'')).join(', ')}) — 견적 계산(월별 합계, 익월 10일 지급)으로 보여 드립니다. <a href="payout.html" style="color:#B45309;font-weight:600">지급 스케줄에서 생성</a></div>`;
 }
 let planRev=[],planCost=[],planFix=[],vatRows=[],s04All=[],s05All=[],okPrjSet=new Set(),pipelinesAll=[],prjAll=[],unmatchedDep=[],unmatchedOut=[],unmatchedFix=[],detailAll=[],s10All=[],estAll=[],payoutAll=[],poFallbackPrj=[];
-// v3.16.2: 부가세 납부 일정(js/calc.js vatSchedule)에 넘기는 자료 — 부가세 화면과 같은 기준(수주·계약·종료 프로젝트, 세금계산서 수취 고정비)
+// v3.16.3: 부가세 납부 일정(js/calc.js vatSchedule)에 넘기는 자료 — 부가세 화면과 같은 기준(수주·계약·종료 프로젝트, 세금계산서 수취 고정비)
 function vatCtx(){ return {vats:vatRows, revs:s04All.filter(r=>okPrjSet.has(r.project_id)), costs:s05All.filter(c=>okPrjSet.has(c.project_id)), fixedTax:planFix.filter(f=>f.has_tax_invoice==='Y')}; }
 let detailReadOk=true;   // v3.5.1: 거래 원장(S08_DETAIL)을 제대로 읽었는지 — false 면 원장을 덮어쓰는 저장을 하지 않는다
 const DETAIL_BLOCK_MSG='거래 내역을 읽지 못해 저장을 중단했습니다. 화면을 새로고침한 뒤 다시 시도하세요.';
@@ -1435,7 +1435,7 @@ function renderStaleEstBanner(){
 }
 function renderVatBanner(){
   const today=kstToday();
-  // v3.16.2: 부가세 시트 행이 없는 분기도 납부 일정(calc.js vatNextDue)으로 안내한다. 계산한 예상액은 「추정」으로 표시.
+  // v3.16.3: 부가세 시트 행이 없는 분기도 납부 일정(calc.js vatNextDue)으로 안내한다. 계산한 예상액은 「추정」으로 표시.
   const next=vatNextDue(vatCtx(),today);
   if(next){
     document.getElementById('vatBanner').style.display='block';
@@ -2045,7 +2045,7 @@ async function recalcEstimate(){
     const okPl2=new Set(pipelinesAll.filter(p=>['확정','수주','계약','종료'].includes(p.status)).map(p=>p.pipeline_id));
     const okPrj2=new Set(prjAll.filter(p=>okPl2.has(p.pipeline_id)).map(p=>p.project_id));
     const rows=[];
-    const vatSch=vatSchedule(vatCtx(),months[0],months[months.length-1]);   // v3.16.2
+    const vatSch=vatSchedule(vatCtx(),months[0],months[months.length-1]);   // v3.16.3
     months.forEach(m=>{
       if(m<baseYm){ rows.push([m,'','','','','기산 전',today]); return; }
       const inf1=s04All.filter(r=>okPrj2.has(r.project_id)&&(r.cash_recv_date||'').slice(0,7)===m)
@@ -2064,7 +2064,7 @@ async function recalcEstimate(){
       const outCost=planCost.filter(c=>(((c.payment_date||'').slice(0,7))||c.year_month)===m)
         .reduce((s,c)=>s+(String(c.cost_id||'').startsWith('NOINV-')?(num(c.amount)||0):Math.round((num(c.amount)||0)*1.1)),0);
       const outFix=planFix.filter(f=>f.year_month===m).reduce((s,f)=>s+(num(f.amount)||0),0);
-      // v3.16.2: 부가세는 부가세 시트의 행 유무와 관계없이 납부 일정(vatSchedule)으로 계산 — 납부 예정 분기는 현재 매출·매입 기준 예상액(기한이 속한 달),
+      // v3.16.3: 부가세는 부가세 시트의 행 유무와 관계없이 납부 일정(vatSchedule)으로 계산 — 납부 예정 분기는 현재 매출·매입 기준 예상액(기한이 속한 달),
       // 납부 완료 분기는 실납부액(납부일이 속한 달). v2.9.70까지는 시트 행의 저장된 예상액만 더해 행이 없는 분기가 통째로 빠졌다.
       const vat=vatSch.filter(x=>x.ym===m).reduce((s,x)=>s+x.amount,0);
       const inflow=inf1+inf2, outflow=outCost+outFix+out2+vat;

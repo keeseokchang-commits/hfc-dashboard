@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 부가세 관리</title>
-<link rel="stylesheet" href="css/common.css?v=3.16.2">
+<link rel="stylesheet" href="css/common.css?v=3.16.3">
 <style>
   @media(max-width:480px){#declBox .fr{grid-template-columns:1fr}}
   #declBox .fi{height:38px;box-sizing:border-box}
@@ -117,15 +117,15 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=3.16.2"></script>
-<script src="js/common.js?v=3.16.2"></script>
-<script src="js/auth.js?v=3.16.2"></script>
-<script src="js/calc.js?v=3.16.2"></script>
-<script src="js/nav.js?v=3.16.2"></script>
+<script src="js/schema.js?v=3.16.3"></script>
+<script src="js/common.js?v=3.16.3"></script>
+<script src="js/auth.js?v=3.16.3"></script>
+<script src="js/calc.js?v=3.16.3"></script>
+<script src="js/nav.js?v=3.16.3"></script>
 <script>
 let vats=[],revs=[],costs=[],fixedTax=[],prjMap={},selQ=null;
 let vatYear=Number(kstToday().slice(0,4));
-// v3.16.2: 부가세 계산 규칙은 js/calc.js(vatCalcQ 등)로 이관(SSOT) — 이 화면은 현재 화면 상태를 담아 호출만 한다.
+// v3.16.3: 부가세 계산 규칙은 js/calc.js(vatCalcQ 등)로 이관(SSOT) — 이 화면은 현재 화면 상태를 담아 호출만 한다.
 const buildQ=vatBuildQ;
 let QINFO=buildQ(vatYear);
 const VCTX=()=>({vats,revs,costs,fixedTax});
@@ -153,7 +153,7 @@ async function loadAll(){
     renderQuarters();
   }catch(e){toast('로드 실패: '+e.message,true);}
 }
-// v3.16.2: 아래 함수는 js/calc.js 의 순수 함수를 현재 화면 상태(vats·revs·costs·fixedTax)와 연결하는 얇은 연결부다.
+// v3.16.3: 아래 함수는 js/calc.js 의 순수 함수를 현재 화면 상태(vats·revs·costs·fixedTax)와 연결하는 얇은 연결부다.
 const QORD=VAT_QORD, hasVal=vatHas, isLocked=vatLocked, vatOf=vatAmtOf;
 function ftOf(code,y){y=y==null?vatYear:y;return vatFtOf(VCTX(),code,y);}
 function calcQ(code,y){y=y==null?vatYear:y;return vatCalcQ(VCTX(),code,y);}
