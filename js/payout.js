@@ -8,7 +8,7 @@
 const PO_PAY=['급여','사업소득','기타경비'], PO_REMIT=['원천세','4대보험'];
 const PO_CODE={'급여':'SAL','사업소득':'BIZ','기타경비':'ETC','원천세':'TAX','4대보험':'INS'};
 const PO_BIZ_TAG='사업소득형:세전';          // 견적 memo — 세전 입력(새 방식). 'S12 memo=사업소득형'은 공제 후 입력(기존)
-const PO_RULE_KEYS={'급여':'payout_pay_salary','사업소득':'payout_pay_biz','기타경비':'payout_pay_etc','원천세':'payout_remit_tax','4대보험':'payout_remit_ins'};
+const PO_RULE_KEYS={'급여':'payout_pay_salary','사업소득':'payout_pay_biz','기타경비':'payout_pay_etc','원천세':'payout_remit_tax','4대보험':'payout_remit_ins','고용산재':'payout_remit_insbiz'};
 const poN=v=>{ const n=parseInt(String(v??'').replace(/,/g,''),10); return isNaN(n)?0:n; };
 const poPad=n=>String(n).padStart(2,'0');
 
@@ -25,15 +25,48 @@ function poDate(ym,rule){
   const day=rule.day===99?last:Math.min(rule.day,last);
   return `${d.getFullYear()}-${poPad(d.getMonth()+1)}-${poPad(day)}`;
 }
-// 사업소득 3.3% — 소득세 3%(10원 미만 절사) + 지방소득세(소득세의 10%, 원 단위 절사)
-function poBizTax(gross){
-  const g=Math.round(+gross||0); const inc=Math.floor(g*0.03/10)*10; const loc=Math.floor(inc*0.1);
-  return {inc,loc,w:inc+loc,net:g-inc-loc};
+// 사업소득 원천징수 — 소득세(10원 미만 절사) + 지방소득세(소득세의 10%, 원 단위 절사). 세율은 「지급일」 기준(소득세법 제129조 제1항 제3호, 2027-01-01 이후 지급분 2%).
+// 세율 이력(소득세율 %, 지방소득세 포함 시 ×1.1): 시행일 이후 지급분에 적용. 새 개정은 이 표에 한 줄만 추가한다(SSOT).
+const PO_BIZ_RATES=[{from:'0000-01-01',inc:3},{from:'2027-01-01',inc:2}];
+// 지급일(YYYY-MM-DD)에 적용되는 이력 한 줄. 지급일이 없거나 형식이 틀리면 가장 최근 세율
+function poBizRateRow(payDate){
+  const d=String(payDate||'').slice(0,10); let r=PO_BIZ_RATES[PO_BIZ_RATES.length-1];
+  if(/^\d{4}-\d{2}-\d{2}$/.test(d)){ r=PO_BIZ_RATES[0]; PO_BIZ_RATES.forEach(x=>{ if(d>=x.from) r=x; }); }
+  return r;
+}
+// 화면 표시용: 지방소득세 포함 세율(예 '3.3%', '2.2%')
+function poBizRateLabel(payDate){ return (poBizRateRow(payDate).inc*1.1).toFixed(1)+'%'; }
+// ── v3.17.1: 사업소득자 고용·산재보험(노무제공자) — 2027년 법 개정 대응 설계서 v0.1 §4-2 ──
+// 사업소득 행의 memo가 PO_INS_TAG이면 「고용·산재 적용」. 본인 부담분은 ins_emp_amt(실지급에서 공제), 회사 부담분은 employer_amt(원가에 추가)에 둔다.
+// 월 보수액 = 세전 × (1 − 경비공제율). 보험료는 보수액 × 요율, 본인:회사 = 1/2씩(본인 부담분 절사, 나머지는 회사). 보수액이 적용 제외 기준 미만이면 0.
+const PO_INS_TAG='고용산재';
+const poInsOn=r=>!!r&&r.pay_type==='사업소득'&&r.memo===PO_INS_TAG;
+function poInsParams(st){
+  const n=(k,d)=>{ const v=parseFloat(String(((st||{})[k])??'')); return isNaN(v)?d:v; };
+  return {ei:n('lab_ins_ei_rate',1.6), ia:n('lab_ins_ia_rate',5.6), exp:n('lab_ins_expense',15.7), min:n('lab_ins_min',800000), from:String((st||{}).lab_ins_from||'2027-01-01').slice(0,10)};
+}
+function poBizIns(gross,st){
+  const p=poInsParams(st), g=Math.round(+gross||0);
+  const base=Math.floor(g*(1000-Math.round(p.exp*10))/1000);
+  if(base<=0||base<p.min) return {base,ei:0,ia:0,emp:0,co:0,excluded:true};
+  const ei=Math.floor(base*Math.round(p.ei*100)/10000), ia=Math.floor(base*Math.round(p.ia*10)/10000);
+  const eiE=Math.floor(ei/2), iaE=Math.floor(ia/2);
+  return {base,ei,ia,emp:eiE+iaE,co:(ei-eiE)+(ia-iaE),excluded:false};
+}
+// 적용 행의 본인·회사 부담분과 실지급액을 다시 계산한다(적용 행이 아니면 아무것도 하지 않는다). 결과 객체를 돌려준다.
+function poInsApply(r,st){
+  if(!poInsOn(r)) return null;
+  const t=poBizIns(poN(r.gross_amt),st); r.ins_emp_amt=t.emp; r.employer_amt=t.co;
+  r.net_amt=poN(r.gross_amt)-poN(r.withheld_amt)-t.emp; return t;
+}
+function poBizTax(gross,payDate){
+  const g=Math.round(+gross||0), rate=poBizRateRow(payDate).inc; const inc=Math.floor(g*rate/1000)*10; const loc=Math.floor(inc*0.1);
+  return {inc,loc,w:inc+loc,net:g-inc-loc,rate};
 }
 // 실지급액(공제 후)에서 세전 금액 역산 제안 — 기존 입력을 세전으로 바꿀 때의 제안값
-function poGrossFromNet(net){
-  const n=Math.round(+net||0); if(n<=0) return 0; let g=Math.round(n/0.967), best=g, bd=Infinity;
-  for(let x=g-100;x<=g+100;x++){ const d=Math.abs(poBizTax(x).net-n); if(d<bd||(d===bd&&x<best)){ bd=d; best=x; } }
+function poGrossFromNet(net,payDate){
+  const n=Math.round(+net||0); if(n<=0) return 0; let g=Math.round(n/(1-poBizRateRow(payDate).inc*0.011)), best=g, bd=Infinity;
+  for(let x=g-100;x<=g+100;x++){ const d=Math.abs(poBizTax(x,payDate).net-n); if(d<bd||(d===bd&&x>best)){ bd=d; best=x; } }   // v3.17.0: 같은 실지급액이 되는 세전 금액이 여러 개면 가장 큰 값(둥근 금액)을 제안
   return best;
 }
 // 견적 항목이 계산서 없는 지급인가 (input.html·cashflow.html의 isInvoiceType의 반대)
@@ -58,8 +91,9 @@ function poMakeRow(base,type,ym,person,estItem,amt,status,memo,settings,payDate)
 }
 // 지급 행(src)에 딸린 납부 행 한 줄 — 지급일은 지급한 달 기준 규칙(기본 익월 10일)
 function poRemitRow(src,type,amount,settings){
-  const ym=src.year_month, pd=poDate(String(src.payment_date||poDate(ym,poRule(settings,src.pay_type))).slice(0,7),poRule(settings,type));
-  return poMakeRow({project_id:src.project_id},type,ym,type+' 납부 · '+src.person_name,src.est_item,{gross_amt:amount,net_amt:amount},src.est_status,'',settings,pd);
+  const ym=src.year_month, bizIns=(type==='4대보험'&&src.pay_type==='사업소득');   // 사업소득자 고용·산재 납부는 지급한 달의 다음 달 기본
+  const pd=poDate(String(src.payment_date||poDate(ym,poRule(settings,src.pay_type))).slice(0,7),poRule(settings,bizIns?'고용산재':type));
+  return poMakeRow({project_id:src.project_id},type,ym,(bizIns?'고용·산재':type)+' 납부 · '+src.person_name,src.est_item,{gross_amt:amount,net_amt:amount},src.est_status,'',settings,pd);
 }
 // 견적(S12 행들)에서 한 프로젝트의 계산서 없는 지급 행을 만든다. prj: {project_id,start_date,end_date}
 function poGenerate(prj,items,settings){
@@ -81,8 +115,8 @@ function poGenerate(prj,items,settings){
       const gross=String(e.memo)===PO_BIZ_TAG, est=keyOf(person,'사업소득형');
       const st=e.start_date||prj.start_date, en=e.end_date||prj.end_date;
       monthlyAmounts(poN(e.buy_price),st,en,calcOpt(e,'buy_price')).forEach(x=>{
-        const ym=`${x.y}-${poPad(x.m)}`, t=gross?poBizTax(x.amount):{w:0,net:x.amount};
-        const row=poMakeRow(prj,'사업소득',ym,person,est,{gross_amt:x.amount,withheld_amt:t.w,net_amt:t.net},'추정',gross?'':'기존 입력(공제 후)',settings,poDate(ym,poRule(settings,'사업소득')));
+        const ym=`${x.y}-${poPad(x.m)}`, pd=poDate(ym,poRule(settings,'사업소득')), t=gross?poBizTax(x.amount,pd):{w:0,net:x.amount};   // v3.17.0: 세율은 지급일 기준
+        const row=poMakeRow(prj,'사업소득',ym,person,est,{gross_amt:x.amount,withheld_amt:t.w,net_amt:t.net},'추정',gross?'':'기존 입력(공제 후)',settings,pd);
         rows.push(row); addRemit(row,'원천세',ym,t.w);
       });
     } else {                                   // 계산서 없는 기타경비
@@ -98,26 +132,29 @@ const poLocked=r=>r.est_status==='확정'||!!r.pay_actual_date||!!r.matched_txn_
 // 이미 저장된 행(existing, 한 프로젝트)과 새로 만든 행(generated)을 합친다.
 // 확정·지급완료·대사된 행은 덮어쓰지 않고(금액이 달라졌으면 changedLocked로 알림), 지급일을 직접 고친 행은 지급일을 유지한다.
 // 견적에서 사라진 기존 행은 지우지 않고 orphans로 알린다.
-function poMerge(existing,generated){
+function poMerge(existing,generated,settings){
   const byId=Object.fromEntries((existing||[]).map(r=>[r.payout_id,r])); const seen=new Set();
   const out=[], stat={added:0,updated:0,kept:0,changedLocked:[],orphans:[]};
+  // v3.17.1: 고용·산재 적용 사업소득 행에 딸린 납부 행(4대보험)은 견적에서 만들지 않으므로 「견적에 없음」으로 보지 않는다
+  const insKeep=new Set((existing||[]).filter(poInsOn).map(r=>r.payout_id.replace('-BIZ-','-INS-')));
   generated.forEach(g=>{
     seen.add(g.payout_id); const ex=byId[g.payout_id];
     if(!ex){ out.push(g); stat.added++; return; }
-    const diff=poAmtKeys.some(k=>poN(ex[k])!==poN(g[k]));
+    const diff=poAmtKeys.some(k=>poN(ex[k])!==poN(g[k]))&&!poInsOn(ex);
     if(poLocked(ex)){ out.push(ex); stat.kept++; if(diff) stat.changedLocked.push(ex.payout_id); return; }
     const n={...ex,...g,payment_date:ex.date_edited==='Y'?ex.payment_date:g.payment_date,date_edited:ex.date_edited,est_status:ex.est_status||g.est_status,
       matched_txn_id:ex.matched_txn_id,pay_actual_date:ex.pay_actual_date,updated_at:ex.updated_at};
-    const changed=diff||n.payment_date!==ex.payment_date||n.memo!==ex.memo;
+    if(poInsOn(ex)){ n.memo=ex.memo; poInsApply(n,settings); }   // 고용·산재 적용 표시와 보험료를 유지
+    const changed=poAmtKeys.some(k=>poN(ex[k])!==poN(n[k]))||n.payment_date!==ex.payment_date||n.memo!==ex.memo;
     out.push(changed?n:ex); if(changed) stat.updated++; else stat.kept++;
   });
-  (existing||[]).forEach(r=>{ if(!seen.has(r.payout_id)){ out.push(r); stat.orphans.push(r.payout_id); } });
+  (existing||[]).forEach(r=>{ if(!seen.has(r.payout_id)){ out.push(r); if(!insKeep.has(r.payout_id)) stat.orphans.push(r.payout_id); } });
   return {rows:out,...stat};
 }
 // 한 행의 실제 현금(자금수지·리포트 기준): 지급 행=실지급액, 납부 행=납부액
 function poCash(r){ return PO_REMIT.includes(r.pay_type)?poN(r.gross_amt):poN(r.net_amt); }
 // 한 행의 회사 비용(손익 기준): 급여=세전+회사부담, 사업소득·기타경비=세전. 납부 행은 비용에서 이미 계산되므로 0
-function poCost(r){ if(PO_REMIT.includes(r.pay_type)) return 0; return poN(r.gross_amt)+(r.pay_type==='급여'?poN(r.employer_amt):0); }
+function poCost(r){ if(PO_REMIT.includes(r.pay_type)) return 0; return poN(r.gross_amt)+((r.pay_type==='급여'||r.pay_type==='사업소득')?poN(r.employer_amt):0); }
 // 지급 스케줄 행 → 자금수지의 planCost 항목(NOINV- 접두어를 써서 부가세를 곱하지 않는 기존 규칙을 그대로 탄다)
 function poToPlanCosts(rows,okPrj){
   return (rows||[]).filter(r=>r.payout_id&&(!okPrj||okPrj.has(r.project_id))&&poCash(r)).map(r=>({
@@ -200,4 +237,11 @@ function poProjectPnL(prj,ctx){
     costDiff:out.plan.cost-estBuy,
     payRatio:out.plan.cost?Math.round(out.act.cost/out.plan.cost*100):0,
     recvRatio:out.plan.rev?Math.round(out.act.rev/out.plan.rev*100):0};
+}
+
+// v3.17.0: 사업소득 행의 원천세가 지급일 기준 세율과 다른지 점검. 다르면 맞춘 값을 돌려준다(기존 입력(공제 후)·원천세 0 행은 대상 아님).
+function poBizRateFix(r){
+  if(!r||r.pay_type!=='사업소득'||!poN(r.gross_amt)||!poN(r.withheld_amt)||!r.payment_date) return null;
+  const t=poBizTax(poN(r.gross_amt),r.payment_date);
+  return t.w===poN(r.withheld_amt)?null:{w:t.w,net:poN(r.gross_amt)-t.w-poN(r.ins_emp_amt),rate:t.rate};
 }

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>HFC 프로젝트 조회</title>
-<link rel="stylesheet" href="css/common.css?v=3.16.4">
+<link rel="stylesheet" href="css/common.css?v=3.17.3">
 <style>
   :root{--bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;--border:#E2E8F0;--text:#1A202C;--text2:#4A5568;--text3:#A0AEC0;--blue:#2563EB;--blue-lt:#EBF4FF;--green:#059669;--green-lt:#ECFDF5;--amber:#D97706;--amber-lt:#FFFBEB;--red:#DC2626;--red-lt:#FEF2F2;--nav-h:56px;--radius:12px;--shadow:0 1px 4px rgba(0,0,0,.08)}
   *{box-sizing:border-box;margin:0;padding:0}
@@ -76,7 +76,7 @@
     .main{max-width:680px;padding:20px 24px 24px}
   }
   @media(max-width:767px){.side-nav{display:none}}
-  /* v3.16.4 손익 표: 제목 가운데, 금액 오른쪽, 구분 왼쪽, 비고(짧은 값) 가운데 */
+  /* v3.17.3 손익 표: 제목 가운데, 금액 오른쪽, 구분 왼쪽, 비고(짧은 값) 가운데 */
   .pl-t{width:100%;border-collapse:collapse;font-size:12px}
   .pl-t.dtable th{text-align:center;white-space:nowrap}
   .pl-t td.l{text-align:left}.pl-t td.l.sub{color:var(--text2);padding-left:14px}
@@ -145,12 +145,12 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=3.16.4"></script>
-<script src="js/common.js?v=3.16.4"></script>
-<script src="js/auth.js?v=3.16.4"></script>
-<script src="js/calc.js?v=3.16.4"></script>
-<script src="js/payout.js?v=3.16.4"></script>
-<script src="js/nav.js?v=3.16.4"></script>
+<script src="js/schema.js?v=3.17.3"></script>
+<script src="js/common.js?v=3.17.3"></script>
+<script src="js/auth.js?v=3.17.3"></script>
+<script src="js/calc.js?v=3.17.3"></script>
+<script src="js/payout.js?v=3.17.3"></script>
+<script src="js/nav.js?v=3.17.3"></script>
 <script>
 function wf(n){return comma(n)+'원';}
 const SC={'수주':['#ECFDF5','#059669'],'계약':['#F0FDFA','#0D9488'],'종료':['#F1F5F9','#64748B']};
@@ -231,7 +231,7 @@ function openDetail(pid){
       <span style="color:var(--text3)">${pid} · 사업기회 <a href="pipeline.html?pid=${curPrj.pipeline_id}" style="color:var(--blue);text-decoration:none">${curPrj.pipeline_id||'─'} ↗</a></span></div>`;
   const rv=revOf(pid).sort((a,b)=>(a.year_month||'').localeCompare(b.year_month||''));
   const cs=costOf(pid).sort((a,b)=>(a.year_month||'').localeCompare(b.year_month||''));
-  // v3.16.4: 손익은 poProjectPnL 한 곳에서 계산(프로젝트 손익 개정 설계서 v0.1) — 세금계산서 매입 + 사업소득·급여·기타경비
+  // v3.17.3: 손익은 poProjectPnL 한 곳에서 계산(프로젝트 손익 개정 설계서 v0.1) — 세금계산서 매입 + 사업소득·급여·기타경비
   const pn=poProjectPnL(curPrj,{revs:s04,costs:s05,payouts:s15,est});
   const pc=v=>`<span style="color:${v<0?'var(--red)':'inherit'}">${comma(v)}</span>`;
   const row=(label,pl,ac,note,sub,bold)=>`<tr${bold?' class="pl-sum"':''}><td class="l${sub?' sub':''}">${label}</td><td class="n">${pc(pl)}</td><td class="n">${pc(ac)}</td><td class="c">${note||''}</td></tr>`;

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 견적·시뮬레이션</title>
-<link rel="stylesheet" href="css/common.css?v=3.16.4">
+<link rel="stylesheet" href="css/common.css?v=3.17.3">
 <style>
   :root{--bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;--border:#E2E8F0;--text:#1A202C;--text2:#4A5568;--text3:#A0AEC0;--blue:#2563EB;--blue-lt:#EBF4FF;--green:#059669;--green-lt:#ECFDF5;--amber:#D97706;--amber-lt:#FFFBEB;--red:#DC2626;--red-lt:#FEF2F2;--purple:#7C3AED;--purple-lt:#F3EFFE;--teal:#0891B2;--teal-lt:#ECFEFF;--nav-h:56px;--radius:12px;--shadow:0 1px 4px rgba(0,0,0,.08)}
   *{box-sizing:border-box;margin:0;padding:0}
@@ -147,12 +147,12 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=3.16.4"></script>
-<script src="js/common.js?v=3.16.4"></script>
-<script src="js/auth.js?v=3.16.4"></script>
-<script src="js/calc.js?v=3.16.4"></script>
-<script src="js/payout.js?v=3.16.4"></script>
-<script src="js/nav.js?v=3.16.4"></script>
+<script src="js/schema.js?v=3.17.3"></script>
+<script src="js/common.js?v=3.17.3"></script>
+<script src="js/auth.js?v=3.17.3"></script>
+<script src="js/calc.js?v=3.17.3"></script>
+<script src="js/payout.js?v=3.17.3"></script>
+<script src="js/nav.js?v=3.17.3"></script>
 <script>
 let opps=[],rates=[],estimates=[];
 // v2.9.13: 이번 세션에서 저장을 실행한 파이프라인 집합 — "저장 이력 없음(신규)"과 "저장했지만 항목을 전부 지움(의도적 삭제)"을
@@ -167,11 +167,20 @@ let pendingAuth=null;
 // 이후 이 화면의 MM 계산은 전부 calc.js의 mmTotal을 사용한다.
 
 // ── 로드 ──
+let estSet={};
+// v3.17.3: 사업소득형 인력의 고용·산재보험 회사·본인 부담 「참고」 계산(저장하지 않음). 적용 여부는 계약 뒤 지급 스케줄에서 정하므로, 전원 적용으로 가정한 부담 규모를 보여 준다.
+function insSim(p){
+  const z={co:0,emp:0,g:0,m:null};
+  if(!p||p.payType!=='사업소득형'||p.bizLegacy||!p.start||!p.end||!p.buy) return z;
+  monthlyAmounts(un(p.buy),p.start,p.end,calcOpt(laborRow(p),'buy_price')).forEach(x=>{ const t=poBizIns(x.amount,estSet); z.co+=t.co; z.emp+=t.emp; z.g+=x.amount; if(!z.m&&x.amount>0) z.m={g:x.amount,co:t.co,emp:t.emp,ex:t.excluded}; });
+  return z;
+}
 async function loadAll(){
   try{
     const [plR,rtR,esR,s10R]=await Promise.all([
       fetchSheet(...R.S01),fetchSheet(...R.S11),fetchSheet(...R.S12),fetchSheet(...R.S10).catch(()=>[])]);
     calcApplySettings(toObj(s10R));
+    estSet={}; toObj(s10R).forEach(r=>{ if(r.setting_key) estSet[r.setting_key]=r.setting_value; });   // v3.17.3: 고용·산재 요율 설정(참고 계산용)
     opps=toObj(plR).filter(o=>o.pipeline_id);
     rates=toObj(rtR).filter(r=>r.set_id);
     estimates=dedupe(toObj(esR).filter(e=>e.estimate_id),'estimate_id');
@@ -290,7 +299,7 @@ function renderLabor(){
         <div><label class="fl">지급형태</label>
           <select class="fi" onchange="setPayType(${i},this.value)">
             <option value="세금계산서형" ${(!p.payType||p.payType==='세금계산서형')?'selected':''}>세금계산서형 (사업자 외주, 계산서 발행)</option>
-            <option value="사업소득형" ${p.payType==='사업소득형'?'selected':''}>사업소득형 (3.3% 원천징수, 계산서 없음)</option>
+            <option value="사업소득형" ${p.payType==='사업소득형'?'selected':''}>사업소득형 (원천징수 3.3%·2027년 지급분부터 2.2%, 계산서 없음)</option>
             <option value="급여형" ${p.payType==='급여형'?'selected':''}>급여형 (4대보험, 계산서 없음)</option>
           </select></div>
         <div class="hint">
@@ -334,15 +343,20 @@ function renderLabor(){
 // 어긋나지 않는다 — genCtx가 이 값을 각 인건비 항목의 monthlyOverride로 넘겨받아 사용.
 function bizBoxHtml(p,i){
   if(p.bizLegacy) return `<div class="biz-box" style="border-color:var(--amber)">기존 입력(공제 후) — 입력 금액을 실지급액으로 봅니다.
-    <button type="button" class="btn" style="margin-left:6px" onclick="bizToGross(${i})">세전으로 바꾸기 (제안: ${wf(poGrossFromNet(p.buy))}원)</button></div>`;
+    <button type="button" class="btn" style="margin-left:6px" onclick="bizToGross(${i})">세전으로 바꾸기 (제안: ${wf(poGrossFromNet(p.buy,poDate((p.start||'').slice(0,7),poRule({},'사업소득'))))}원)</button></div>`;
   if(!p.start||!p.end||!p.buy) return '';
   const rows=monthlyAmounts(un(p.buy),p.start,p.end,calcOpt(laborRow(p),'buy_price'));
-  let g=0,w=0; rows.forEach(x=>{ g+=x.amount; w+=poBizTax(x.amount).w; });
-  const m=rows.find(x=>x.w>=0.999)||rows[0], t=m?poBizTax(m.amount):{w:0,net:0};
+  // v3.17.3: 원천징수율은 지급일 기준(귀속월의 기본 지급일 규칙 → 기본 익월 10일). 월마다 세율이 다를 수 있다.
+  const pdOf=x=>poDate(`${x.y}-${poPad(x.m)}`,poRule({},'사업소득'));
+  let g=0,w=0; const rl=new Set(); rows.forEach(x=>{ g+=x.amount; w+=poBizTax(x.amount,pdOf(x)).w; rl.add(poBizRateLabel(pdOf(x))); });
+  const m=rows.find(x=>x.w>=0.999)||rows[0], t=m?poBizTax(m.amount,pdOf(m)):{w:0,net:0};
   return `<div class="biz-box">
-    세전 계약금액 ${wf(g)} · 원천세(3.3%) ${wf(w)} · 실지급 ${wf(g-w)}${m?` <span style="color:var(--text3)">(1개월 예: 세전 ${wf(m.amount)} → 원천세 ${wf(t.w)} / 실지급 ${wf(t.net)})</span>`:''}</div>`;
+    세전 계약금액 ${wf(g)} · 원천세(${[...rl].join('·')}, 지급일 기준) ${wf(w)} · 실지급 ${wf(g-w)}${m?` <span style="color:var(--text3)">(1개월 예: 세전 ${wf(m.amount)} → 원천세 ${wf(t.w)} / 실지급 ${wf(t.net)})</span>`:''}
+    ${(()=>{ const z=insSim(p); if(!z.g||!z.m) return ''; const pc=(z.co/z.g*100).toFixed(1);
+      return `<div style="margin-top:4px;color:var(--text3)">고용·산재 적용 시(참고, 저장 안 함) 회사 부담 ${z.m.ex?'— 월 보수액 적용 제외 기준 미만':`월 약 ${wf(z.m.co)} · 총 ${wf(z.co)}(세전의 약 ${pc}%)`}${z.m.ex?'':` · 본인 부담 총 ${wf(z.emp)}(실지급에서 공제)`}</div>`; })()}
+  </div>`;
 }
-function bizToGross(i){ const p=labor[i]; p.buy=poGrossFromNet(p.buy); p.bizLegacy=false; renderLabor(); recalc(); }
+function bizToGross(i){ const p=labor[i]; p.buy=poGrossFromNet(p.buy,poDate((p.start||'').slice(0,7),poRule({},'사업소득'))); p.bizLegacy=false; renderLabor(); recalc(); }
 function salSet(i,key,f,val){ const p=labor[i]; p.salD=p.salD||{}; const d=p.salD[key]=p.salD[key]||{g:0,w:0,i:0,e:0,s:'추정'};
   d[f]=(f==='s')?val:un(val); p.monthlyOverride=p.monthlyOverride||{}; p.monthlyOverride[key]=d.g+d.e; recalcLaborMM(i); recalc(); renderLabor(); }
 function monthlyOverrideHtml(p,i){
@@ -488,6 +502,9 @@ function recalc(){
     <tr><td>추정 원가 합계</td><td>${wf(cost)}</td></tr>
     <tr><td style="padding-left:16px;color:var(--text3)">└ 인건비 ${wf(lB)} · 인프라 ${wf(iB)} · 솔루션 ${wf(sB)} · 기타 ${wf(eB)}</td><td></td></tr>
     <tr class="hl"><td>추정 이익 (이익률 ${rate}%)</td><td>${wf(profit)}</td></tr>
+    ${(()=>{ const co=labor.reduce((t,p)=>t+insSim(p).co,0); if(!co) return '';
+      const pf=profit-co, r2=sell?(pf/sell*100).toFixed(1):0;
+      return `<tr><td style="padding-left:16px;color:var(--text3)">└ 고용·산재 회사 부담 포함 시(참고, 사업소득형 전원 적용 가정) 이익률 ${r2}%</td><td style="color:var(--text3)">${wf(pf)} (−${wf(co)})</td></tr>`; })()}
     ${(()=>{const c=un(cur?.contract_amount),es=lS+iS+sS+eS;
       if(c&&es&&c!==es){const d=es-c;
         return `<tr><td colspan="2" style="padding-top:8px"><span style="font-size:11px;background:${d>0?'var(--green-lt)':'var(--red-lt)'};color:${d>0?'var(--green)':'var(--red)'};padding:3px 10px;border-radius:6px;font-weight:600">계약금액 대비 견적 매출 ${d>0?'+':''}${wf(d)} 차이</span></td></tr>`;}

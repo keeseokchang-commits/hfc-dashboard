@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>HFC 업무 안내</title>
-<link rel="stylesheet" href="css/common.css?v=3.16.4">
+<link rel="stylesheet" href="css/common.css?v=3.17.3">
 <style>
   :root{--bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;--border:#E2E8F0;--text:#1A202C;--text2:#4A5568;--text3:#A0AEC0;--blue:#2563EB;--blue-lt:#EBF4FF;--green:#059669;--green-lt:#ECFDF5;--amber:#D97706;--amber-lt:#FFFBEB;--red:#DC2626;--red-lt:#FEF2F2;--nav-h:56px;--radius:12px;--shadow:0 1px 4px rgba(0,0,0,.08)}
   *{box-sizing:border-box;margin:0;padding:0}
@@ -76,7 +76,7 @@
     .main{max-width:680px;padding:20px 24px 24px}
   }
   @media(max-width:767px){.side-nav{display:none}}
-  /* v3.16.4 손익 표: 제목 가운데, 금액 오른쪽, 구분 왼쪽, 비고(짧은 값) 가운데 */
+  /* v3.17.3 손익 표: 제목 가운데, 금액 오른쪽, 구분 왼쪽, 비고(짧은 값) 가운데 */
   .pl-t{width:100%;border-collapse:collapse;font-size:12px}
   .pl-t.dtable th{text-align:center;white-space:nowrap}
   .pl-t td.l{text-align:left}.pl-t td.l.sub{color:var(--text2);padding-left:14px}
@@ -84,7 +84,7 @@
   .pl-t td.c{text-align:center;color:var(--text3);white-space:nowrap}
   .pl-t tr.pl-sum td{font-weight:700;border-top:2px solid var(--border)}
 
-  /* v3.16.4 업무 안내 */
+  /* v3.17.3 업무 안내 */
   .gd-tabs{margin:-14px -14px 12px;position:sticky;top:52px;z-index:5}
   @media(min-width:768px){.gd-tabs{margin:-20px -24px 14px}}
   .gd-tabs .tab-btn{padding:13px 16px}
@@ -137,11 +137,11 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=3.16.4"></script>
-<script src="js/common.js?v=3.16.4"></script>
-<script src="js/auth.js?v=3.16.4"></script>
-<script src="js/guide-data.js?v=3.16.4"></script>
-<script src="js/nav.js?v=3.16.4"></script>
+<script src="js/schema.js?v=3.17.3"></script>
+<script src="js/common.js?v=3.17.3"></script>
+<script src="js/auth.js?v=3.17.3"></script>
+<script src="js/guide-data.js?v=3.17.3"></script>
+<script src="js/nav.js?v=3.17.3"></script>
 <script>
 const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function renderGuide(){

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 지급 스케줄</title>
-<link rel="stylesheet" href="css/common.css?v=3.16.4">
+<link rel="stylesheet" href="css/common.css?v=3.17.3">
 <style>
   :root{--bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;--border:#E2E8F0;--text:#1A202C;--text2:#4A5568;--text3:#A0AEC0;--blue:#2563EB;--blue-lt:#EBF4FF;--green:#059669;--green-lt:#ECFDF5;--amber:#D97706;--amber-lt:#FFFBEB;--red:#DC2626;--red-lt:#FEF2F2;--nav-h:56px;--radius:12px;--shadow:0 1px 4px rgba(0,0,0,.08)}
   *{box-sizing:border-box;margin:0;padding:0}
@@ -68,7 +68,7 @@
   .card-title{font-size:13px;font-weight:600;color:var(--text2);margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
   .fi{width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--surface);outline:none}
   .po-wrap{overflow-x:auto}
-  /* v3.16.4: 금액 5칸을 「금액」 한 칸에 구분별로 필요한 항목만 묶어 가로 스크롤 제거(사용자 요청). 표 열 11개 → 4개 */
+  /* v3.17.3: 금액 5칸을 「금액」 한 칸에 구분별로 필요한 항목만 묶어 가로 스크롤 제거(사용자 요청). 표 열 11개 → 4개 */
   .po-t{width:100%;border-collapse:separate;border-spacing:0;font-size:12px;table-layout:fixed}
   .po-t th{font-size:11px;color:var(--text3);padding:6px 4px;border-bottom:2px solid var(--border);text-align:center;white-space:nowrap}
   .po-t td{padding:8px 4px;border-bottom:1px solid var(--border);vertical-align:middle}
@@ -111,10 +111,10 @@
 
   <div class="card" id="schCard" style="display:none">
     <div class="card-title"><span id="schTitle"></span>
-      <span style="display:flex;gap:6px"><button class="btn" style="flex:none;padding:8px 12px;background:#F1F5F9;color:var(--text2)" onclick="markDuePaid()">지급일 지난 건 지급완료</button><button class="btn btn-primary" style="flex:none;padding:8px 14px" id="btnSave" onclick="saveSchedule()">저장</button></span></div>
+      <span style="display:flex;gap:6px"><button class="btn" id="btnIns" style="flex:none;padding:8px 12px;background:#F1F5F9;color:var(--text2)" onclick="applyInsBulk()">고용·산재 일괄 적용</button><button class="btn" id="btnRate" style="flex:none;padding:8px 12px;background:#F1F5F9;color:var(--text2)" onclick="recalcRate()">원천세율 재계산</button><button class="btn" style="flex:none;padding:8px 12px;background:#F1F5F9;color:var(--text2)" onclick="markDuePaid()">지급일 지난 건 지급완료</button><button class="btn btn-primary" style="flex:none;padding:8px 14px" id="btnSave" onclick="saveSchedule()">저장</button></span></div>
     <div id="schInfo"></div>
     <div class="po-wrap"><table class="po-t"><colgroup><col style="width:118px"><col style="width:23%"><col><col style="width:84px"></colgroup><thead><tr><th>귀속월 · 지급일</th><th>구분 · 대상</th><th>금액 (원)</th><th>상태</th></tr></thead><tbody id="schBody"></tbody></table></div>
-    <div style="font-size:11px;color:var(--text3);margin-top:8px;line-height:1.6">지급일을 직접 바꾸면 그 행은 다시 생성해도 유지됩니다. 확정한 행은 견적을 바꿔도 덮어쓰지 않고 금액이 다르면 알려 드립니다. 기본 지급일은 설정 화면에서 정합니다.</div>
+    <div style="font-size:11px;color:var(--text3);margin-top:8px;line-height:1.6">지급일을 직접 바꾸면 그 행은 다시 생성해도 유지됩니다. 사업소득 원천징수율은 지급일 기준입니다(2027-01-01 이후 지급분 2.2%). 확정한 행은 견적을 바꿔도 덮어쓰지 않고 금액이 다르면 알려 드립니다. 기본 지급일은 설정 화면에서 정합니다.</div>
   </div>
 
   <div class="card">
@@ -126,12 +126,12 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=3.16.4"></script>
-<script src="js/common.js?v=3.16.4"></script>
-<script src="js/auth.js?v=3.16.4"></script>
-<script src="js/calc.js?v=3.16.4"></script>
-<script src="js/payout.js?v=3.16.4"></script>
-<script src="js/nav.js?v=3.16.4"></script>
+<script src="js/schema.js?v=3.17.3"></script>
+<script src="js/common.js?v=3.17.3"></script>
+<script src="js/auth.js?v=3.17.3"></script>
+<script src="js/calc.js?v=3.17.3"></script>
+<script src="js/payout.js?v=3.17.3"></script>
+<script src="js/nav.js?v=3.17.3"></script>
 <script>
 let prjs=[],ests=[],payouts=[],settings={},sel=null,work=[],dirty=false,merged=null,haveSheet=false;
 const TYPE_ORDER={'급여':1,'사업소득':2,'기타경비':3,'원천세':4,'4대보험':5};
@@ -162,7 +162,7 @@ function selectProject(pid){
   if(!sel) return;
   const items=ests.filter(e=>e.pipeline_id===sel.pipeline_id), gen=poGenerate(sel,items,settings);
   const saved=payouts.filter(r=>r.project_id===pid);
-  if(saved.length){ merged=poMerge(saved,gen); work=merged.rows.map(r=>({...r}));
+  if(saved.length){ merged=poMerge(saved,gen,settings); work=merged.rows.map(r=>({...r}));
     work.filter(r=>(r.pay_type==='급여'||r.pay_type==='사업소득')&&r.date_edited==='Y').forEach(syncRemit);
     const sig=r=>[r.payout_id,...poAmtKeys.map(k=>poN(r[k])),r.payment_date,r.est_status,r.memo||''].join('|');
     const a=new Set(saved.map(sig)); dirty=work.length!==saved.length||work.some(r=>!a.has(sig(r))); }
@@ -179,6 +179,13 @@ function renderSchedule(){
   else if(merged&&(merged.added||merged.updated)) info=`<div class="po-note">견적 변경이 반영된 미리보기입니다(추가 ${merged.added}건·변경 ${merged.updated}건). 「저장」을 눌러야 자금수지에 반영됩니다.</div>`;
   if(merged&&merged.changedLocked.length) info+=`<div class="po-note">확정·지급완료 행 ${merged.changedLocked.length}건은 견적 금액이 달라졌지만 덮어쓰지 않았습니다. 필요하면 해당 행을 직접 수정하세요.</div>`;
   if(merged&&merged.orphans.length) info+=`<div class="po-note">견적에서 사라진 기존 행 ${merged.orphans.length}건이 있습니다(「견적에 없음」 표시). 필요 없으면 행 끝의 삭제 버튼으로 지우세요.</div>`;
+  { // v3.17.3: 지급일 기준 원천징수율과 다른 사업소득 행 안내 (2027-01-01 이후 지급분 2.2%)
+    const fx=work.map(r=>({r,f:poBizRateFix(r)})).filter(x=>x.f);
+    const open1=fx.filter(x=>!poLocked(x.r)).length, lock1=fx.filter(x=>poLocked(x.r)&&!poPaid(x.r)).length, paid1=fx.filter(x=>poPaid(x.r)).length;
+    if(open1) info+=`<div class="po-note">사업소득 ${open1}건의 원천세가 지급일 기준 세율과 다릅니다(2027-01-01 이후 지급분은 2.2%). 우측 상단 「원천세율 재계산」으로 맞출 수 있습니다.</div>`;
+    if(lock1) info+=`<div class="po-note">확정 상태 사업소득 ${lock1}건도 지급일 기준 세율과 다릅니다. 「원천세율 재계산」을 누르면 이 행을 함께 바꿀지 묻습니다.</div>`;
+    if(paid1) info+=`<div class="po-note">지급완료·대사된 사업소득 ${paid1}건은 지급일 기준 세율과 다르지만 자동으로 바꾸지 않습니다. 실제 지급 금액을 확인해 주세요.</div>`;
+  }
   document.getElementById('schInfo').innerHTML=info;
   const orphan=new Set(merged?merged.orphans:[]);
   document.getElementById('schBody').innerHTML=sorted().map(({r,i})=>{
@@ -191,14 +198,19 @@ function renderSchedule(){
     let amts;
     if(remit) amts=txt('납부액',wf(cash),true);
     else if(isSal) amts=inp('세전','gross_amt')+inp('원천세','withheld_amt')+inp('근로자 4대보험','ins_emp_amt')+txt('실지급',wf(cash),true)+inp('회사부담','employer_amt');
-    else if(isBiz) amts=inp('세전','gross_amt')+inp('원천세','withheld_amt')+txt('실지급',wf(cash),true);
+    else if(isBiz){
+      const insOn=poInsOn(r), legacy=String(r.memo||'').startsWith('기존 입력');
+      const insBox=legacy?'':`<label class="pf"><span>고용·산재</span><label style="font-size:12px;display:flex;align-items:center;gap:4px;font-weight:600"><input type="checkbox" ${insOn?'checked':''} ${poPaid(r)?'disabled':''} onchange="toggleIns(${i},this.checked)">적용</label></label>`;
+      const insAmt=insOn?(poN(r.ins_emp_amt)||poN(r.employer_amt)?txt('고용·산재 본인',wf(r.ins_emp_amt))+txt('회사부담',wf(r.employer_amt)):`<div class="pf"><span>고용·산재</span><i>월 보수액 적용 제외 기준 미만</i></div>`):'';
+      amts=inp('세전','gross_amt')+inp('원천세','withheld_amt')+insBox+insAmt+txt('실지급',wf(cash),true);
+    }
     else amts=inp('지급액','gross_amt');
     const paid0=poPaid(r);
-    const memoTag=r.memo?` <span class="tag tag-old">${esc(r.memo)}</span>`:'';
+    const memoTag=(r.memo&&r.memo!==PO_INS_TAG)?` <span class="tag tag-old">${esc(r.memo)}</span>`:'';
     const del=(!paid0&&orphan.has(r.payout_id))?`<button class="btn-icon" style="width:26px;height:26px" title="이 행 삭제" onclick="delRow(${i})">✕</button>`:'';
     const paid=poPaid(r);
     const stat0=remit?`<span class="tag tag-n">${esc(r.est_status||'추정')}</span>`:`<select class="fi d" style="width:100%;text-align:center;padding:6px 20px 6px 8px" onchange="editStatus(${i},this.value)"><option ${r.est_status!=='확정'?'selected':''}>추정</option><option ${r.est_status==='확정'?'selected':''}>확정</option></select>`;
-    // v3.16.4 지급완료 기록(지급 스케줄 설계서 Phase 2-간이): 실제 지급일을 남기면 손익 실적·월마감 리포트가 지급 끝난 건으로 본다. 통장 대사(matched_txn_id)로 이미 완료된 건은 해제할 수 없다.
+    // v3.17.3 지급완료 기록(지급 스케줄 설계서 Phase 2-간이): 실제 지급일을 남기면 손익 실적·월마감 리포트가 지급 끝난 건으로 본다. 통장 대사(matched_txn_id)로 이미 완료된 건은 해제할 수 없다.
     const payBox=paid?`<span class="tag tag-ok">지급완료</span><input type="date" class="fi d" style="width:100%;font-size:11px;padding:4px 6px" title="실제 지급일" value="${esc(String(r.pay_actual_date||'').slice(0,10))}" ${r.matched_txn_id?'disabled':''} onchange="editPaidDate(${i},this.value)">${r.matched_txn_id?'<span style="font-size:10px;color:var(--text3)">통장 대사</span>':`<button class="btn-icon" style="width:auto;padding:0 8px;height:24px;font-size:11px" onclick="unpay(${i})">취소</button>`}`
       :`<button class="btn-icon" style="width:auto;padding:0 8px;height:26px;font-size:11px" onclick="markPaid(${i})">지급완료</button>`;
     const stat=stat0;
@@ -211,7 +223,7 @@ function renderSchedule(){
 }
 function remitId(r,type){ return r.payout_id.replace('-'+PO_CODE[r.pay_type]+'-','-'+PO_CODE[type]+'-'); }
 function syncRemit(r){
-  const targets=r.pay_type==='급여'?[['원천세',poN(r.withheld_amt)],['4대보험',poN(r.ins_emp_amt)+poN(r.employer_amt)]]:(r.pay_type==='사업소득'?[['원천세',poN(r.withheld_amt)]]:[]);
+  const targets=r.pay_type==='급여'?[['원천세',poN(r.withheld_amt)],['4대보험',poN(r.ins_emp_amt)+poN(r.employer_amt)]]:(r.pay_type==='사업소득'?[['원천세',poN(r.withheld_amt)]].concat(poInsOn(r)?[['4대보험',poN(r.ins_emp_amt)+poN(r.employer_amt)]]:[]):[]);
   targets.forEach(([type,amt])=>{
     const id=remitId(r,type); const t=work.find(x=>x.payout_id===id);
     if(t){ if(poPaid(t)) return; t.gross_amt=amt; t.net_amt=amt; t.est_status=r.est_status; if(t.date_edited!=='Y') t.payment_date=poRemitRow(r,type,amt,settings).payment_date; }
@@ -220,14 +232,38 @@ function syncRemit(r){
 }
 function editAmt(i,f,v){
   const r=work[i]; r[f]=un(v);
-  if(r.pay_type==='사업소득'&&f==='gross_amt') r.withheld_amt=poBizTax(r.gross_amt).w;
+  if(r.pay_type==='사업소득'&&f==='gross_amt') r.withheld_amt=poBizTax(r.gross_amt,r.payment_date).w;   // v3.17.3: 지급일 기준 세율
   if(r.pay_type==='급여') r.net_amt=poN(r.gross_amt)-poN(r.withheld_amt)-poN(r.ins_emp_amt);
-  else if(r.pay_type==='사업소득') r.net_amt=poN(r.gross_amt)-poN(r.withheld_amt);
+  else if(r.pay_type==='사업소득'){ r.net_amt=poN(r.gross_amt)-poN(r.withheld_amt)-poN(r.ins_emp_amt); if(poInsOn(r)) poInsApply(r,settings); }   // v3.17.3: 고용·산재 적용 행은 보험료도 다시 계산
   else r.net_amt=poN(r.gross_amt);
   if(r.memo&&r.memo.startsWith('기존 입력')&&r.pay_type==='사업소득') r.memo='';
   syncRemit(r); dirty=true; renderSchedule();
 }
-function editDate(i,v){ const r=work[i]; r.payment_date=v; r.date_edited='Y'; syncRemit(r); dirty=true; renderSchedule(); }
+function editDate(i,v){ const r=work[i], old=r.payment_date;
+  // v3.17.3: 사업소득의 원천세가 이전 지급일 기준으로 자동 계산된 값이면, 새 지급일 기준 세율로 다시 계산한다(지급완료·대사 행은 제외)
+  let msg='';
+  if(r.pay_type==='사업소득'&&poN(r.gross_amt)&&poN(r.withheld_amt)&&old&&v){
+    const was=poBizTax(poN(r.gross_amt),old), now=poBizTax(poN(r.gross_amt),v);
+    if(was.w===poN(r.withheld_amt)&&now.w!==was.w){
+      if(poPaid(r)) msg=`지급완료 행이라 원천세는 그대로 두었습니다. 지급일 기준 세율은 ${poBizRateLabel(v)}입니다.`;
+      else { r.withheld_amt=now.w; r.net_amt=poN(r.gross_amt)-now.w-poN(r.ins_emp_amt); msg=`지급일 기준으로 원천징수율이 ${poBizRateLabel(old)}에서 ${poBizRateLabel(v)}로 바뀌어 원천세를 ${comma(now.w)}원으로 다시 계산했습니다.`; }
+    }
+  }
+  r.payment_date=v; r.date_edited='Y'; syncRemit(r); dirty=true; renderSchedule(); if(msg) toast(msg); }
+// v3.17.3: 지급일 기준 세율과 다른 사업소득 행의 원천세를 한꺼번에 맞춘다(대상을 먼저 보여 주고 확인받는다). 지급완료·대사 행은 바꾸지 않는다.
+function recalcRate(){
+  const fx=work.map((r,i)=>({r,i,f:poBizRateFix(r)})).filter(x=>x.f&&!poPaid(x.r));
+  if(!fx.length){ toast('지급일 기준 세율과 다른 원천세가 없습니다'); return; }
+  const open1=fx.filter(x=>!poLocked(x.r)), lock1=fx.filter(x=>poLocked(x.r));
+  const line=x=>`· ${x.r.year_month} ${String(x.r.person_name).replace(/^.* · /,'')} (지급일 ${String(x.r.payment_date).slice(0,10)}) 원천세 ${comma(poN(x.r.withheld_amt))}원 → ${comma(x.f.w)}원`;
+  const show=a=>a.slice(0,10).map(line).join('\n')+(a.length>10?`\n… 외 ${a.length-10}건`:'');
+  let useLock=false;
+  if(open1.length){ if(!confirm(`지급일 기준 세율(${poBizRateLabel(open1[0].r.payment_date)})로 추정 행 ${open1.length}건의 원천세와 실지급액을 다시 계산합니다.\n\n${show(open1)}\n\n진행할까요? (저장 전까지 시트에는 반영되지 않습니다)`)) return; }
+  if(lock1.length) useLock=confirm(`확정 상태 사업소득 ${lock1.length}건도 지급일 기준 세율에 맞게 바꿀까요?\n(확정 금액이 바뀝니다. 지급완료·대사된 건은 바꾸지 않습니다)\n\n${show(lock1)}`);
+  const tg=open1.concat(useLock?lock1:[]);
+  tg.forEach(x=>{ const r=work[x.i]; r.withheld_amt=x.f.w; r.net_amt=poN(r.gross_amt)-x.f.w-poN(r.ins_emp_amt); syncRemit(r); });
+  if(tg.length){ dirty=true; renderSchedule(); toast(`${tg.length}건의 원천세를 지급일 기준 세율로 다시 계산했습니다. 「저장」을 눌러 반영해 주세요`); }
+}
 function editStatus(i,v){ const r=work[i]; r.est_status=v; syncRemit(r); work.forEach(t=>{ if(PO_REMIT.includes(t.pay_type)&&t.est_item===r.est_item&&t.year_month===r.year_month&&!poLocked(t)) t.est_status=v; }); dirty=true; renderSchedule(); }
 const poPaid=r=>!!(r.pay_actual_date||r.matched_txn_id);
 function markPaid(i,quiet){ const r=work[i]; if(poPaid(r)) return; r.pay_actual_date=(r.payment_date||nowStr()).slice(0,10); r.est_status='확정';
@@ -242,6 +278,26 @@ function markDuePaid(){
   const lines=idx.slice(0,10).map(i=>`· ${work[i].payment_date} ${work[i].pay_type} ${String(work[i].person_name).replace(/^.* · /,'')} ${comma(poCash(work[i]))}원`).join('\n')+(idx.length>10?`\n… 외 ${idx.length-10}건`:'');
   if(!confirm(`지급일이 지난 ${idx.length}건(합계 ${comma(sum)}원)을 지급완료로 표시합니다.\n실제 지급일은 각 행의 지급일로 기록되고, 상태는 「확정」이 됩니다.\n\n${lines}\n\n진행할까요? (저장 전까지 시트에는 반영되지 않습니다)`)) return;
   idx.forEach(i=>markPaid(i,true)); renderSchedule(); toast(`${idx.length}건을 지급완료로 표시했습니다. 「저장」을 눌러 반영해 주세요`);
+}
+// v3.17.3: 사업소득 행의 고용·산재 적용 선택. 적용하면 본인 부담분은 실지급액에서 공제, 회사 부담분은 원가에 추가하고 납부 행을 만든다.
+function toggleIns(i,on){
+  const r=work[i]; if(poPaid(r)){ renderSchedule(); return; }
+  if(on){ r.memo=PO_INS_TAG; poInsApply(r,settings); syncRemit(r); }
+  else{
+    r.memo=''; r.ins_emp_amt=0; r.employer_amt=0; r.net_amt=poN(r.gross_amt)-poN(r.withheld_amt);
+    const id=remitId(r,'4대보험'), k=work.findIndex(x=>x.payout_id===id); if(k>=0&&!poPaid(work[k])) work.splice(k,1);
+  }
+  dirty=true; renderSchedule();
+}
+// 지급일이 설정의 시작일 이후인 사업소득 행에 고용·산재를 한꺼번에 적용(대상을 먼저 보여 주고 확인받는다)
+function applyInsBulk(){
+  const from=poInsParams(settings).from;
+  const idx=work.map((r,i)=>i).filter(i=>{ const r=work[i]; return r.pay_type==='사업소득'&&!poInsOn(r)&&!poPaid(r)&&!String(r.memo||'').startsWith('기존 입력')&&poN(r.gross_amt)&&String(r.payment_date||'').slice(0,10)>=from; });
+  if(!idx.length){ toast(`적용할 사업소득 행이 없습니다(지급일 ${from} 이후, 지급완료 제외)`); return; }
+  const lines=idx.slice(0,10).map(i=>{ const r=work[i], t=poBizIns(poN(r.gross_amt),settings); return `· ${r.year_month} ${r.person_name} (지급일 ${String(r.payment_date).slice(0,10)}) 본인 ${comma(t.emp)}원 · 회사 ${comma(t.co)}원${t.excluded?' (적용 제외 기준 미만)':''}`; }).join('\n')+(idx.length>10?`\n… 외 ${idx.length-10}건`:'');
+  if(!confirm(`지급일 ${from} 이후 사업소득 ${idx.length}건에 고용·산재보험을 적용합니다.\n본인 부담분은 실지급액에서 공제되고, 회사 부담분은 원가에 추가되며, 납부 행이 만들어집니다.\n\n${lines}\n\n진행할까요? (저장 전까지 시트에는 반영되지 않습니다)`)) return;
+  idx.forEach(i=>{ const r=work[i]; r.memo=PO_INS_TAG; poInsApply(r,settings); syncRemit(r); });
+  dirty=true; renderSchedule(); toast(`${idx.length}건에 고용·산재를 적용했습니다. 「저장」을 눌러 반영해 주세요`);
 }
 function delRow(i){ const r=work[i]; if(poPaid(r)) return; if(poLocked(r)&&!confirm(`확정된 행입니다. 견적에 없는 행이라 삭제합니다.\n${r.year_month} ${r.pay_type} ${r.person_name}\n\n삭제할까요? (저장 전까지 시트에는 반영되지 않습니다)`)) return; work.splice(i,1); dirty=true; renderSchedule(); }
 async function saveSchedule(){
