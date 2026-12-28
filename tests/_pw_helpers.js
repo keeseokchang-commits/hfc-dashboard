@@ -3,17 +3,24 @@
 // 간이 시험 환경: 정적 서버 + 로그인 세션 주입 + 구글 시트 API 모의(playwright)
 const {chromium}=require('playwright');const http=require('http'),fs=require('fs'),path=require('path');
 const ROOT=path.join(__dirname,'..');
+const SBM=require('./_sb_mock');   // v4.0.0: 자체 로그인(Supabase) 모의 — 기본은 관리자로 로그인된 상태
 function serve(){return new Promise(r=>{const s=http.createServer((q,res)=>{const p=path.join(ROOT,decodeURIComponent(q.url.split('?')[0]));fs.readFile(p,(e,d)=>{if(e){res.writeHead(404);res.end();return;}
+ if(p.endsWith(path.join('js','sb.js'))) d=Buffer.from(String(d).replace(/const SB_URL='[^']*'/,"const SB_URL='"+SBM.SB_TEST_URL+"'"));   // 시험은 운영 주소 대신 모의 주소를 쓴다(운영 프로젝트로 요청이 나가지 않게)
  const t=p.endsWith('.html')?'text/html':p.endsWith('.js')?'text/javascript':p.endsWith('.css')?'text/css':'text/plain';res.writeHead(200,{'Content-Type':t+'; charset=utf-8'});res.end(d);});}).listen(0,()=>r(s));});}
 async function open(file,sheets,opts={}){
   const srv=await serve(),port=srv.address().port;const br=await chromium.launch();
-  const ctx=await br.newContext({viewport:{width:1300,height:900}});
-  await ctx.addInitScript(()=>{try{sessionStorage.setItem('hfc_tok',JSON.stringify({t:'x',exp:Date.now()+3e11,email:'t@t.com',sc:'https://www.googleapis.com/auth/drive'}));sessionStorage.setItem('hfc_pinok','1');localStorage.removeItem('hfc_lock');}catch(e){}});
+  const ctx=await br.newContext({viewport:opts.viewport||{width:1300,height:900}});
+  if(!opts.noTok) await ctx.addInitScript(()=>{try{sessionStorage.setItem('hfc_tok',JSON.stringify({t:'x',exp:Date.now()+3e11,email:'t@t.com',sc:'https://www.googleapis.com/auth/drive'}));localStorage.removeItem('hfc_lock');}catch(e){}});
   await ctx.addInitScript(()=>{window.Chart=function(){return{destroy(){},update(){}}};window.Chart.register=()=>{};window.Chart.defaults={font:{},plugins:{legend:{labels:{}}}};});
+  const sbState=opts.sbState||SBM.newState();
+  await ctx.addInitScript(SBM.initScript(sbState,opts.who===undefined?'admin':opts.who));
   const writes={};const page=await ctx.newPage();
   const errs=[];page.on('pageerror',e=>errs.push(e.message));
+  const sheetCalls=[];page.on('request',q=>{ if(q.url().includes('sheets.googleapis.com')) sheetCalls.push(q.url()); });
   await ctx.route('**/*',async route=>{const u=route.request().url();
     if(u.startsWith('http://localhost')||u.startsWith('http://127.0.0.1')) return route.continue();
+    if(u.includes('@supabase/supabase-js')) return route.fulfill({status:200,contentType:'text/javascript',body:fs.readFileSync(SBM.umdPath())});
+    if(await SBM.handleRoute(route,sbState)) return;
     if(u.includes('sheets.googleapis.com')){const d=decodeURIComponent(u);const m=route.request().method();
       const key=Object.keys(sheets).find(k=>d.includes('/'+k+'!')||d.includes('/'+k+'?')||d.includes(k+'!'));
       if(m!=='GET'){let body=null;try{body=JSON.parse(route.request().postData());}catch(e){}
@@ -25,6 +32,6 @@ async function open(file,sheets,opts={}){
   if(opts.today) await page.clock.setFixedTime(new Date(opts.today));
   await page.goto('http://localhost:'+port+'/'+file);
   await page.waitForTimeout(opts.wait||2500);
-  return {page,errs,writes,close:async()=>{await br.close();srv.close();}};
+  return {page,errs,writes,sbState,sheetCalls,port,close:async()=>{await br.close();srv.close();}};
 }
 module.exports={open};

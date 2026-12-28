@@ -1,7 +1,7 @@
 // HFC nav.js v2.0 — 사이드바·탭바 단일 렌더(메뉴 변경은 이 파일만 수정)
 // v2.9.28: 배포 버전 표시 — 실제 실행 중인 배포가 어느 버전인지 화면에서 바로 구분할 수 있게(사용자 요청).
 // 새 버전 배포 시 이 상수 하나만 갱신하면 전 화면(사이드바+모바일 탭바)에 자동 반영된다.
-const HFC_VERSION = 'v3.17.3';
+const HFC_VERSION = 'v4.0.0';
 const NAV_ITEMS=[
   ['dash','🏠','대시보드','index.html',true],
   ['pipeline','📋','사업기회','pipeline.html',true],
@@ -21,19 +21,31 @@ const NAV_ITEMS=[
   ['party','🤝','거래처 관리','party.html',false],
   ['sep'],
   ['guide','📖','업무 안내','guide.html',false],   // v3.17.3 업무 안내(설계서 guide-manual-design v0.1)
+  ['users','👤','사용자 관리','users.html',false],   // v4.0.0 사용자 관리(Phase 1 설계서 §6, 관리자 전용)
   ['settings','⚙️','설정','settings.html',false],
 ];
 // 구분선은 사이드바에서만 그리고, 모바일 탭바·더보기에서는 건너뛴다. 의뢰 상세는 인력 의뢰 메뉴를 활성으로 둔다(page 이름 별칭).
 const NAV_ALIAS={stf_req_detail:'stf_req',stf_cand_detail:'candidate',stf_intake:'candidate',stf_cand_add:'stf_req'};
-const navItemsOnly=()=>NAV_ITEMS.filter(x=>x[0]!=='sep');
+// v4.0.0(1-A): 관리자는 전 메뉴, 그 외 사용자는 업무 안내만 표시한다(업무 데이터가 시트에 있는 동안). 1-B에서 권한표 기준으로 교체.
+// 화면 표시 제어는 편의 기능이며 실제 차단은 DB 접근 규칙과 시트 공유 설정이 담당한다.
+const NAV_OPEN=['guide'];
+function navCan(k){ if(k==='sep') return true; if(typeof authIsAdmin==='function'&&authIsAdmin()) return true; return NAV_OPEN.includes(k); }
+function navVisible(){   // 볼 수 있는 메뉴만 남기고, 맨 앞·맨 뒤·연속 구분선은 뺀다
+  const out=[]; NAV_ITEMS.filter(x=>navCan(x[0])).forEach(x=>{ if(x[0]==='sep'&&(!out.length||out[out.length-1][0]==='sep')) return; out.push(x); });
+  while(out.length&&out[out.length-1][0]==='sep') out.pop();
+  return out;
+}
+const navItemsOnly=()=>navVisible().filter(x=>x[0]!=='sep');
 function renderNav(active){
   active=NAV_ALIAS[active]||active;
   const sn=document.querySelector('nav.side-nav');
-  if(sn) sn.innerHTML=NAV_ITEMS.map(([k,ic,label,href,,group])=> k==='sep'
+  if(sn) sn.innerHTML=navVisible().map(([k,ic,label,href,,group])=> k==='sep'
     ?'<div style="height:1px;background:var(--border,#E2E8F0);margin:6px 8px"></div>'
     :(group?`<div style="padding:4px 14px 2px;font-size:11px;color:var(--text3,#94A3B8)">${group}</div>`:'')
       +`<button class="side-nav-item${k===active?' active':''}" ${k===active?'':`onclick="location.href='${href}'"`}><span class="sn-icon">${ic}</span>${label}</button>`).join('\n')
-    +`<div style="margin-top:auto;padding:10px 14px;font-size:11px;color:var(--text3,#94A3B8);border-top:1px solid var(--border,#E2E8F0)"><div class="hfc-who" style="word-break:break-all;margin-bottom:6px">${typeof authEmail==='function'?authEmail():''}</div><div style="display:flex;gap:6px;margin-bottom:8px"><button onclick="authLockNow()" style="flex:1;font-size:11px;padding:5px 0;border:1px solid var(--border,#E2E8F0);border-radius:7px;background:var(--surface,#fff);cursor:pointer">🔒 잠금</button><button onclick="authLogout()" style="flex:1;font-size:11px;padding:5px 0;border:1px solid var(--border,#E2E8F0);border-radius:7px;background:var(--surface,#fff);cursor:pointer">로그아웃</button></div>HFC 경영관리 ${HFC_VERSION}</div>`;
+    // v4.0.0: 메뉴가 늘어 화면 높이를 넘으면 메뉴 목록만 스크롤하고, 사용자·잠금·로그아웃 줄은 항상 아래에 보이게 한다(sticky).
+    +`<div style="margin-top:auto;position:sticky;bottom:-20px;background:var(--surface,#fff);padding:10px 14px 20px;font-size:11px;color:var(--text3,#94A3B8);border-top:1px solid var(--border,#E2E8F0)"><div class="hfc-who" style="word-break:break-all;margin-bottom:6px">${typeof authWho==='function'?authWho():''}</div><div style="display:flex;gap:6px;margin-bottom:8px"><button onclick="navAccount()" style="flex:1;font-size:11px;padding:5px 0;border:1px solid var(--border,#E2E8F0);border-radius:7px;background:var(--surface,#fff);cursor:pointer;white-space:nowrap">내 계정</button><button onclick="authLockNow()" style="flex:1;font-size:11px;padding:5px 0;border:1px solid var(--border,#E2E8F0);border-radius:7px;background:var(--surface,#fff);cursor:pointer;white-space:nowrap">잠금</button><button onclick="authLogout()" style="flex:1;font-size:11px;padding:5px 0;border:1px solid var(--border,#E2E8F0);border-radius:7px;background:var(--surface,#fff);cursor:pointer;white-space:nowrap">로그아웃</button></div>HFC 경영관리 ${HFC_VERSION}</div>`;
+  if(sn) sn.style.overflowY='auto';
   const tb=document.querySelector('nav.tab-bar');
   if(tb){
     const moreKeys=navItemsOnly().filter(x=>!x[4]).map(x=>x[0]);
@@ -69,7 +81,40 @@ function toggleMoreNav(){
   m.style.cssText='position:fixed;right:10px;bottom:64px;z-index:250;background:var(--surface,#fff);border:1px solid var(--border,#E2E8F0);border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:8px;min-width:150px';
   m.innerHTML=navItemsOnly().filter(x=>!x[4]).map(([k,ic,label,href])=>
     `<button style="display:flex;align-items:center;gap:10px;width:100%;padding:11px 12px;border:none;background:${k===active?'var(--blue-lt,#EFF6FF)':'none'};border-radius:9px;font-size:13px;cursor:pointer;color:${k===active?'var(--blue,#2563EB)':'inherit'};font-weight:${k===active?'700':'500'}" onclick="location.href='${href}'">${ic} ${label}</button>`).join('')
-    +`<div style="height:1px;background:var(--border,#E2E8F0);margin:6px 4px"></div><button style="display:flex;align-items:center;gap:10px;width:100%;padding:11px 12px;border:none;background:none;border-radius:9px;font-size:13px;cursor:pointer" onclick="authLockNow()">🔒 지금 잠금</button><button style="display:flex;align-items:center;gap:10px;width:100%;padding:11px 12px;border:none;background:none;border-radius:9px;font-size:13px;cursor:pointer" onclick="authLogout()">↩ 로그아웃</button>`;
+    +`<div style="height:1px;background:var(--border,#E2E8F0);margin:6px 4px"></div><button style="display:flex;align-items:center;gap:10px;width:100%;padding:11px 12px;border:none;background:none;border-radius:9px;font-size:13px;cursor:pointer" onclick="navAccount()">👤 내 계정</button><button style="display:flex;align-items:center;gap:10px;width:100%;padding:11px 12px;border:none;background:none;border-radius:9px;font-size:13px;cursor:pointer" onclick="authLockNow()">🔒 지금 잠금</button><button style="display:flex;align-items:center;gap:10px;width:100%;padding:11px 12px;border:none;background:none;border-radius:9px;font-size:13px;cursor:pointer" onclick="authLogout()">↩ 로그아웃</button>`;
   document.body.appendChild(m);
   setTimeout(()=>document.addEventListener('click',function h(e){ if(!m.contains(e.target)&&!e.target.closest('.tab-item')){m.remove();document.removeEventListener('click',h);} }),50);
+}
+
+// v4.0.0: 내 계정 — 비밀번호 변경(Phase 1 설계서 §8). 실제 처리는 js/auth.js authChangePw.
+function navAccount(){
+  const mn=document.getElementById('moreNav'); if(mn) mn.remove();
+  let o=document.getElementById('navAcct'); if(o){ o.remove(); }
+  o=document.createElement('div'); o.id='navAcct';
+  o.style.cssText='position:fixed;inset:0;z-index:400;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;padding:16px';
+  const inp='width:100%;box-sizing:border-box;height:40px;padding:0 10px;border:1px solid var(--border,#E2E8F0);border-radius:8px;font-size:14px;background:var(--surface,#fff);color:inherit;margin:4px 0 12px';
+  const lab='display:block;font-size:12px;font-weight:600;color:var(--text2,#4A5568)';
+  o.innerHTML=`<div style="width:100%;max-width:380px;background:var(--surface,#fff);border-radius:14px;padding:20px;color:var(--text,#1A202C)">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><b style="font-size:15px">👤 내 계정</b><button onclick="document.getElementById('navAcct').remove()" style="border:none;background:none;font-size:18px;cursor:pointer;color:var(--text3,#94A3B8)" aria-label="닫기">✕</button></div>
+    <div style="font-size:13px;color:var(--text2,#4A5568);margin-bottom:14px">${typeof authWho==='function'?authWho():''}</div>
+    <form onsubmit="navAcctSave();return false">
+    <label style="${lab}" for="acOld">현재 비밀번호</label><input id="acOld" type="password" autocomplete="current-password" style="${inp}">
+    <label style="${lab}" for="acNew">새 비밀번호 (10자 이상, 영문+숫자)</label><input id="acNew" type="password" autocomplete="new-password" style="${inp}">
+    <label style="${lab}" for="acNew2">새 비밀번호 확인</label><input id="acNew2" type="password" autocomplete="new-password" style="${inp}">
+    <div id="acMsg" role="alert" style="min-height:18px;font-size:12px;color:#DC2626;margin-bottom:8px"></div>
+    <button id="acBtn" type="submit" style="width:100%;height:40px;border:none;border-radius:8px;background:var(--blue,#2563EB);color:#fff;font-size:14px;font-weight:600;cursor:pointer">비밀번호 변경</button>
+    </form></div>`;
+  document.body.appendChild(o);
+  setTimeout(()=>{ const f=document.getElementById('acOld'); if(f) f.focus(); },50);
+}
+async function navAcctSave(){
+  const g=id=>document.getElementById(id), msg=t=>{ g('acMsg').textContent=t||''; };
+  const a=g('acNew').value, b=g('acNew2').value;
+  if(!g('acOld').value) return msg('현재 비밀번호를 입력해 주세요.');
+  if(a!==b) return msg('새 비밀번호 두 개가 같지 않습니다.');
+  const btn=g('acBtn'); btn.disabled=true; btn.textContent='변경 중…'; msg('');
+  const r=await authChangePw(g('acOld').value,a);
+  btn.disabled=false; btn.textContent='비밀번호 변경';
+  if(!r.ok) return msg(r.msg);
+  g('navAcct').remove(); if(typeof toast==='function') toast(r.msg);
 }

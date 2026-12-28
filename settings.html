@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 시스템 설정</title>
-<link rel="stylesheet" href="css/common.css?v=3.17.3">
+<link rel="stylesheet" href="css/common.css?v=4.0.0">
 <style>
   :root {
     --bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;
@@ -313,7 +313,7 @@
     </div>
   </div>
 
-  <!-- ── 보안 (v2.9.113: 로그인·자동 잠금·화면 잠금 번호, 설계서 security-login-design v0.1) ── -->
+  <!-- ── 보안 (v4.0.0: 자동 잠금 시간. 잠금 번호는 폐지 — Phase 1 설계서 D3) ── -->
   <div class="card">
     <div class="card-title">🔒 보안</div>
     <div class="info-row"><span class="info-label">로그인 계정</span><span class="info-val hfc-who"></span></div>
@@ -322,18 +322,9 @@
         <div class="set-field"><label class="set-label" for="secMin">자동 잠금 시간 (분)</label><input class="set-input" type="number" id="secMin" min="1" max="120" style="width:120px"></div>
         <button class="btn btn-primary set-btn" onclick="saveSecMin()">저장</button>
       </div>
-      <div class="set-help" style="margin-top:8px">1~120분. 이 시간 동안 사용이 없으면 화면이 잠깁니다.</div>
+      <div class="set-help" style="margin-top:8px">1~120분. 이 시간 동안 사용이 없으면 화면이 잠깁니다. 전 사용자에게 같은 값이 적용됩니다.</div>
     </div>
-    <div class="set-block">
-      <div class="set-sub">잠금 번호 <span id="secPinState" class="set-state"></span></div>
-      <div class="set-row">
-        <div class="set-field" id="secOldWrap"><label class="set-label" for="secOld">현재 번호</label><input class="set-input" type="password" inputmode="numeric" maxlength="4" id="secOld" style="width:110px"></div>
-        <div class="set-field"><label class="set-label" for="secNew">새 번호 (숫자 4자리)</label><input class="set-input" type="password" inputmode="numeric" maxlength="4" id="secNew" style="width:110px"></div>
-        <div class="set-field"><label class="set-label" for="secNew2">새 번호 확인</label><input class="set-input" type="password" inputmode="numeric" maxlength="4" id="secNew2" style="width:110px"></div>
-        <button class="btn btn-primary set-btn" onclick="saveSecPin()">번호 변경</button>
-      </div>
-      <div class="set-help" style="margin-top:8px">번호를 잊었다면 구글 시트 S10_SETTINGS 에서 lock_pin 행을 지우고 다시 로그인하세요.</div>
-    </div>
+    <div class="set-help" style="margin-top:8px">잠금 해제는 로그인 비밀번호로 합니다. 비밀번호 변경은 메뉴 하단 「내 계정」에서 합니다.</div>
   </div>
 
   <!-- ── 시스템 정보 ── -->
@@ -358,14 +349,16 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=3.17.3"></script>
-<script src="js/common.js?v=3.17.3"></script>
-<script src="js/auth.js?v=3.17.3"></script>
-<script src="js/cmn-sheet.js?v=3.17.3"></script>
-<script src="js/cmn-init.js?v=3.17.3"></script>
-<script src="js/integrity.js?v=3.17.3"></script>
-<script src="js/calc.js?v=3.17.3"></script>
-<script src="js/nav.js?v=3.17.3"></script>
+<script src="js/schema.js?v=4.0.0"></script>
+<script src="js/common.js?v=4.0.0"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
+<script src="js/sb.js?v=4.0.0"></script>
+<script src="js/auth.js?v=4.0.0"></script>
+<script src="js/cmn-sheet.js?v=4.0.0"></script>
+<script src="js/cmn-init.js?v=4.0.0"></script>
+<script src="js/integrity.js?v=4.0.0"></script>
+<script src="js/calc.js?v=4.0.0"></script>
+<script src="js/nav.js?v=4.0.0"></script>
 <script>
 let rateRows=[];      // S11 전체 행 (객체 배열)
 let currentSetId=null;
@@ -831,21 +824,12 @@ function integRender(groups,fails){
   h+='<div style="margin-top:10px;color:var(--text3);line-height:1.5">이 점검은 읽기만 합니다. 고치는 일은 별도로 요청해 주세요. 읽기 한도(행 수)를 채운 시트는 뒤쪽 행이 읽히지 않았을 수 있어, 그 시트의 다른 점검 결과도 완전하지 않을 수 있습니다.</div>';
   document.getElementById('integBox').innerHTML=h;
 }
-// v2.9.113 보안 카드 — 자동 잠금 시간·잠금 번호 (실제 처리는 js/auth.js)
+// v4.0.0 보안 카드 — 자동 잠금 시간(app_setting.lock_minutes, 실제 처리는 js/auth.js)
 async function loadSec(){
-  const st=await secStatus(); if(!st.ok){ document.getElementById('secPinState').textContent='보안 설정을 읽지 못했습니다.'; return; }
+  const st=await secStatus(); if(!st.ok){ toast('보안 설정을 읽지 못했습니다. ('+(st.msg||'원인 미확인')+')',true); return; }
   document.getElementById('secMin').value=st.minutes;
-  document.getElementById('secPinState').textContent=st.hasPin?'잠금 번호가 지정되어 있습니다.':'아직 잠금 번호가 없습니다. 아래에서 새로 만드세요.';
-  document.getElementById('secOldWrap').style.display=st.hasPin?'':'none';
 }
 async function saveSecMin(){ const r=await secSetIdle(document.getElementById('secMin').value); toast(r.msg,!r.ok); }
-async function saveSecPin(){
-  const a=document.getElementById('secNew').value, b=document.getElementById('secNew2').value;
-  if(a!==b){ toast('새 번호 두 개가 같지 않습니다',true); return; }
-  const r=await secChangePin(document.getElementById('secOld').value,a);
-  toast(r.msg,!r.ok);
-  if(r.ok){ ['secOld','secNew','secNew2'].forEach(i=>document.getElementById(i).value=''); loadSec(); }
-}
 window.addEventListener('load',loadSec);
 </script>
 <script src="https://accounts.google.com/gsi/client" async defer onload="initOAuth()"></script>

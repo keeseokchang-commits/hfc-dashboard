@@ -1,0 +1,60 @@
+// HFC sb.js v4.0.0 — Supabase 연결 · 로그인 사용자 정보 (설계서 auth-permission-phase1-design v0.1 §5, 사용자 승인 2026-12-28)
+// 원칙: ① 이 파일에 넣는 값은 Supabase 주소와 공개용 키뿐이다(서버용 키·비밀 값 금지). ② 세션은 이 탭(sessionStorage)에만 둔다.
+//       ③ 실제 차단은 DB 접근 규칙이 한다. 화면의 표시 제어는 편의 기능이다.
+// 의존: 외부 라이브러리 @supabase/supabase-js(버전 고정, 각 html 에서 이 파일보다 먼저 읽는다).
+const SB_URL='https://bwpekylypijfdptyabsc.supabase.co';                 // 운영 프로젝트 주소(배포 전 확정)
+const SB_KEY='sb_publishable_Vyc4WilTp-mXn--qwTLdfw_occ6I-Me';     // 공개용 키(배포 전 확정)
+const SB_LOGIN_DOMAIN='hfc.internal';      // 직원 ID 뒤에 붙이는 내부 도메인(서버 기능 user-admin 과 같은 값)
+const SB_ID_RE=/^[a-z][a-z0-9]{3,19}$/;    // 직원 ID: 영문 소문자로 시작, 영문 소문자·숫자 4~20자
+let _sb=null;
+function sb(){
+  if(_sb) return _sb;
+  if(!(window.supabase&&window.supabase.createClient)) throw new Error('연결 모듈을 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 새로 고침해 주세요.');
+  const store={getItem:k=>{ try{ return sessionStorage.getItem(k); }catch(e){ return null; } },setItem:(k,v)=>{ try{ sessionStorage.setItem(k,v); }catch(e){} },removeItem:k=>{ try{ sessionStorage.removeItem(k); }catch(e){} }};
+  _sb=window.supabase.createClient(SB_URL,SB_KEY,{auth:{storage:store,storageKey:'hfc_sb',persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
+  return _sb;
+}
+const sbEmail=id=>String(id||'').trim().toLowerCase()+'@'+SB_LOGIN_DOMAIN;
+// 비밀번호 기준(D2 승인 2026-12-28): 10자 이상, 영문과 숫자 포함. 같은 기준을 Supabase 설정에서도 강제한다.
+function sbPwCheck(pw){
+  pw=String(pw||'');
+  if(pw.length<10) return '비밀번호는 10자 이상이어야 합니다.';
+  if(!/[A-Za-z]/.test(pw)||!/[0-9]/.test(pw)) return '영문과 숫자를 모두 포함해야 합니다.';
+  if(pw.length>72) return '비밀번호는 72자 이하여야 합니다.';
+  return '';
+}
+// 로그인 사용자 정보: {ok:true, me} 또는 {ok:false, why:'nosession'|'noprofile'|'inactive'|'error', msg}
+async function sbMeLoad(){
+  let uid='';
+  try{
+    const {data,error}=await sb().auth.getSession();
+    if(error) return {ok:false,why:'error',msg:error.message||String(error)};
+    if(!data||!data.session) return {ok:false,why:'nosession'};
+    uid=data.session.user.id;
+    const u=await sb().from('app_user').select('user_id,login_id,user_name,role_code,is_active,must_change_pw').eq('user_id',uid).maybeSingle();
+    if(u.error) return {ok:false,why:'error',msg:u.error.message||String(u.error)};
+    if(!u.data) return {ok:false,why:'noprofile'};
+    if(!u.data.is_active) return {ok:false,why:'inactive'};
+    const me={...u.data,role_name:u.data.role_code,lock_minutes:10};
+    if(!me.must_change_pw){   // 비밀번호 변경 전에는 다른 표를 읽을 수 없다(DB 규칙)
+      const r=await sb().from('app_role').select('role_name').eq('role_code',me.role_code).maybeSingle();
+      if(r.data&&r.data.role_name) me.role_name=r.data.role_name;
+      const s=await sb().from('app_setting').select('setting_value').eq('setting_key','lock_minutes').maybeSingle();
+      const m=parseInt(s.data&&s.data.setting_value,10); if(m>=1&&m<=120) me.lock_minutes=m;
+    }
+    return {ok:true,me};
+  }catch(e){ return {ok:false,why:'error',msg:e.message||String(e)}; }
+}
+// 서버 기능 호출: 실패하면 서버가 반환한 사유를 그대로 돌려준다(뭉뚱그린 문구로 덮지 않는다).
+async function sbFn(name,body){
+  try{
+    const {data,error}=await sb().functions.invoke(name,{body});
+    if(error){
+      let msg=error.message||String(error);
+      try{ const ctx=error.context; if(ctx&&typeof ctx.json==='function'){ const j=await ctx.json(); if(j&&j.error) msg=j.error; } }catch(e){}
+      return {ok:false,msg};
+    }
+    if(data&&data.error) return {ok:false,msg:data.error};
+    return {ok:true,data:data||{}};
+  }catch(e){ return {ok:false,msg:e.message||String(e)}; }
+}

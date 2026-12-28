@@ -2,8 +2,8 @@
 const {open}=require('./_pw_helpers.js');
 (async()=>{ let ok=true; const chk=(c,m)=>{console.log((c?'ok   ':'FAIL ')+m); if(!c) ok=false;};
  let t=await open('guide.html#B',{},{today:'2026-12-15T10:00:00+09:00',wait:1500});
- chk(await t.page.locator('.gd-item').count()===31,'안내 항목 31개 표시');
- chk(await t.page.locator('.gd-chip').count()===5,'구분 5개(A~E) 바로가기');
+ chk(await t.page.locator('.gd-item').count()===36,'안내 항목 36개 표시');
+ chk(await t.page.locator('#gdChips .tab-btn').count()===5,'구분 5개(A~E) 바로가기');
  chk((await t.page.locator('.side-nav-item.active').innerText()).includes('업무 안내'),'사이드바에서 「업무 안내」 활성');
  chk(await t.page.locator('#B1 .gd-go a[href="cashflow.html"]').count()===1,'B1에서 자금수지로 이동 링크');
  chk(t.errs.length===0,'오류 없음 '+t.errs);

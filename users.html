@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>HFC 사용자 관리</title>
+<link rel="stylesheet" href="css/common.css?v=4.0.0">
+<style>
+  :root{--bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;--border:#E2E8F0;--text:#1A202C;--text2:#4A5568;--text3:#A0AEC0;--blue:#2563EB;--blue-lt:#EBF4FF;--green:#059669;--green-lt:#ECFDF5;--amber:#D97706;--amber-lt:#FFFBEB;--red:#DC2626;--red-lt:#FEF2F2;--nav-h:56px;--radius:12px;--shadow:0 1px 4px rgba(0,0,0,.08)}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);min-height:100dvh}
+  .app-header{position:sticky;top:0;z-index:100;background:var(--surface);border-bottom:1px solid var(--border);height:52px;display:flex;align-items:center;padding:0 16px;gap:10px}
+  .app-logo{font-weight:700;font-size:15px;color:var(--blue);flex:1}
+  .app-logo span{color:var(--text3);font-weight:400;font-size:13px;margin-left:4px}
+  .btn-icon{width:36px;height:36px;border-radius:8px;border:none;background:var(--surface2);cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:16px;color:var(--text2)}
+  .tab-nav{display:flex;background:var(--surface);border-bottom:1px solid var(--border);overflow-x:auto;scrollbar-width:none}
+  .tab-nav::-webkit-scrollbar{display:none}
+  .tab-btn{flex-shrink:0;padding:12px 18px;font-size:13px;font-weight:500;color:var(--text3);border:none;background:none;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap}
+  .tab-btn.active{color:var(--blue);border-bottom-color:var(--blue)}
+  .main{padding:14px 14px 80px}
+  .form-card,.list-card{background:var(--surface);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow);border:1px solid var(--border);margin-bottom:12px}
+  .card-title{font-size:13px;font-weight:600;color:var(--text2);margin-bottom:14px;display:flex;align-items:center;justify-content:space-between}
+  .form-group{margin-bottom:12px}
+  .form-label{font-size:12px;font-weight:500;color:var(--text2);margin-bottom:5px;display:block}
+  .form-label .req{color:var(--red);font-size:11px}
+  .form-input{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:14px;outline:none;background:var(--surface)}
+  .form-input:focus{border-color:var(--blue)}
+  .form-input[readonly]{background:var(--surface2);color:var(--text2)}
+  select.form-input{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%234A5568' d='M6 8L1 3h10z'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center}
+  .form-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .vat-box{background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:12px}
+  .vat-row{display:flex;justify-content:space-between;align-items:center;padding:5px 0;font-size:13px}
+  .vat-row .vl{color:var(--text2)}.vat-row .vv{font-weight:600}
+  .vat-row.total .vv{color:var(--blue);font-size:15px}
+  .vat-note{font-size:11px;color:var(--text3);margin-top:4px}
+  .btn-row{display:flex;gap:8px;margin-top:14px}
+  .btn{padding:11px 20px;border-radius:8px;font-size:14px;font-weight:500;cursor:pointer;border:none;flex:1}
+  .btn-primary{background:var(--blue);color:#fff}.btn-primary:disabled{background:var(--text3)}
+  .btn-secondary{background:var(--surface2);color:var(--text2);border:1px solid var(--border)}
+  .list-item{padding:10px 0;border-bottom:1px solid var(--border)}
+  .list-item:last-child{border-bottom:none}
+  .li-r1{display:flex;align-items:center;gap:6px;margin-bottom:3px}
+  .li-name{font-size:13px;font-weight:600;flex:1;word-break:keep-all}
+  .li-meta{font-size:11px;color:var(--text3)}
+  .li-amt{font-size:12px;font-weight:600;color:var(--blue)}
+  .badge{font-size:10px;font-weight:600;padding:2px 7px;border-radius:4px}
+  .badge-on{background:var(--blue-lt);color:var(--blue)}.badge-hold{background:var(--amber-lt);color:var(--amber)}
+  .btn-edit{font-size:11px;color:var(--blue);border:1px solid var(--blue-lt);background:var(--blue-lt);border-radius:6px;padding:3px 8px;cursor:pointer}
+  .tab-content{display:none}.tab-content.active{display:block}
+  .toast{position:fixed;bottom:70px;left:50%;transform:translateX(-50%) translateY(20px);background:#1A202C;color:#fff;padding:10px 20px;border-radius:20px;font-size:13px;opacity:0;transition:all .25s;pointer-events:none;z-index:500;white-space:nowrap}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  .loading-wrap{display:flex;align-items:center;justify-content:center;gap:10px;padding:24px;color:var(--text3);font-size:13px}
+  .spinner{width:24px;height:24px;border:3px solid var(--border);border-top-color:var(--blue);border-radius:50%;animation:spin .7s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .info-note{background:var(--blue-lt);border:1px solid #BFDBFE;border-radius:8px;padding:10px 12px;font-size:12px;color:#1E40AF;margin-bottom:12px;line-height:1.5}
+  .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:300;display:none;align-items:flex-end}
+  .modal-overlay.open{display:flex}
+  .modal{background:var(--surface);border-radius:16px 16px 0 0;width:100%;max-height:90dvh;overflow-y:auto;padding:20px 16px 32px}
+  .gen-table{width:100%;border-collapse:collapse;font-size:12px}
+  .gen-table th{font-size:11px;color:var(--text3);padding:6px 4px;border-bottom:2px solid var(--border);text-align:left;white-space:nowrap}
+  .gen-table td{padding:5px 3px;border-bottom:1px solid var(--border);vertical-align:middle}
+  .gen-table input{width:100%;padding:6px 7px;border:1px solid var(--border);border-radius:6px;font-size:12px;outline:none;background:var(--surface)}
+  .ms-row{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:6px;margin-bottom:6px;align-items:center;font-size:12px}
+  .ms-row input{padding:7px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;outline:none;width:100%}
+  .tab-bar{position:fixed;bottom:0;left:0;right:0;height:var(--nav-h);background:var(--surface);border-top:1px solid var(--border);display:flex;z-index:100}
+  .tab-item{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10px;color:var(--text3);cursor:pointer;border:none;background:none;padding:4px 0}
+  .tab-item.active{color:var(--blue)}.tab-item .tab-icon{font-size:20px}
+  @media(min-width:768px){
+    body{display:grid;grid-template-columns:220px 1fr}
+    .app-header{grid-column:1/-1}
+    .side-nav{background:var(--surface);border-right:1px solid var(--border);padding:20px 12px;display:flex;flex-direction:column;gap:4px;height:calc(100dvh - 52px);position:sticky;top:52px}
+    .side-nav-item{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;cursor:pointer;font-size:14px;color:var(--text2);border:none;background:none;width:100%;text-align:left}
+    .side-nav-item.active{background:var(--blue-lt);color:var(--blue);font-weight:600}
+    .side-nav-item .sn-icon{font-size:18px}
+    .tab-bar{display:none}
+    .main{max-width:680px;padding:20px 24px 24px}
+  }
+  @media(max-width:767px){.side-nav{display:none}}
+  /* v3.17.3 손익 표: 제목 가운데, 금액 오른쪽, 구분 왼쪽, 비고(짧은 값) 가운데 */
+  .pl-t{width:100%;border-collapse:collapse;font-size:12px}
+  .pl-t.dtable th{text-align:center;white-space:nowrap}
+  .pl-t td.l{text-align:left}.pl-t td.l.sub{color:var(--text2);padding-left:14px}
+  .pl-t td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .pl-t td.c{text-align:center;color:var(--text3);white-space:nowrap}
+  .pl-t tr.pl-sum td{font-weight:700;border-top:2px solid var(--border)}
+
+  /* v3.17.3 업무 안내 */
+  .gd-tabs{margin:-14px -14px 12px;position:sticky;top:52px;z-index:5}
+  @media(min-width:768px){.gd-tabs{margin:-20px -24px 14px}}
+  .gd-tabs .tab-btn{padding:13px 16px}
+  .gd-sec{display:none}.gd-sec.on{display:block}
+  .gd-sec{margin-bottom:6px;scroll-margin-top:110px}
+  .gd-sec h2{font-size:15px;margin:14px 0 4px}
+  .gd-intro{font-size:12px;color:var(--text3);margin-bottom:10px}
+  .gd-item{display:flex;gap:12px}
+  .gd-no{flex:none;width:34px;height:34px;border-radius:50%;background:var(--blue-lt);color:var(--blue);font-weight:700;font-size:12px;display:flex;align-items:center;justify-content:center}
+  .gd-body{flex:1;min-width:0}
+  .gd-t{font-size:14px;font-weight:700;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .gd-when{font-size:11px;font-weight:500;color:var(--text3);background:var(--surface2);border-radius:10px;padding:2px 8px}
+  .gd-what{font-size:13px;line-height:1.65;color:var(--text);margin:6px 0}
+  .gd-go{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+  .gd-go a{padding:6px 12px;border-radius:8px;border:1px solid var(--blue);color:var(--blue);font-size:12px;text-decoration:none;background:var(--surface)}
+  .gd-meta{font-size:12px;color:var(--text2);line-height:1.6}
+  .gd-meta b{color:var(--text3);font-weight:600;margin-right:4px}
+</style>
+<style>
+  .card{background:var(--surface);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow);border:1px solid var(--border);margin-bottom:12px}
+  .chip-bar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+  .chip{padding:6px 13px;border-radius:16px;border:1px solid var(--border);background:var(--surface);font-size:12px;color:var(--text2);cursor:pointer}
+  .chip.on{background:var(--blue);color:#fff;border-color:var(--blue)}
+  .prj-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:10px;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .prj-card:active{transform:scale(.995)}
+  .gauge{height:7px;background:var(--border);border-radius:4px;overflow:hidden;margin:8px 0 4px}
+  .gauge>div{height:100%;background:var(--green);border-radius:4px}
+  .dtable{width:100%;border-collapse:collapse;font-size:12px}
+  .dtable th{font-size:11px;color:var(--text3);padding:7px 6px;border-bottom:2px solid var(--border);text-align:left;white-space:nowrap}
+  .dtable td{padding:7px 6px;border-bottom:1px solid var(--border);white-space:nowrap}
+  .kv{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .kv .box{background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+  .kv .box .l{font-size:11px;color:var(--text3)}
+  .kv .box .v{font-size:15px;font-weight:700;margin-top:3px}
+  .link-btn{padding:9px 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface);font-size:12px;color:var(--text2);cursor:pointer;flex:1}
+  .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:300;display:none;align-items:flex-end}
+  .modal-overlay.open{display:flex}
+  .modal{background:var(--surface);border-radius:16px 16px 0 0;width:100%;max-height:90dvh;overflow-y:auto;padding:20px 16px 32px}
+</style>
+<style>
+  /* 사용자 관리(v4.0.0): 목록 툴바 표준(컨트롤 32px·12px·radius 8), 표는 열 폭 고정 — 제목·짧은 값 가운데, 문장 왼쪽 */
+  .main{max-width:980px}
+  .ucard{background:var(--surface);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow);border:1px solid var(--border);margin-bottom:12px}
+  .ucard .card-title{margin-bottom:10px}
+  .btn-gen{height:32px;padding:0 14px;border-radius:8px;border:none;background:var(--blue);color:#fff;font-size:12px;font-weight:600;cursor:pointer}
+  .list-toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+  .list-toolbar select,.list-toolbar input{height:32px;padding:0 8px;border:1px solid var(--border);border-radius:8px;font-size:12px;background:var(--surface);color:var(--text)}
+  .tb-grow{flex:1;min-width:170px}
+  .tb-reset{height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface);font-size:12px;color:var(--text2);cursor:pointer}
+  .utbl-wrap{overflow-x:auto}
+  .utbl{width:100%;min-width:720px;border-collapse:collapse;font-size:13px;table-layout:fixed}
+  .utbl th{font-size:12px;color:var(--text2);font-weight:600;padding:9px 6px;border-bottom:2px solid var(--border);text-align:center;white-space:nowrap}
+  .utbl td{padding:9px 6px;border-bottom:1px solid var(--border);text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .utbl td.l{text-align:left}
+  .ubadge{display:inline-block;padding:2px 10px;border-radius:10px;font-size:11px;font-weight:600}
+  .ubadge.on{background:var(--green-lt);color:var(--green)}
+  .ubadge.off{background:var(--surface2);color:var(--text3)}
+  .uact{display:flex;gap:6px;flex-wrap:wrap}
+  .uact button{height:28px;padding:0 10px;border-radius:7px;border:1px solid var(--border);background:var(--surface);font-size:12px;color:var(--text2);cursor:pointer}
+  .uact button:disabled{opacity:.6;cursor:default}
+  .uwhy{font-size:11px;color:var(--text3)}
+  .ucards{display:none}
+  .um-label{display:block;font-size:12px;font-weight:600;color:var(--text2);margin-bottom:4px}
+  .um-input{width:100%;height:40px;padding:0 10px;border:1px solid var(--border);border-radius:8px;font-size:14px;background:var(--surface);color:var(--text);margin-bottom:4px}
+  .um-help{font-size:11px;color:var(--text3);margin-bottom:12px;line-height:1.5}
+  .um-msg{min-height:18px;font-size:12px;color:#DC2626;margin:4px 0 8px;line-height:1.5}
+  .um-btn{width:100%;height:40px;border:none;border-radius:8px;background:var(--blue);color:#fff;font-size:14px;font-weight:600;cursor:pointer}
+  .um-btn.sec{background:var(--surface2);color:var(--text2);border:1px solid var(--border)}
+  .um-btn:disabled{opacity:.6;cursor:default}
+  .um-pw{display:flex;gap:8px;align-items:center;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin:10px 0}
+  .um-pw code{flex:1;font-size:17px;font-weight:700;letter-spacing:1px;word-break:break-all}
+  .um-pw button{height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--blue);background:var(--surface);color:var(--blue);font-size:12px;cursor:pointer}
+  @media(max-width:767px){
+    .utbl-wrap{display:none}
+    .ucards{display:block}
+    .ucard-row{border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:8px}
+    .ucard-row .t{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;font-weight:600}
+    .ucard-row .s{font-size:12px;color:var(--text2);margin:4px 0 8px}
+    .list-toolbar select,.list-toolbar input{flex:1;min-width:120px}
+  }
+</style>
+</head>
+<body data-page="users">
+<header class="app-header"><div class="app-logo">👤 사용자 관리<span id="hdrRight">직원 계정과 역할</span></div></header>
+<nav class="side-nav"></nav>
+
+<main class="main">
+  <div class="ucard">
+    <div class="card-title"><span>직원 계정 · <span id="uCnt">0</span>명</span><button class="btn-gen" onclick="uOpenNew()">＋ 직원 등록</button></div>
+    <div class="list-toolbar">
+      <select id="fRole" onchange="uRender()" aria-label="역할"><option value="">역할 전체</option></select>
+      <select id="fState" onchange="uRender()" aria-label="상태"><option value="">상태 전체</option><option value="on">사용</option><option value="off">중지</option></select>
+      <input id="fKw" class="tb-grow" placeholder="직원 ID·이름 검색" oninput="uRender()" aria-label="검색">
+      <select id="fSort" onchange="uRender()" aria-label="정렬"><option value="name">이름순</option><option value="new">등록일 최신순</option></select>
+      <button class="tb-reset" onclick="uReset()">필터 초기화</button>
+    </div>
+    <div class="utbl-wrap"><table class="utbl">
+      <colgroup><col style="width:13%"><col style="width:13%"><col style="width:11%"><col style="width:11%"><col style="width:12%"><col style="width:40%"></colgroup>
+      <thead><tr><th>직원 ID</th><th>이름</th><th>역할</th><th>상태</th><th>등록일</th><th>작업</th></tr></thead>
+      <tbody id="uBody"></tbody>
+    </table></div>
+    <div class="ucards" id="uCards"></div>
+    <div id="uEmpty" style="display:none;text-align:center;padding:24px;color:var(--text3);font-size:13px"></div>
+  </div>
+  <div class="ucard">
+    <div class="card-title"><span>최근 관리 기록</span></div>
+    <div id="uLog" style="font-size:12px;color:var(--text2);line-height:1.8"></div>
+  </div>
+</main>
+
+<div class="modal-overlay" id="uModal"><div class="modal" role="dialog" aria-modal="true"><div class="modal-title"><span id="umTitle"></span><button class="btn-icon" onclick="uClose()" aria-label="닫기">✕</button></div><div id="umBody"></div></div></div>
+
+<nav class="tab-bar"></nav>
+<div class="toast" id="toast"></div>
+
+<script src="js/schema.js?v=4.0.0"></script>
+<script src="js/common.js?v=4.0.0"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
+<script src="js/sb.js?v=4.0.0"></script>
+<script src="js/auth.js?v=4.0.0"></script>
+<script src="js/nav.js?v=4.0.0"></script>
+<script>
+// 사용자 관리(v4.0.0) — Phase 1 설계서 §6. 조회는 DB(관리자만 전체 조회), 변경은 서버 기능 user-admin 으로만 한다.
+const esc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let U=[], ROLES=[];
+const roleName=c=>(ROLES.find(r=>r.role_code===c)||{}).role_name||c;
+const day=t=>String(t||'').slice(0,10);
+async function uLoad(){
+  await authSbReady();
+  try{
+    const [u,r,l]=await Promise.all([
+      sb().from('app_user').select('user_id,login_id,user_name,role_code,is_active,must_change_pw,memo,created_at,updated_at').order('user_name'),
+      sb().from('app_role').select('role_code,role_name,is_active,sort').order('sort'),
+      sb().from('app_audit_log').select('logged_at,actor_name,action,target,before_value,after_value').order('log_id',{ascending:false}).limit(10)]);
+    if(u.error) throw new Error(u.error.message);
+    if(r.error) throw new Error(r.error.message);
+    U=u.data||[]; ROLES=(r.data||[]).filter(x=>x.is_active);
+    document.getElementById('fRole').innerHTML='<option value="">역할 전체</option>'+ROLES.map(x=>`<option value="${esc(x.role_code)}">${esc(x.role_name)}</option>`).join('');
+    uRender();
+    document.getElementById('uLog').innerHTML=l.error?esc('관리 기록을 읽지 못했습니다. ('+l.error.message+')'):((l.data||[]).map(x=>`<div>${esc(String(x.logged_at||'').slice(0,16).replace('T',' '))} · ${esc(x.actor_name)} · ${esc(x.action)} · ${esc(x.target)}${x.before_value||x.after_value?' ('+esc(x.before_value||'─')+' → '+esc(x.after_value||'─')+')':''}</div>`).join('')||'기록이 없습니다.');
+  }catch(e){ toast('직원 목록을 읽지 못했습니다. ('+e.message+')',true); }
+}
+function uFiltered(){
+  const fr=document.getElementById('fRole').value, fs=document.getElementById('fState').value, kw=document.getElementById('fKw').value.trim().toLowerCase(), so=document.getElementById('fSort').value;
+  let L=U.filter(x=>(!fr||x.role_code===fr)&&(!fs||(fs==='on')===!!x.is_active)&&(!kw||String(x.login_id).toLowerCase().includes(kw)||String(x.user_name).toLowerCase().includes(kw)));
+  L=[...L].sort(so==='new'?(a,b)=>String(b.created_at).localeCompare(String(a.created_at)):(a,b)=>String(a.user_name).localeCompare(String(b.user_name),'ko'));
+  return L;
+}
+// 보호 규칙(BR-AU-03·04): 본인 계정, 마지막 관리자는 중지·역할 변경 불가 — 사유를 작업 칸에 표시한다(서버 기능도 같은 규칙으로 거절).
+function uGuard(x){
+  const me=authMe();
+  if(me&&x.user_id===me.user_id) return '본인 계정은 중지·역할 변경 불가';
+  if(x.role_code==='ADMIN'&&x.is_active&&U.filter(y=>y.role_code==='ADMIN'&&y.is_active).length<=1) return '마지막 관리자는 중지·역할 변경 불가';
+  return '';
+}
+function uActs(x){
+  const g=uGuard(x), id=esc(x.user_id);
+  if(!x.is_active) return `<div class="uact"><button onclick="uActive('${id}',true)">재개</button><button onclick="uOpenEdit('${id}')">이름·비고</button></div>`;
+  return `<div class="uact">${g?'':`<button onclick="uOpenRole('${id}')">역할 변경</button>`}<button onclick="uOpenEdit('${id}')">이름·비고</button>${g&&authMe()&&x.user_id===authMe().user_id?'':`<button onclick="uResetPw('${id}')">비밀번호 초기화</button>`}${g?'':`<button onclick="uActive('${id}',false)">중지</button>`}</div>${g?`<div class="uwhy">${esc(g)}</div>`:''}`;
+}
+function uRender(){
+  const L=uFiltered();
+  document.getElementById('uCnt').textContent=U.length;
+  const badge=x=>`<span class="ubadge ${x.is_active?'on':'off'}">${x.is_active?'사용':'중지'}</span>${x.is_active&&x.must_change_pw?' <span class="uwhy" style="display:block;white-space:nowrap">첫 로그인 전</span>':''}`;
+  document.getElementById('uBody').innerHTML=L.map(x=>`<tr data-id="${esc(x.user_id)}"><td title="${esc(x.login_id)}">${esc(x.login_id)}</td><td title="${esc(x.user_name)}">${esc(x.user_name)}</td><td>${esc(roleName(x.role_code))}</td><td style="white-space:normal">${badge(x)}</td><td>${esc(day(x.created_at))}</td><td class="l" style="white-space:normal">${uActs(x)}</td></tr>`).join('');
+  document.getElementById('uCards').innerHTML=L.map(x=>`<div class="ucard-row" data-id="${esc(x.user_id)}"><div class="t"><span>${esc(x.user_name)} <span class="uwhy">${esc(x.login_id)}</span></span>${badge(x)}</div><div class="s">${esc(roleName(x.role_code))} · 등록 ${esc(day(x.created_at))}${x.memo?' · '+esc(x.memo):''}</div>${uActs(x)}</div>`).join('');
+  const em=document.getElementById('uEmpty'); em.style.display=L.length?'none':''; em.textContent=U.length?'조건에 맞는 직원이 없습니다. 「필터 초기화」를 선택해 주세요.':'등록된 직원이 없습니다. 「＋ 직원 등록」으로 시작해 주세요.';
+}
+function uReset(){ ['fRole','fState','fKw'].forEach(i=>document.getElementById(i).value=''); document.getElementById('fSort').value='name'; uRender(); }
+function uModal(title,html){ document.getElementById('umTitle').textContent=title; document.getElementById('umBody').innerHTML=html; document.getElementById('uModal').classList.add('open'); const f=document.querySelector('#umBody input,#umBody select'); if(f) setTimeout(()=>f.focus(),50); }
+function uClose(){ document.getElementById('uModal').classList.remove('open'); document.getElementById('umBody').innerHTML=''; }
+const uMsg=t=>{ const m=document.getElementById('umMsg'); if(m) m.textContent=t||''; };
+const roleOpts=sel=>ROLES.map(r=>`<option value="${esc(r.role_code)}"${r.role_code===sel?' selected':''}>${esc(r.role_name)}</option>`).join('');
+// 버튼 안에 진행 표시(오래 걸리는 작업 표준)
+async function uBusy(btn,label,fn){ const old=btn?btn.textContent:''; if(btn){ btn.disabled=true; btn.textContent=label; } try{ return await fn(); } finally{ if(btn&&btn.isConnected){ btn.disabled=false; btn.textContent=old; } } }
+// 임시 비밀번호는 발급·초기화 직후 한 번만 표시한다(BR-AU-06). 닫으면 다시 조회할 수 없다.
+function uShowPw(title,x,pw){
+  uModal(title,`<div style="font-size:13px;line-height:1.6;color:var(--text2)"><b>${esc(x.user_name)}</b> (${esc(x.login_id)})의 임시 비밀번호입니다. 직원에게 전달해 주세요.</div>
+    <div class="um-pw"><code id="umPw">${esc(pw)}</code><button onclick="uCopy()">복사</button></div>
+    <div class="um-help">이 창을 닫으면 다시 조회할 수 없습니다. 직원은 다음 로그인 때 새 비밀번호를 설정합니다.</div>
+    <button class="um-btn" onclick="uClose()">전달했습니다</button>`);
+}
+async function uCopy(){ const t=document.getElementById('umPw').textContent; try{ await navigator.clipboard.writeText(t); toast('복사했습니다'); }catch(e){ toast('복사하지 못했습니다. 직접 선택해 복사해 주세요.',true); } }
+function uOpenNew(){
+  uModal('직원 등록',`<form onsubmit="uCreate();return false">
+    <label class="um-label" for="nId">직원 ID</label><input class="um-input" id="nId" autocapitalize="none" spellcheck="false" maxlength="20">
+    <div class="um-help">영문 소문자로 시작, 영문 소문자·숫자 4~20자. 등록 후 변경할 수 없습니다.</div>
+    <label class="um-label" for="nName">이름</label><input class="um-input" id="nName" maxlength="30"><div class="um-help"></div>
+    <label class="um-label" for="nRole">역할</label><select class="um-input" id="nRole">${roleOpts('SALES')}</select><div class="um-help"></div>
+    <label class="um-label" for="nMemo">비고 (선택)</label><input class="um-input" id="nMemo" maxlength="100">
+    <div class="um-msg" id="umMsg" role="alert"></div>
+    <button class="um-btn" id="nBtn" type="submit">등록</button></form>`);
+}
+async function uCreate(){
+  const id=document.getElementById('nId').value.trim().toLowerCase(), name=document.getElementById('nName').value.trim(), role=document.getElementById('nRole').value, memo=document.getElementById('nMemo').value.trim();
+  if(!SB_ID_RE.test(id)) return uMsg('직원 ID는 영문 소문자로 시작하는 영문 소문자·숫자 4~20자여야 합니다.');
+  if(!name) return uMsg('이름을 입력해 주세요.');
+  if(U.some(x=>x.login_id===id)) return uMsg('이미 등록된 직원 ID입니다. 중지된 계정의 ID도 다시 사용할 수 없습니다.');
+  uMsg('');
+  const r=await uBusy(document.getElementById('nBtn'),'등록 중…',()=>sbFn('user-admin',{action:'create',login_id:id,user_name:name,role_code:role,memo}));
+  if(!r.ok) return uMsg('등록하지 못했습니다. ('+r.msg+')');
+  await uLoad();
+  uShowPw('등록 완료',{user_name:name,login_id:id},r.data.temp_password);
+}
+function uOpenRole(uid){
+  const x=U.find(y=>y.user_id===uid); if(!x) return;
+  uModal('역할 변경',`<div style="font-size:13px;margin-bottom:12px"><b>${esc(x.user_name)}</b> (${esc(x.login_id)}) · 현재 ${esc(roleName(x.role_code))}</div>
+    <label class="um-label" for="rRole">변경할 역할</label><select class="um-input" id="rRole">${roleOpts(x.role_code)}</select>
+    <div class="um-help">변경 즉시 데이터 접근에 적용되고, 메뉴는 해당 직원의 다음 화면 이동부터 변경됩니다.</div>
+    <div class="um-msg" id="umMsg" role="alert"></div>
+    <button class="um-btn" id="rBtn" onclick="uSetRole('${esc(uid)}')">변경</button>`);
+}
+async function uSetRole(uid){
+  const x=U.find(y=>y.user_id===uid), role=document.getElementById('rRole').value;
+  if(role===x.role_code) return uMsg('현재 역할과 같습니다.');
+  if(!confirm(`${x.user_name}(${x.login_id})의 역할을 변경합니다.\n${roleName(x.role_code)} → ${roleName(role)}`)) return;
+  const r=await uBusy(document.getElementById('rBtn'),'변경 중…',()=>sbFn('user-admin',{action:'set_role',user_id:uid,role_code:role}));
+  if(!r.ok) return uMsg('변경하지 못했습니다. ('+r.msg+')');
+  uClose(); toast('역할을 변경했습니다'); uLoad();
+}
+function uOpenEdit(uid){
+  const x=U.find(y=>y.user_id===uid); if(!x) return;
+  uModal('이름·비고 수정',`<div style="font-size:13px;margin-bottom:12px">직원 ID <b>${esc(x.login_id)}</b></div>
+    <label class="um-label" for="eName">이름</label><input class="um-input" id="eName" maxlength="30" value="${esc(x.user_name)}"><div class="um-help"></div>
+    <label class="um-label" for="eMemo">비고</label><input class="um-input" id="eMemo" maxlength="100" value="${esc(x.memo||'')}">
+    <div class="um-msg" id="umMsg" role="alert"></div>
+    <button class="um-btn" id="eBtn" onclick="uSaveInfo('${esc(uid)}')">저장</button>`);
+}
+async function uSaveInfo(uid){
+  const name=document.getElementById('eName').value.trim(), memo=document.getElementById('eMemo').value.trim();
+  if(!name) return uMsg('이름을 입력해 주세요.');
+  const r=await uBusy(document.getElementById('eBtn'),'저장 중…',()=>sbFn('user-admin',{action:'update_info',user_id:uid,user_name:name,memo}));
+  if(!r.ok) return uMsg('저장하지 못했습니다. ('+r.msg+')');
+  uClose(); toast('저장했습니다'); uLoad();
+}
+function uRowBtn(uid,label){ return [...document.querySelectorAll(`[data-id="${CSS.escape(uid)}"] .uact button`)].find(b=>b.textContent===label&&b.offsetParent!==null)||null; }
+async function uResetPw(uid){
+  const x=U.find(y=>y.user_id===uid); if(!x) return;
+  if(!confirm(`${x.user_name}(${x.login_id})의 비밀번호를 초기화합니다.\n기존 로그인은 종료되고 임시 비밀번호가 발급됩니다.`)) return;
+  const r=await uBusy(uRowBtn(uid,'비밀번호 초기화'),'초기화 중…',()=>sbFn('user-admin',{action:'reset_pw',user_id:uid}));
+  if(!r.ok) return toast('초기화하지 못했습니다. ('+r.msg+')',true);
+  await uLoad(); uShowPw('비밀번호 초기화 완료',x,r.data.temp_password);
+}
+async function uActive(uid,on){
+  const x=U.find(y=>y.user_id===uid); if(!x) return;
+  if(!confirm(on?`${x.user_name}(${x.login_id}) 계정을 다시 사용합니다.\n비밀번호가 초기화되고 임시 비밀번호가 발급됩니다.`:`${x.user_name}(${x.login_id}) 계정을 중지합니다.\n즉시 로그인과 데이터 접근이 차단됩니다.`)) return;
+  const r=await uBusy(uRowBtn(uid,on?'재개':'중지'),on?'재개 중…':'중지 중…',()=>sbFn('user-admin',{action:'set_active',user_id:uid,is_active:on}));
+  if(!r.ok) return toast((on?'재개':'중지')+'하지 못했습니다. ('+r.msg+')',true);
+  await uLoad();
+  if(on&&r.data.temp_password) uShowPw('사용 재개 완료',x,r.data.temp_password); else toast(on?'다시 사용합니다':'중지했습니다');
+}
+window.addEventListener('load',uLoad);
+</script>
+</body>
+</html>
