@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 시스템 설정</title>
-<link rel="stylesheet" href="css/common.css?v=4.2.0">
+<link rel="stylesheet" href="css/common.css?v=4.3.0">
 <style>
   :root {
     --bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;
@@ -117,6 +117,27 @@
   .bk-why{flex:1;min-width:180px;align-self:center}
   .bk-sec{background:var(--surface2);color:var(--text2);border:1px solid var(--border)}
   .bk-sec:disabled,.set-btn:disabled{opacity:.55;cursor:not-allowed}
+  /* v4.3.0 영업 데이터 이전 카드 */
+  .mg-badge{font-size:11px;font-weight:600;padding:3px 10px;border-radius:12px;white-space:nowrap}
+  .mg-badge.warn{background:#FEF3C7;color:#92400E}
+  .mg-badge.done{background:#ECFDF5;color:#065F46}
+  .mg-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}
+  .mg-step{border:1px solid var(--border);border-radius:8px;padding:8px 10px;background:var(--surface)}
+  .mg-step-st{font-size:11px;color:var(--text3)}
+  .mg-step-nm{font-size:13px;font-weight:600;color:var(--text2)}
+  .mg-step.done{background:#ECFDF5;border-color:#A7F3D0}.mg-step.done .mg-step-st,.mg-step.done .mg-step-nm{color:#065F46}
+  .mg-step.warn{background:#FEF3C7;border-color:#FCD34D}.mg-step.warn .mg-step-st,.mg-step.warn .mg-step-nm{color:#92400E}
+  .mg-step.next{background:var(--blue-lt);border-color:var(--blue)}.mg-step.next .mg-step-st,.mg-step.next .mg-step-nm{color:var(--blue)}
+  .mg-tbl td{vertical-align:top;word-break:break-word}
+  .mg-tbl td.l{white-space:normal;overflow:visible}
+  .mg-step.wait .mg-step-nm{color:var(--text2)}
+  .mg-good{color:#065F46}.mg-bad{color:#991B1B;font-weight:600}.mg-dim{color:var(--text3);font-size:12px}
+  .mg-issues{background:var(--red-lt);color:#991B1B;border-radius:8px;padding:10px 12px;font-size:12px;line-height:1.7;margin:8px 0;word-break:break-word}
+  .mg-issues-t{font-weight:600;font-size:13px;margin-bottom:2px}
+  .mg-cmp{margin-top:12px;padding-top:12px;border-top:1px solid var(--border)}
+  .mg-cmp-row{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:4px 0;border-bottom:1px dashed var(--border)}
+  #mgCard .set-btn{min-width:150px}
+  @media(max-width:600px){.mg-steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
   .bk-steps{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;font-size:12px}
   .bk-step{padding:4px 10px;border-radius:14px;background:var(--surface2);color:var(--text3)}
   .bk-step.on{background:var(--blue);color:#fff;font-weight:600}
@@ -376,6 +397,31 @@
     </div>
   </div>
 
+  <!-- ── 영업 데이터 이전 (v4.3.0: Phase 2 설계서 §6, 2-A — 미리보기·이전 실행·대조. 화면은 계속 시트를 이용한다) ── -->
+  <div class="card" id="mgCard">
+    <div class="card-title"><span>🚚 영업 데이터 이전 <small style="font-weight:500;color:var(--text3)">(시트 → DB)</small></span><span class="mg-badge warn" id="mgBadge">확인 중</span></div>
+    <div class="set-help">사업기회 · 프로젝트 · 견적 · 변경 이력 · 등급 단가표를 DB로 이전합니다. 전환 확정 전에는 반복 실행할 수 있으며, 시트는 변경하지 않습니다.</div>
+    <div id="mgBody"><div class="bk-state" style="margin-top:10px">이전 상태를 확인하는 중입니다…</div></div>
+    <div class="set-block">
+      <div class="set-row">
+        <button class="btn btn-primary set-btn" id="mgPrev" onclick="mgPreview()" disabled>미리보기</button>
+        <div class="set-help bk-why">시트 5개를 읽어 행 수와 점검 결과를 표시합니다. DB 는 변경하지 않습니다.</div>
+      </div>
+      <div class="set-row" style="margin-top:10px">
+        <button class="btn btn-primary set-btn" id="mgRun" onclick="mgRun()" disabled>이전 실행</button>
+        <div class="set-help bk-why" id="mgRunWhy">미리보기를 먼저 실행해 주세요.</div>
+      </div>
+      <div class="set-row" style="margin-top:10px">
+        <button class="btn btn-secondary set-btn bk-sec" id="mgCmp" onclick="mgCompareNow()" disabled>대조</button>
+        <div class="set-help bk-why" id="mgCmpWhy">이전을 실행한 뒤에 사용할 수 있습니다.</div>
+      </div>
+      <div class="set-row" style="margin-top:10px">
+        <button class="btn btn-secondary set-btn bk-sec" id="mgFix" disabled>전환 확정</button>
+        <div class="set-help bk-why" id="mgFixWhy">다음 버전(v4.4.0)에서 사용합니다. 지금은 연습 이전과 대조만 실행합니다.</div>
+      </div>
+    </div>
+  </div>
+
   <!-- ── 시스템 정보 ── -->
   <div class="card">
     <div class="card-title">ℹ️ 시스템 정보</div>
@@ -400,17 +446,18 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=4.2.0"></script>
-<script src="js/common.js?v=4.2.0"></script>
+<script src="js/schema.js?v=4.3.0"></script>
+<script src="js/common.js?v=4.3.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=4.2.0"></script>
-<script src="js/perm.js?v=4.2.0"></script>
-<script src="js/auth.js?v=4.2.0"></script>
-<script src="js/cmn-sheet.js?v=4.2.0"></script>
-<script src="js/cmn-init.js?v=4.2.0"></script>
-<script src="js/integrity.js?v=4.2.0"></script>
-<script src="js/calc.js?v=4.2.0"></script>
-<script src="js/nav.js?v=4.2.0"></script>
+<script src="js/sb.js?v=4.3.0"></script>
+<script src="js/perm.js?v=4.3.0"></script>
+<script src="js/auth.js?v=4.3.0"></script>
+<script src="js/cmn-sheet.js?v=4.3.0"></script>
+<script src="js/cmn-init.js?v=4.3.0"></script>
+<script src="js/integrity.js?v=4.3.0"></script>
+<script src="js/migrate.js?v=4.3.0"></script>
+<script src="js/calc.js?v=4.3.0"></script>
+<script src="js/nav.js?v=4.3.0"></script>
 <script>
 let rateRows=[];      // S11 전체 행 (객체 배열)
 let currentSetId=null;
@@ -883,7 +930,8 @@ async function loadSec(){
 }
 async function saveSecMin(){ const r=await secSetIdle(document.getElementById('secMin').value); toast(r.msg,!r.ok); }
 // ── v4.2.0 DB 백업·복원 카드 (설계서 auth-permission-phase1-design v0.1 §9). 실제 처리는 서버 기능 backup, 화면은 호출과 표시만 한다 ──
-const BK_TABLE_NAME={app_role:'역할',app_screen_group:'화면 묶음',app_screen:'화면',app_role_perm:'역할별 권한',app_user:'사용자',app_setting:'시스템 설정',app_audit_log:'관리 기록'};
+const BK_TABLE_NAME={app_role:'역할',app_screen_group:'화면 묶음',app_screen:'화면',app_role_perm:'역할별 권한',app_user:'사용자',app_setting:'시스템 설정',app_audit_log:'관리 기록',
+  sales_pipeline:'사업기회',sales_grade_rate:'등급 단가표',sales_project:'프로젝트',sales_estimate:'견적',sales_history:'변경 이력',sales_followup:'자금 후속 처리 대기'};   // v4.3.0: 영업 표(db/006)
 const BK_CONFIRM='복원';   // 서버 기능의 확인 문구와 같은 값
 const bkName=t=>BK_TABLE_NAME[t]||t;
 const bkEsc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -975,6 +1023,7 @@ async function bkRestore(){
   toast('복원했습니다.'); await bkLoad();
 }
 window.addEventListener('load',bkLoad);
+window.addEventListener('load',mgLoad);   // v4.3.0 영업 데이터 이전 카드(js/migrate.js)
 window.addEventListener('load',loadSec);
 </script>
 <script src="https://accounts.google.com/gsi/client" async defer onload="initOAuth()"></script>

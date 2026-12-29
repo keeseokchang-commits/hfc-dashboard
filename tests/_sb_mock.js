@@ -17,7 +17,7 @@ function seedFromSql(){
   const groups=[...sql.matchAll(/\('(G-[A-Z]+)','([^']*)',(true|false),(\d+)\)/g)].map(m=>({group_code:m[1],group_name:m[2],is_fixed:m[3]==='true',sort:+m[4]}));
   const screens=[...sql.matchAll(/\('([a-z_]+)','([^']*)','(G-[A-Z]+)','(sheet|db)'\)/g)].map(m=>({screen_code:m[1],screen_name:m[2],group_code:m[3],data_source:m[4]}));
   const perms=[...sql.matchAll(/\('([A-Z]+)','(G-[A-Z]+)','([NVE])','초기 값'\)/g)].map(m=>({role_code:m[1],group_code:m[2],perm_level:m[3],updated_at:'2026-12-01T00:00:00Z',updated_by:'초기 값'}));
-  const bk=[...sql.matchAll(/\('(app_[a-z_]+)',(\d+)\)/g)].map(m=>({table_name:m[1],sort:+m[2]})).sort((a,b)=>a.sort-b.sort);   // db/004 백업 대상 목록
+  const bk=[...sql.matchAll(/\('((?:app|sales)_[a-z_]+)',(\d+)\)/g)].map(m=>({table_name:m[1],sort:+m[2]})).sort((a,b)=>a.sort-b.sort);   // db/004 백업 대상 목록
   return {groups,screens,perms,bk};
 }
 function newState(){
@@ -29,7 +29,9 @@ function newState(){
           {id:UID.fresh,email:'new04@hfc.internal',password:'TempPass2345',banned:false}],
     t:{app_user:[u(UID.admin,'ceo01','대표','ADMIN'),u(UID.sales,'hong01','홍길동','SALES'),u(UID.hr,'kim02','김영희','HR'),u(UID.off,'lee03','이철수','MGMT',{is_active:false}),u(UID.fresh,'new04','신입','SALES',{must_change_pw:true})],
        app_role:[{role_code:'ADMIN',role_name:'관리자',is_system:true,is_active:true,sort:1},{role_code:'SALES',role_name:'영업',is_system:false,is_active:true,sort:2},{role_code:'HR',role_name:'인사',is_system:false,is_active:true,sort:3},{role_code:'MGMT',role_name:'경영지원',is_system:false,is_active:true,sort:4}],
-       app_setting:[{setting_key:'lock_minutes',setting_value:'10',updated_at:''},{setting_key:'backup_last_at',setting_value:'',updated_at:''},{setting_key:'backup_last_result',setting_value:'',updated_at:''}],
+       app_setting:[{setting_key:'lock_minutes',setting_value:'10',updated_at:''},{setting_key:'backup_last_at',setting_value:'',updated_at:''},{setting_key:'backup_last_result',setting_value:'',updated_at:''},
+                    {setting_key:'sales_source',setting_value:'sheet',updated_at:''},{setting_key:'sales_migrate_last',setting_value:'',updated_at:''},{setting_key:'sales_compare_last',setting_value:'',updated_at:''}],   // v4.3.0 db/006
+       sales_pipeline:[],sales_project:[],sales_estimate:[],sales_history:[],sales_grade_rate:[],sales_followup:[],
        app_backup_table:seed.bk,
        app_screen_group:seed.groups,app_screen:seed.screens,app_role_perm:seed.perms,
        app_audit_log:[]},
@@ -38,7 +40,32 @@ function newState(){
 }
 // ── 서버용(관리자) 클라이언트 모의: 서버 기능 소스가 쓰는 범위만 구현 ──
 // 표의 열 순서(모의): 행이 있으면 첫 행의 키, 없으면 알려진 열
-const BK_COLS={app_audit_log:['log_id','logged_at','actor_id','actor_name','action','target','before_value','after_value']};
+const BK_COLS={app_audit_log:['log_id','logged_at','actor_id','actor_name','action','target','before_value','after_value'],
+  // v4.3.0 영업 표(db/006)의 열 — 행이 없을 때 백업 탭의 열 이름 줄에 쓴다
+  sales_pipeline:['pipeline_id','opportunity','client','end_client','probability','contract_amount','expected_start','expected_end','payment_cycle','status','memo','created_at','biz_type','updated_at','updated_by'],
+  sales_project:['project_id','project_name','client','end_client','contract_amount','start_date','end_date','status','payment_terms','pipeline_id','memo','updated_at','updated_by'],
+  sales_estimate:['estimate_id','pipeline_id','comp_type','item_name','grade','grade_set_id','qty','unit_price','buy_price','amount','mm','start_date','end_date','memo','created_at','mm_round','cut_unit','cut_mode','buy_mm_round','buy_cut_unit','buy_cut_mode','mm_mode','buy_mm_mode','updated_at','updated_by'],
+  sales_history:['hist_id','changed_at','pipeline_id','target','old_value','new_value','reason','source'],
+  sales_grade_rate:['set_id','set_name','grade','sell_price','buy_price','description','is_default','updated_at'],
+  sales_followup:['followup_id','pipeline_id','kind','to_status','status','requested_by','requested_at','done_by','done_at','memo']};
+// v4.3.0 DB 함수 sales_migrate_load(db/006)의 간이 모의 — 화면 시험용. 실제 SQL 의 동작은 tests/db_sales.mjs·db_migrate.mjs(PostgreSQL 엔진)가 확인한다.
+// 값은 DB 가 돌려주는 모양으로 바꿔 둔다(정수·숫자 = 숫자, 빈 날짜·빈 숫자 = null).
+const MG=require('../js/migrate.js');
+function mgLoadMock(S,data,who){
+  if(S.mgFail) return {error:{message:S.mgFail}};
+  if((S.t.app_setting.find(x=>x.setting_key==='sales_source')||{}).setting_value==='db') return {error:{message:'전환이 확정되어 이전을 다시 실행할 수 없습니다.'}};
+  const now=new Date().toISOString(), counts={};
+  for(const k of ['S01','S03','S11','S12','S14']){ if(!Array.isArray(data&&data[k])) return {error:{message:k+' 시트의 내용이 없습니다. 미리보기부터 다시 실행해 주세요.'}}; }
+  for(const k of ['S01','S03','S11','S12','S14']){ const T=MG.MG_TABS[k];
+    S.t[T.table]=data[k].map(r=>{ const o={}; BK_COLS[T.table].forEach(c=>{ if(c==='updated_at'&&k!=='S11'){ o[c]=now; return; } if(c==='updated_by'){ o[c]='데이터 이전'; return; }
+      const ty=T.types[c], v=r[c]===undefined?'':r[c]; o[c]=ty==='int'?Number(v||0):ty==='num'?(v===''?null:Number(v)):ty==='date'?(v===''?null:v):String(v); }); return o; });
+    counts[k]=S.t[T.table].length; }
+  S.t.sales_followup=[];
+  const res={at:now,by:who.user_name,counts};
+  S.t.app_setting.find(x=>x.setting_key==='sales_migrate_last').setting_value=JSON.stringify(res);
+  S.t.app_audit_log.push({log_id:++S.seq,logged_at:now,actor_id:who.user_id,actor_name:who.user_name,action:'영업 데이터 이전',target:'시트 → DB',before_value:'',after_value:JSON.stringify(counts)});
+  return {data:res};
+}
 function bkCols(S,t){ const r=(S.t[t]||[])[0]; return r?Object.keys(r):(BK_COLS[t]||[]); }
 function fakeAdmin(S){
   const q=(table)=>{ const st={f:[],op:'select',val:null,single:false};
@@ -102,11 +129,15 @@ async function handleRoute(route,S){
     if(!me){ await J(route,401,{msg:'invalid JWT'}); return true; }
     if(m==='PUT'){ const pw=String(body.password||''); if(pw.length<10||!/[A-Za-z]/.test(pw)||!/[0-9]/.test(pw)){ await J(route,422,{code:422,error_code:'weak_password',msg:'Password should be at least 10 characters.'}); return true; } me.password=pw; }
     await J(route,200,session(me).user); return true; }
+  if(p==='/rest/v1/rpc/sales_migrate_load'){   // v4.3.0: 관리자만(db/006)
+    if(role!=='ADMIN'){ await J(route,400,{code:'P0001',message:'관리자만 실행할 수 있습니다.'}); return true; }
+    const r=mgLoadMock(S,body&&body.p_data,row); if(r.error) await J(route,400,{code:'P0001',message:r.error.message}); else await J(route,200,r.data); return true; }
   if(p.startsWith('/rest/v1/')){
     const table=p.slice(9); let rows=(S.t[table]||[]).map(r=>({...r}));
     // 접근 규칙 간이 모의(db/001 과 같은 뜻): app_user = 본인 또는 관리자, app_audit_log = 관리자, 그 밖 = 역할이 있는 사용자
     if(!me) rows=[]; else if(table==='app_user') rows=rows.filter(r=>r.user_id===me.id||role==='ADMIN'); else if(table==='app_audit_log') rows=role==='ADMIN'?rows:[]; else if(!role) rows=[];
-    for(const [k,v] of url.searchParams){ if(['select','order','limit'].includes(k)) continue; if(v.startsWith('eq.')) rows=rows.filter(r=>String(r[k])===v.slice(3)); else if(v.startsWith('in.(')){ const set=v.slice(4,-1).split(',').map(x=>x.replace(/^"|"$/g,'')); rows=rows.filter(r=>set.includes(String(r[k]))); } }
+    else if(table.startsWith('sales_')&&role!=='ADMIN'){ const lv=g=>(S.t.app_role_perm.find(x=>x.role_code===role&&x.group_code===g)||{}).perm_level||'N'; if(!['G-SALES','G-FIN','G-DASH'].some(g=>lv(g)!=='N')) rows=[]; }   // v4.3.0 db/006 sales_can_view
+    for(const [k,v] of url.searchParams){ if(['select','order','limit','offset'].includes(k)) continue; if(v.startsWith('eq.')) rows=rows.filter(r=>String(r[k])===v.slice(3)); else if(v.startsWith('in.(')){ const set=v.slice(4,-1).split(',').map(x=>x.replace(/^"|"$/g,'')); rows=rows.filter(r=>set.includes(String(r[k]))); } }
     // v4.1.0 권한표·역할 이름 변경(db/001 접근 규칙과 기록 트리거, db/003 역할 이름 기록과 같은 뜻)
     if(m==='PATCH'&&(table==='app_role_perm'||table==='app_role')){
       const log=(action,target,b,a)=>S.t.app_audit_log.push({log_id:++S.seq,logged_at:new Date().toISOString(),actor_id:me.id,actor_name:row.user_name,action,target,before_value:b,after_value:a});
@@ -128,7 +159,8 @@ async function handleRoute(route,S){
       await J(route,200,out); return true; }
     if(m==='PATCH'){ if(table==='app_setting'&&role==='ADMIN'){ rows.forEach(r=>{ const o=S.t[table].find(x=>x.setting_key===r.setting_key); Object.assign(o,body); Object.assign(r,body); }); } else rows=[]; await J(route,200,rows); return true; }
     if(m!=='GET'){ await J(route,403,{message:'permission denied for table '+table}); return true; }
-    const ord=url.searchParams.get('order'); if(ord){ const [c,d]=ord.split('.'); rows.sort((a,b)=>(a[c]>b[c]?1:a[c]<b[c]?-1:0)*(d==='desc'?-1:1)); }
+    const ord=url.searchParams.get('order'); if(ord){ const keys=ord.split(',').map(x=>x.split('.')); rows.sort((a,b)=>{ for(const [c,d] of keys){ const v=(a[c]>b[c]?1:a[c]<b[c]?-1:0)*(d==='desc'?-1:1); if(v) return v; } return 0; }); }
+    const off=parseInt(url.searchParams.get('offset'),10); if(off) rows=rows.slice(off);
     const lim=parseInt(url.searchParams.get('limit'),10); if(lim) rows=rows.slice(0,lim);
     if((req.headers()['accept']||'').includes('vnd.pgrst.object')){ if(rows.length===1) await J(route,200,rows[0]); else await J(route,406,{code:'PGRST116',message:'JSON object requested, multiple (or no) rows returned',details:'The result contains '+rows.length+' rows'}); return true; }
     await J(route,200,rows); return true; }
