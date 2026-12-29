@@ -47,7 +47,8 @@ function run() {
     S12: mk('S12', [['EST-1', 'PL-1', '경비', 'x'], ['EST-2', 'PL-8', '경비', 'y']]),
     S14: mk('S14', [['H-0001', '2026-10-01 10:00', 'PL-1', '상태', '', '', '', ''], ['H-0002', '', 'PL-7', '상태', '', '', '', ''], ['H-0003', '', '', '', '', '', '', '']]) };
   const ref = call('mgRefs', chkd);
-  s.check(ref.issues.length === 2 && ref.issues.some(x => x.key === 'S03' && x.val.includes('PRJ-2')) && ref.issues.some(x => x.key === 'S12' && x.val.includes('PL-8')), '참조 단절: 프로젝트·견적은 수정 필요 목록');
+  s.check(ref.issues.length === 1 && ref.issues[0].key === 'S03' && ref.issues[0].val.includes('PRJ-2'), '참조 단절: 프로젝트는 수정 필요 목록');
+  s.check(ref.excluded.S12.length === 1 && ref.excluded.S12[0].id === 'EST-2' && ref.excluded.S12[0].ref === 'PL-8' && ref.keep.S12.length === 1 && ref.keep.S12[0].estimate_id === 'EST-1' && ref.notes.S12.includes('이전하지 않는 견적 1건'), '참조 단절: 견적은 이전 대상에서 제외하고 번호를 남김(v4.3.2)');
   s.check(ref.notes.S14 && ref.notes.S14.includes('1건') && !ref.issues.some(x => x.key === 'S14'), '참조 단절: 변경 이력은 그대로 이전(건수만 안내)');
   // ④ 대조
   const sheet = { S01: chkd.S01.rows, S03: [chkd.S03.rows[0]], S12: [chkd.S12.rows[0]], S14: chkd.S14.rows, S11: [] };

@@ -1,4 +1,4 @@
-// HFC migrate.js v4.3.1 — 영업 데이터 이전 도구: 시트 5개(사업기회·프로젝트·등급 단가표·견적·변경 이력) → DB
+// HFC migrate.js v4.3.2 — 영업 데이터 이전 도구: 시트 5개(사업기회·프로젝트·등급 단가표·견적·변경 이력) → DB
 // (설계서 phase2-sales-db-migration-design v0.1 §6, 사용자 승인 2026-12-29, 2-A)
 // 구성: ① 점검·대조 계산(순수 함수 — DOM·통신 없음, tests/calc_migrate.js 와 tests/db_migrate.mjs 가 단독 실행) ② 설정 화면 「영업 데이터 이전」 카드의 동작.
 // 원칙: ① 도구는 값을 임의로 바꾸지 않는다. 쉼표 제거와 금액의 빈 값 = 0 만 현행 읽기·저장 규칙과 같이 적용하고, 형식에 맞지 않는 값은 목록으로 보여 준다.
@@ -62,13 +62,18 @@ function mgCheck(key,values){
   }
   return out;
 }
-// 참조 단절: 프로젝트·견적의 pipeline_id 가 사업기회에 없으면 수정 필요(DB 가 받지 않는다). 변경 이력은 그대로 이전하고 건수만 안내한다.
+// 참조 단절(연결된 사업기회가 사업기회 시트에 없음). 표마다 처리가 다르다(v4.3.2, 사용자 결정 2026-12-29):
+//  · 견적: 이전 대상에서 제외한다(삭제된 사업기회의 견적 — 화면에서 열 수 없는 행). 번호를 excluded 로 돌려주어 화면과 대조 결과에 남긴다.
+//  · 프로젝트: 수정 필요(DB 가 받지 않는다. 처리 방법은 해당 행이 나오면 정한다).
+//  · 변경 이력: 그대로 이전하고 건수만 안내한다.
+// 반환: {issues, notes, excluded:{S12:[{id, ref}]}, keep:{S12:[이전할 견적 행]}}
 function mgRefs(checked){
-  const ids=new Set((checked.S01?checked.S01.rows:[]).map(r=>r.pipeline_id)), issues=[], notes={};
-  ['S03','S12'].forEach(k=>{ const c=checked[k]; if(!c) return; const pk=MG_TABS[k].pk[0];
-    c.rows.forEach(r=>{ if(!ids.has(r.pipeline_id)) issues.push({key:k,type:'ref',row:null,col:'pipeline_id',val:r[pk]+' → '+r.pipeline_id,msg:'연결된 사업기회('+r.pipeline_id+')가 사업기회 시트에 없음'}); }); });
+  const ids=new Set((checked.S01?checked.S01.rows:[]).map(r=>r.pipeline_id)), issues=[], notes={}, excluded={S12:[]}, keep={};
+  if(checked.S03) checked.S03.rows.forEach(r=>{ if(!ids.has(r.pipeline_id)) issues.push({key:'S03',type:'ref',row:null,col:'pipeline_id',val:r.project_id+' → '+r.pipeline_id,msg:'연결된 사업기회('+r.pipeline_id+')가 사업기회 시트에 없음'}); });
+  if(checked.S12){ keep.S12=[]; checked.S12.rows.forEach(r=>{ if(ids.has(r.pipeline_id)) keep.S12.push(r); else excluded.S12.push({id:r.estimate_id,ref:r.pipeline_id}); });
+    if(excluded.S12.length) notes.S12='연결된 사업기회가 없어 이전하지 않는 견적 '+excluded.S12.length+'건'; }
   if(checked.S14){ const n=checked.S14.rows.filter(r=>r.pipeline_id&&!ids.has(r.pipeline_id)).length; if(n) notes.S14='연결된 사업기회 없음 '+n+'건 (그대로 이전)'; }
-  return {issues,notes};
+  return {issues,notes,excluded,keep};
 }
 // DB 에서 읽은 값 1칸을 대조용 글자로 바꾼다(mgCell 의 결과와 같은 모양).
 function mgDbCell(type,v){
@@ -147,8 +152,8 @@ async function mgReadSheets(set){
     if(over) issues.push({key:k,type:'limit',row:over+1,col:'',val:'',msg:'읽기 한도('+over+'행)를 넘는 행이 있음 — 넘는 행은 화면도 읽지 못합니다. 행을 정리하거나 한도 조정을 요청해 주세요'});
   }
   const ref=mgRefs(checked); issues.push(...ref.issues); Object.keys(ref.notes).forEach(k=>notes[k].push(ref.notes[k]));
-  const sheet={}; MG_ORDER.forEach(k=>{ sheet[k]=checked[k].rows; });
-  return {at:new Date().toISOString(),checked,issues,notes,sheet};
+  const sheet={}; MG_ORDER.forEach(k=>{ sheet[k]=ref.keep[k]||checked[k].rows; });   // v4.3.2: 연결된 사업기회가 없는 견적은 이전 대상에서 제외
+  return {at:new Date().toISOString(),checked,issues,notes,sheet,excluded:ref.excluded};
 }
 // DB 표 전체 읽기(한 번에 1,000행까지 돌려주므로 나누어 읽는다).
 async function mgDbAll(key){
@@ -179,7 +184,7 @@ async function mgPreview(){
   const btn=mgEl('mgPrev'); if(btn.disabled) return;
   await mgBusy(btn,'시트 읽는 중…',async set=>{
     try{ MG.pv=await mgReadSheets(set); toast(MG.pv.issues.length?'미리보기: 수정이 필요한 값 '+MG.pv.issues.length+'건':'미리보기: 이상 없음',!!MG.pv.issues.length); }
-    catch(e){ MG.pv={error:e.message||String(e),issues:[],notes:{},checked:{},sheet:{}}; toast('시트를 읽지 못했습니다.',true); }
+    catch(e){ MG.pv={error:e.message||String(e),issues:[],notes:{},checked:{},sheet:{},excluded:{S12:[]}}; toast('시트를 읽지 못했습니다.',true); }
   });
 }
 async function mgRun(){
@@ -205,7 +210,7 @@ async function mgDoCompare(set,pv){
   const db=await mgDbRead(set); set('대조하는 중…');
   const c=mgCompare(pv.sheet,db); const me=typeof authMe==='function'?authMe():null;
   MG.cmp={at:new Date().toISOString(),by:me?me.user_name:'',ok:c.ok,countOk:c.countOk,cellOk:c.cellOk,totalOk:c.totalOk,
-    tabs:Object.fromEntries(MG_ORDER.map(k=>[k,{sheetN:c.tabs[k].sheetN,dbN:c.tabs[k].dbN,diffN:c.tabs[k].diffN}])),totals:c.totals,sheetIssues:pv.issues.length};
+    tabs:Object.fromEntries(MG_ORDER.map(k=>[k,{sheetN:c.tabs[k].sheetN,dbN:c.tabs[k].dbN,diffN:c.tabs[k].diffN}])),totals:c.totals,sheetIssues:pv.issues.length,excluded:pv.excluded||{S12:[]}};   // excluded: 이전하지 않은 견적 번호(v4.3.2)
   MG.cmpDetail=c; MG.dbN=Object.fromEntries(MG_ORDER.map(k=>[k,c.tabs[k].dbN]));
   await mgSetting('sales_compare_last',JSON.stringify(MG.cmp));
 }
@@ -264,6 +269,10 @@ function mgRender(){
     const show=pv.issues.slice(0,20);
     h+='<div class="mg-issues" id="mgIssues"><div class="mg-issues-t">시트에서 수정이 필요한 값 '+pv.issues.length+'건</div>'+show.map(x=>`<div>${mgEsc(MG_TABS[x.key].name)}${x.row?' '+x.row+'행':''}${x.col?' · '+mgEsc(mgColName(x.col)):''}${x.val!==''?' · 「'+mgEsc(x.val)+'」':''} — ${mgEsc(x.msg)}</div>`).join('')+(pv.issues.length>show.length?'<div>외 '+(pv.issues.length-show.length)+'건 — 위 항목을 수정한 뒤 미리보기를 다시 실행하면 이어서 표시됩니다.</div>':'')+'</div>';
   }
+  // 이전하지 않는 견적(v4.3.2): 미리보기 결과가 있으면 그 값, 없으면 마지막 대조 결과에 남긴 값
+  const ex=hasPv?((pv.excluded||{}).S12||[]):cmp?((cmp.excluded||{}).S12||[]):[];
+  if(ex.length){ const by={}; ex.forEach(x=>{ (by[x.ref]=by[x.ref]||[]).push(x.id); });
+    h+='<div class="mg-excl" id="mgExcl"><div class="mg-excl-t">연결된 사업기회가 없어 이전하지 않는 견적 '+ex.length+'건</div>'+Object.keys(by).sort().map(k=>`<div>${mgEsc(k)}(사업기회 시트에 없음) — ${mgEsc(by[k].join(', '))}</div>`).join('')+'<div>구글 시트에는 그대로 보관됩니다. 화면에서 열 수 없는 견적입니다.</div></div>'; }
   // 대조 결과
   if(cmp){
     const stale=last&&new Date(cmp.at)<new Date(last.at), lv=(ok,t)=>`<span class="${ok?'mg-good':'mg-bad'}">${t}</span>`;

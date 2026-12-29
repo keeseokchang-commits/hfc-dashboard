@@ -135,5 +135,27 @@ const wait=(p,fn,arg)=>p.waitForFunction(fn,arg,{timeout:15000});
   await p.click('#mgPrev'); await wait(p,()=>document.getElementById('mgPrev').textContent==='미리보기 다시 실행');
   chk((await txt(p,'#mgBody')).includes('S03_PROJECT 의 행 수를 확인하지 못했습니다(403 · The caller does not have permission)')&&await p.locator('#mgRun').isDisabled(),'그 밖의 실패는 구글이 반환한 사유를 그대로 표시, 「이전 실행」 꺼짐');
   await t.close();
+  // ── 12. 연결된 사업기회가 없는 견적(v4.3.2, 사용자 결정 2026-12-29: 이전 대상에서 제외) ──
+  // 실제 시트의 미리보기에서 삭제된 사업기회(PL-2026-109·110·111)의 견적 8건이 나왔다.
+  sh=sheets(); sh.S01_PIPELINE[2][5]=''; sh.S01_PIPELINE[2][6]='2026-03-01';
+  sh.S12_ESTIMATE.push(['EST-2026-012','PL-2026-109','인건비','가','','','1','1000000','800000','1000000','1','2026-05-01','2026-05-31'],['EST-2026-015','PL-2026-111','인건비','나','','','1','2000000','1500000','2000000','1','2026-05-01','2026-05-31'],['EST-2026-016','PL-2026-111','경비','다','','','','','','300000']);
+  st=newState(); t=await open('settings.html',sh,{sbState:st,wait:3000}); p=t.page; p.on('dialog',d=>d.accept());
+  await p.click('#mgPrev'); await wait(p,()=>!!document.getElementById('mgExcl'));
+  chk(!(await p.locator('#mgIssues').count())&&!(await p.locator('#mgRun').isDisabled()),'연결된 사업기회가 없는 견적은 수정 목록이 아니며 「이전 실행」 사용 가능');
+  chk((await row(p,'견적')).join('|')==='견적|5|-|연결된 사업기회가 없어 이전하지 않는 견적 3건','견적 줄: 시트 행 수 5, 제외 건수 안내');
+  const ex=await txt(p,'#mgExcl'); chk(ex.includes('이전하지 않는 견적 3건')&&ex.includes('PL-2026-109(사업기회 시트에 없음) — EST-2026-012')&&ex.includes('PL-2026-111(사업기회 시트에 없음) — EST-2026-015, EST-2026-016')&&ex.includes('구글 시트에는 그대로 보관'),'제외 목록: 사업기회 번호별 견적 번호와 안내');
+  s=await steps(p); chk(s[1]==='next:2단계 · 실행 가능','단계 줄: 이전 실행 가능');
+  await p.click('#mgRun'); await wait(p,()=>!!document.getElementById('mgCmpBox'));
+  chk(st.t.sales_estimate.length===2&&!st.t.sales_estimate.some(x=>x.pipeline_id==='PL-2026-111'),'제외한 견적은 DB 에 기록하지 않음');
+  chk((await row(p,'견적')).join('|').startsWith('견적|5|2|')&&(await txt(p,'#mgCmpBox')).includes('모든 행의 모든 열일치')&&(await steps(p))[2]==='done:3단계 · 전부 일치','대조: 이전 대상 2건 기준으로 전부 일치');
+  const c2=JSON.parse(st.t.app_setting.find(x=>x.setting_key==='sales_compare_last').setting_value);
+  chk(c2.excluded.S12.length===3&&c2.excluded.S12.some(x=>x.id==='EST-2026-016'&&x.ref==='PL-2026-111')&&c2.tabs.S12.sheetN===2,'제외한 견적 번호를 대조 결과에 저장');
+  chk(t.errs.length===0,'화면 오류 없음'+(t.errs.length?' — '+t.errs.join(' | '):'')); await t.close();
+  t=await open('settings.html',sh,{sbState:st,wait:3000}); p=t.page;
+  chk(!!(await p.locator('#mgExcl').count())&&(await txt(p,'#mgExcl')).includes('EST-2026-012'),'다시 열어도 제외한 견적 목록 표시'); await t.close();
+  sh.S03_PROJECT.push(['PRJ-2026-009','연결 없는 프로젝트','','','0','','','수주','','PL-2026-109','']);
+  st=newState(); t=await open('settings.html',sh,{sbState:st,wait:3000}); p=t.page;
+  await p.click('#mgPrev'); await wait(p,()=>!!document.getElementById('mgIssues'));
+  chk((await txt(p,'#mgIssues')).includes('PRJ-2026-009 → PL-2026-109')&&await p.locator('#mgRun').isDisabled(),'연결된 사업기회가 없는 프로젝트는 종전대로 수정 목록(이전 실행 꺼짐)'); await t.close();
   console.log(fail?'SOME FAILED':'ALL OK'); process.exit(fail?1:0);
 })().catch(e=>{ console.error(e); process.exit(1); });
