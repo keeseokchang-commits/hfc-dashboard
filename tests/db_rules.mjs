@@ -14,6 +14,8 @@ await db.exec(`insert into auth.users values ('${A}','ceo01@hfc.internal'),('${S
 await db.exec(fs.readFileSync(R+'002_first_admin.sql','utf8'));
 await db.exec(fs.readFileSync(R+'003_perms_screen.sql','utf8'));
 await db.exec(fs.readFileSync(R+'003_perms_screen.sql','utf8'));   // 두 번 실행해도 같은 결과
+await db.exec(fs.readFileSync(R+'004_backup.sql','utf8'));
+await db.exec(fs.readFileSync(R+'004_backup.sql','utf8'));   // 두 번 실행해도 같은 결과(v4.2.0 백업·복원 — 변경 기록 트리거를 다시 정의하므로 아래 기록 시험이 004 적용 상태를 확인한다)
 await db.exec(`insert into app_user(user_id,login_id,user_name,role_code,must_change_pw,is_active) values ('${S}','hong01','홍길동','SALES',false,true),('${H}','kim02','김영희','HR',false,true),('${X}','lee03','이철수','MGMT',false,false),('${N}','new04','신입','SALES',true,true);`);
 const n=async q=>(await db.query(q)).rows;
 chk((await n('select count(*)::int c from app_role'))[0].c===4,'역할 4개(두 번 실행해도 중복 없음)');
@@ -21,7 +23,7 @@ chk((await n('select count(*)::int c from app_screen'))[0].c===23,'화면 23개(
 chk((await n("select group_code g, data_source d from app_screen where screen_code='perms'"))[0].g==='G-ADMIN','권한관리 화면 = 관리 묶음');
 chk((await n('select count(*)::int c from app_role_perm'))[0].c===24,'역할별 권한 24칸');
 const as=async(role,uid,q)=>{ await db.exec(`reset role; select set_config('request.jwt.claim.sub','${uid||''}',false); set role ${role};`); try{ const r=await db.query(q); return {rows:r.rows,n:r.affectedRows}; }catch(e){ return {err:e.message}; } finally{ await db.exec('reset role'); } };
-const T=['app_role','app_screen_group','app_screen','app_role_perm','app_user','app_audit_log','app_setting'];
+const T=['app_role','app_screen_group','app_screen','app_role_perm','app_user','app_audit_log','app_setting','app_backup_table'];
 for(const t of T){ const r=await as('anon','',`select * from ${t}`); chk(!!r.err,`AT-AU-01 로그인 없는 호출: ${t} 조회 거절`); }
 let r=await as('authenticated',S,'select login_id from app_user'); chk(r.rows&&r.rows.length===1&&r.rows[0].login_id==='hong01','직원은 본인 행만 조회');
 r=await as('authenticated',A,'select login_id from app_user'); chk(r.rows&&r.rows.length===5,'관리자는 전체 조회');
@@ -59,4 +61,11 @@ r=await as('authenticated',A,"update app_role set is_active=false where role_cod
 r=await as('authenticated',A,"insert into app_role(role_code,role_name) values('X','x')"); chk(!!r.err,'역할 추가 불가');
 r=await as('authenticated',A,"delete from app_role where role_code='HR'"); chk(!!r.err,'역할 삭제 불가');
 r=await as('authenticated',A,"update app_screen set data_source='db' where screen_code='pipeline'"); chk(!!r.err,'화면 등록 정보는 화면에서 변경 불가(SQL 로만)');
+// v4.2.0 백업·복원(db/004): 화면(로그인 사용자)은 목록 표·함수를 쓸 수 없고, 복원 중 표시(app.restoring)를 흉내 내도 변경 기록을 건너뛸 수 없다
+r=await as('authenticated',A,'select * from app_backup_table'); chk(!!r.err,'백업 대상 목록 표: 관리자도 화면에서는 조회 불가');
+r=await as('authenticated',A,"select app_restore_tables('{}'::jsonb)"); chk(!!r.err,'복원 함수: 화면에서 실행 불가');
+await as('authenticated',A,"select set_config('app.restoring','1',false)");
+r=await as('authenticated',A,"update app_role_perm set perm_level='E' where role_code='MGMT' and group_code='G-DASH' returning updated_by"); chk(r.rows&&r.rows[0].updated_by==='대표','복원 중 표시가 켜져 있어도 로그인 사용자의 변경은 변경자를 기록');
+r=await as('authenticated',A,"select count(*)::int c from app_audit_log where action='권한 변경' and target='MGMT · G-DASH'"); chk(r.rows[0].c===1,'로그인 사용자는 복원 중 표시를 흉내 내도 권한 변경 기록이 남음');
+await db.exec("select set_config('app.restoring','',false)");
 console.log(fail?'SOME FAILED':'ALL OK'); process.exit(fail?1:0);

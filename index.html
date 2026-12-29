@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 경영관리</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-<link rel="stylesheet" href="css/common.css?v=4.1.0">
+<link rel="stylesheet" href="css/common.css?v=4.2.0">
 <style>
   :root {
     --bg:        #F2F4F7;
@@ -272,15 +272,15 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=4.1.0"></script>
-<script src="js/common.js?v=4.1.0"></script>
+<script src="js/schema.js?v=4.2.0"></script>
+<script src="js/common.js?v=4.2.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=4.1.0"></script>
-<script src="js/perm.js?v=4.1.0"></script>
-<script src="js/auth.js?v=4.1.0"></script>
-<script src="js/cmn-drive.js?v=4.1.0"></script>
-<script src="js/calc.js?v=4.1.0"></script>
-<script src="js/nav.js?v=4.1.0"></script>
+<script src="js/sb.js?v=4.2.0"></script>
+<script src="js/perm.js?v=4.2.0"></script>
+<script src="js/auth.js?v=4.2.0"></script>
+<script src="js/cmn-drive.js?v=4.2.0"></script>
+<script src="js/calc.js?v=4.2.0"></script>
+<script src="js/nav.js?v=4.2.0"></script>
 <script>
 // ── 설정 ──────────────────────────────────────────────────────
 
@@ -498,6 +498,18 @@ async function render() {
 
     // ── 알림 판단 ──
     const todayDate = today();
+    // v4.2.0: DB 백업 확인 알림(관리자). 마지막 성공 백업이 2일 이상 지났거나 마지막 백업이 실패했으면 알린다(js/sb.js bkState — 설정 화면과 같은 판정).
+    try {
+      if (authIsAdmin()) {
+        const bs = await sb().from('app_setting').select('setting_key,setting_value').in('setting_key', ['backup_last_at', 'backup_last_result']);
+        if (bs.error) addAlert('amber', 'DB 백업 상태 확인 실패', '백업 상태를 읽지 못했습니다. (' + bs.error.message + ') 설정 화면의 「DB 백업·복원」에서 확인해 주세요.', 'bk|readfail|' + kstToday);
+        else {
+          const bm = Object.fromEntries((bs.data || []).map(x => [x.setting_key, x.setting_value]));
+          const bst = bkState(bm.backup_last_at || '', bm.backup_last_result || '', Date.now());
+          if (bst.level !== 'ok') addAlert(bst.level === 'never' ? 'amber' : 'red', 'DB 백업 확인 필요', bst.text + ' 설정 화면의 「DB 백업·복원」에서 확인해 주세요.', bst.key);
+        }
+      }
+    } catch (e) { addAlert('amber', 'DB 백업 상태 확인 실패', '백업 상태를 읽지 못했습니다. (' + (e.message || e) + ')', 'bk|readfail|' + kstToday); }
     projects.filter(p => ['수주','계약'].includes(p.status)).forEach(p => {
       const end = parseDate(p.end_date);
       if (end) {

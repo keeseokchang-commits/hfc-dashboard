@@ -1,4 +1,4 @@
-// HFC sb.js v4.1.0 — Supabase 연결 · 로그인 사용자 정보 (설계서 auth-permission-phase1-design v0.1 §5, 사용자 승인 2026-12-28)
+// HFC sb.js v4.2.0 — Supabase 연결 · 로그인 사용자 정보 (설계서 auth-permission-phase1-design v0.1 §5, 사용자 승인 2026-12-28)
 // 원칙: ① 이 파일에 넣는 값은 Supabase 주소와 공개용 키뿐이다(서버용 키·비밀 값 금지). ② 세션은 이 탭(sessionStorage)에만 둔다.
 //       ③ 실제 차단은 DB 접근 규칙이 한다. 화면의 표시 제어는 편의 기능이다.
 // 의존: 외부 라이브러리 @supabase/supabase-js(버전 고정, 각 html 에서 이 파일보다 먼저 읽는다).
@@ -64,3 +64,19 @@ async function sbFn(name,body){
 }
 // DB 의 일시(UTC)를 한국시간 'YYYY-MM-DD HH:mm' 으로 바꾼다. 읽을 수 없는 값은 그대로 돌려준다. (v4.1.0 — 관리 기록·등록일이 9시간 이르게 보이던 문제)
 function sbKst(ts){ const d=new Date(ts); if(!ts||isNaN(d)) return String(ts||''); return new Date(d.getTime()+9*3600*1000).toISOString().slice(0,16).replace('T',' '); }
+
+// v4.2.0 DB 백업 상태 판정(설계서 §9.1 — 마지막 백업이 2일 이상 지나면 관리자 알림). 대시보드 알림과 설정 화면 「DB 백업·복원」이 같은 판정을 쓴다.
+// lastOkAt: app_setting.backup_last_at(마지막 성공 일시), lastJson: app_setting.backup_last_result, nowMs: 현재 시각
+// 반환: {level:'ok'|'never'|'failed'|'late', days, text, key} — key 는 알림 지우기용(날짜가 바뀌면 다시 나타난다)
+const BK_LATE_DAYS=2;
+function bkState(lastOkAt,lastJson,nowMs){
+  let last=null; try{ last=lastJson?JSON.parse(lastJson):null; }catch(e){ last=null; }
+  const day=new Date(nowMs+9*3600*1000).toISOString().slice(0,10);
+  const ok=lastOkAt?new Date(lastOkAt).getTime():NaN;
+  if(last&&last.ok===false&&(isNaN(ok)||new Date(last.at).getTime()>ok))
+    return {level:'failed',days:isNaN(ok)?null:Math.floor((nowMs-ok)/86400000),text:'마지막 백업('+sbKst(last.at)+')이 실패했습니다. 사유: '+(last.error||'확인하지 못했습니다'),key:'bk|failed|'+day};
+  if(isNaN(ok)) return {level:'never',days:null,text:'DB 백업이 아직 한 번도 실행되지 않았습니다.',key:'bk|never|'+day};
+  const days=Math.floor((nowMs-ok)/86400000);
+  if(days>=BK_LATE_DAYS) return {level:'late',days,text:'마지막 DB 백업('+sbKst(lastOkAt)+') 이후 '+days+'일이 지났습니다. 자동 백업이 멈춘 것으로 보입니다.',key:'bk|late|'+day};
+  return {level:'ok',days,text:'',key:''};
+}

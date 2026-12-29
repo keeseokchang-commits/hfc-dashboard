@@ -1,8 +1,9 @@
 // tests/_sb_mock.js — Supabase 모의(playwright 경로 가로채기). 실제 연결 라이브러리(@supabase/supabase-js UMD)를 그대로 쓰고
-// 서버 응답만 모의한다: 로그인(auth/v1), 표 조회·변경(rest/v1, 접근 규칙을 간이로 흉내), 서버 기능(functions/v1/user-admin 은 실제 소스의 handle 을 실행).
+// 서버 응답만 모의한다: 로그인(auth/v1), 표 조회·변경(rest/v1, 접근 규칙을 간이로 흉내), 서버 기능(functions/v1/user-admin·backup 은 실제 소스의 handle 을 실행, backup 의 구글 시트는 tests/_gs_fake.js 모의).
 // 사용: NODE_PATH=<@supabase/supabase-js 가 설치된 node_modules> — UMD 파일 위치는 SB_UMD 환경 값 또는 NODE_PATH 에서 찾는다.
 const fs=require('fs'),path=require('path'),os=require('os');
 const SB_TEST_URL='https://test.supabase.co';
+const {newGoogle}=require('./_gs_fake');
 const ROOT=path.join(__dirname,'..');
 function umdPath(){
   if(process.env.SB_UMD) return process.env.SB_UMD;
@@ -16,7 +17,8 @@ function seedFromSql(){
   const groups=[...sql.matchAll(/\('(G-[A-Z]+)','([^']*)',(true|false),(\d+)\)/g)].map(m=>({group_code:m[1],group_name:m[2],is_fixed:m[3]==='true',sort:+m[4]}));
   const screens=[...sql.matchAll(/\('([a-z_]+)','([^']*)','(G-[A-Z]+)','(sheet|db)'\)/g)].map(m=>({screen_code:m[1],screen_name:m[2],group_code:m[3],data_source:m[4]}));
   const perms=[...sql.matchAll(/\('([A-Z]+)','(G-[A-Z]+)','([NVE])','초기 값'\)/g)].map(m=>({role_code:m[1],group_code:m[2],perm_level:m[3],updated_at:'2026-12-01T00:00:00Z',updated_by:'초기 값'}));
-  return {groups,screens,perms};
+  const bk=[...sql.matchAll(/\('(app_[a-z_]+)',(\d+)\)/g)].map(m=>({table_name:m[1],sort:+m[2]})).sort((a,b)=>a.sort-b.sort);   // db/004 백업 대상 목록
+  return {groups,screens,perms,bk};
 }
 function newState(){
   const seed=seedFromSql();
@@ -27,12 +29,17 @@ function newState(){
           {id:UID.fresh,email:'new04@hfc.internal',password:'TempPass2345',banned:false}],
     t:{app_user:[u(UID.admin,'ceo01','대표','ADMIN'),u(UID.sales,'hong01','홍길동','SALES'),u(UID.hr,'kim02','김영희','HR'),u(UID.off,'lee03','이철수','MGMT',{is_active:false}),u(UID.fresh,'new04','신입','SALES',{must_change_pw:true})],
        app_role:[{role_code:'ADMIN',role_name:'관리자',is_system:true,is_active:true,sort:1},{role_code:'SALES',role_name:'영업',is_system:false,is_active:true,sort:2},{role_code:'HR',role_name:'인사',is_system:false,is_active:true,sort:3},{role_code:'MGMT',role_name:'경영지원',is_system:false,is_active:true,sort:4}],
-       app_setting:[{setting_key:'lock_minutes',setting_value:'10',updated_at:''}],
+       app_setting:[{setting_key:'lock_minutes',setting_value:'10',updated_at:''},{setting_key:'backup_last_at',setting_value:'',updated_at:''},{setting_key:'backup_last_result',setting_value:'',updated_at:''}],
+       app_backup_table:seed.bk,
        app_screen_group:seed.groups,app_screen:seed.screens,app_role_perm:seed.perms,
        app_audit_log:[]},
-    calls:[],sessionsEnded:[],seq:0};
+    calls:[],sessionsEnded:[],seq:0,
+    google:null,bkEnv:null,bkNow:null};   // v4.2.0 서버 기능 backup: 구글 시트 모의·환경 값·현재 시각(시험이 바꿀 수 있다)
 }
 // ── 서버용(관리자) 클라이언트 모의: 서버 기능 소스가 쓰는 범위만 구현 ──
+// 표의 열 순서(모의): 행이 있으면 첫 행의 키, 없으면 알려진 열
+const BK_COLS={app_audit_log:['log_id','logged_at','actor_id','actor_name','action','target','before_value','after_value']};
+function bkCols(S,t){ const r=(S.t[t]||[])[0]; return r?Object.keys(r):(BK_COLS[t]||[]); }
 function fakeAdmin(S){
   const q=(table)=>{ const st={f:[],op:'select',val:null,single:false};
     const run=()=>{ const rows=S.t[table]||(S.t[table]=[]); const hit=r=>st.f.every(([k,v])=>String(r[k])===String(v));
@@ -42,18 +49,36 @@ function fakeAdmin(S){
     const b={select(){ return b; },eq(k,v){ st.f.push([k,v]); return b; },maybeSingle(){ st.single=true; return Promise.resolve(run()); },insert(v){ st.op='insert'; st.val=v; return b; },update(v){ st.op='update'; st.val=v; return b; },then(a,c){ return Promise.resolve(run()).then(a,c); }};
     return b; };
   return {from:q,
-    rpc:async(n,a)=>{ if(n==='app_end_sessions'){ S.sessionsEnded.push(a.p_uid); return {error:null}; } return {error:{message:'no rpc'}}; },
+    rpc:async(n,a)=>{ if(n==='app_end_sessions'){ S.sessionsEnded.push(a.p_uid); return {error:null}; }
+      // v4.2.0 백업·복원 DB 함수(db/004)의 간이 모의 — 화면 시험용. 실제 SQL 의 동작은 tests/backup_fn.mjs(PostgreSQL 엔진)가 확인한다.
+      const reg=S.t.app_backup_table||[]; const txt=v=>v===null||v===undefined?null:String(v);
+      if(n==='app_backup_list') return {data:reg.map(t=>({table_name:t.table_name,sort:t.sort,rows:(S.t[t.table_name]||[]).length})),error:null};
+      if(n==='app_backup_read'){ if(!reg.some(t=>t.table_name===a.p_table)) return {data:null,error:{message:'백업 대상 목록에 없는 표입니다: '+a.p_table}}; const rows=S.t[a.p_table]||[]; const cols=bkCols(S,a.p_table); return {data:{cols,rows:rows.map(r=>cols.map(c=>txt(r[c])))},error:null}; }
+      if(n==='app_restore_tables'){ const d=a.p_data, out={tables:{},reissue:[],removed:[]}; const next={};
+        for(const t of reg){ if(!d[t.table_name]) continue; const {cols,rows}=d[t.table_name]; const old=S.t[t.table_name]||[]; const sample=old[0]||{};
+          let objs=rows.map(r=>Object.fromEntries(cols.map((c,i)=>[c,typeof sample[c]==='boolean'?r[i]==='true':typeof sample[c]==='number'&&r[i]!==null?Number(r[i]):r[i]])));
+          if(t.table_name==='app_user'){ out.reissue=objs.filter(o=>!S.auth.some(x=>x.id===o.user_id)).map(o=>o.login_id); objs=objs.filter(o=>S.auth.some(x=>x.id===o.user_id)); out.removed=old.filter(o=>!rows.some(r=>r[cols.indexOf('user_id')]===o.user_id)).map(o=>({user_id:o.user_id,login_id:o.login_id})); }
+          next[t.table_name]=objs; out.tables[t.table_name]={backup:rows.length,restored:objs.length,deleted:0}; }
+        const users=next.app_user||S.t.app_user; if(!users.some(u=>u.role_code==='ADMIN'&&u.is_active)) return {data:null,error:{message:'복원하면 사용 중인 관리자가 한 명도 남지 않습니다. 복원을 취소했습니다.'}};
+        Object.assign(S.t,next); return {data:out,error:null}; }
+      return {error:{message:'no rpc'}}; },
     auth:{getUser:async tok=>{ const u=S.auth.find(x=>'tok-'+x.id===tok); return u?{data:{user:{id:u.id,email:u.email}},error:null}:{data:{user:null},error:{message:'invalid token'}}; },
       admin:{createUser:async({email,password})=>{ if(S.auth.some(x=>x.email===email)) return {data:{user:null},error:{message:'A user with this email address has already been registered'}}; const id='10000000-0000-4000-8000-'+String(++S.seq).padStart(12,'0'); S.auth.push({id,email,password,banned:false}); return {data:{user:{id,email}},error:null}; },
         updateUserById:async(id,a)=>{ const u=S.auth.find(x=>x.id===id); if(!u) return {error:{message:'User not found'}}; if(a.password) u.password=a.password; if(a.ban_duration) u.banned=a.ban_duration!=='none'; return {data:{user:{id}},error:null}; },
         deleteUser:async id=>{ S.auth=S.auth.filter(x=>x.id!==id); return {error:null}; }}}};
 }
-let _handle=null;
-async function fnHandle(){
-  if(_handle) return _handle;
-  const src=fs.readFileSync(path.join(ROOT,'functions/user-admin/index.js'),'utf8').replace(/^import .*$/m,'');
-  const tmp=path.join(os.tmpdir(),'hfc-user-admin-'+process.pid+'.mjs'); fs.writeFileSync(tmp,src);
-  _handle=(await import('file://'+tmp)).handle; return _handle;
+const _handle={};
+async function fnHandle(name='user-admin'){
+  if(_handle[name]) return _handle[name];
+  const src=fs.readFileSync(path.join(ROOT,'functions/'+name+'/index.js'),'utf8').replace(/^import .*$/m,'');
+  const tmp=path.join(os.tmpdir(),'hfc-'+name+'-'+process.pid+'.mjs'); fs.writeFileSync(tmp,src);
+  _handle[name]=(await import('file://'+tmp)).handle; return _handle[name];
+}
+// v4.2.0 서버 기능 backup 의 환경: 구글 시트 모의와 환경 값. 시험이 S.bkEnv 를 바꿔 「등록되지 않은 값」 상황을 만들 수 있다.
+function bkDeps(S){
+  if(!S.google) S.google=newGoogle();
+  if(!S.bkEnv) S.bkEnv={GOOGLE_SA_JSON:S.google.saJson,BACKUP_SHEET_DAILY:'DAILY',BACKUP_SHEET_WEEKLY:'WEEKLY',BACKUP_CRON_SECRET:'cron-secret-0123456789abcdef'};
+  return {admin:fakeAdmin(S),env:S.bkEnv,fetch:S.google.fetch,now:()=>S.bkNow?new Date(S.bkNow):new Date()};
 }
 const J=(route,status,body)=>route.fulfill({status,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(body)});
 const session=u=>({access_token:'tok-'+u.id,token_type:'bearer',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600*24*365,refresh_token:'ref-'+u.id,user:{id:u.id,aud:'authenticated',role:'authenticated',email:u.email,app_metadata:{},user_metadata:{},created_at:'2026-12-01T00:00:00Z'}});
@@ -110,6 +135,10 @@ async function handleRoute(route,S){
   if(p==='/functions/v1/user-admin'){
     const h=await fnHandle(); const res=await h(new Request(u,{method:'POST',headers:{Authorization:'Bearer '+tok,'Content-Type':'application/json'},body:JSON.stringify(body)}),{admin:fakeAdmin(S)});
     await route.fulfill({status:res.status,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:await res.text()}); return true; }
+  if(p==='/functions/v1/backup'){
+    if(S.bkDown){ await J(route,404,{code:'NOT_FOUND',message:'Requested function was not found'}); return true; }   // 서버 기능을 아직 등록하지 않은 상태
+    const h=await fnHandle('backup'); const res=await h(new Request(u,{method:'POST',headers:{Authorization:'Bearer '+tok,'Content-Type':'application/json'},body:JSON.stringify(body)}),bkDeps(S));
+    await route.fulfill({status:res.status,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:await res.text()}); return true; }
   await J(route,404,{message:'모의에 없는 경로 '+p}); return true;
 }
 // js/perm.js permLoad 와 같은 계산(저장된 로그인 정보에 넣을 화면별 권한)
@@ -126,4 +155,4 @@ function initScript(S,who){
   const me={user_id:r.user_id,login_id:r.login_id,user_name:r.user_name,role_code:r.role_code,is_active:r.is_active,must_change_pw:r.must_change_pw,role_name:rn,lock_minutes:10,perms:permsOf(S,r.role_code)};
   return `try{if(!sessionStorage.getItem('hfc_test_init')){sessionStorage.setItem('hfc_test_init','1');sessionStorage.setItem('hfc_me',${JSON.stringify(JSON.stringify(me))});sessionStorage.setItem('hfc_sb',${JSON.stringify(JSON.stringify(session(a)))});}}catch(e){}`;
 }
-module.exports={SB_TEST_URL,UID,newState,handleRoute,initScript,umdPath,fakeAdmin,fnHandle,permsOf};
+module.exports={SB_TEST_URL,UID,newState,handleRoute,initScript,umdPath,fakeAdmin,fnHandle,permsOf,bkDeps};
