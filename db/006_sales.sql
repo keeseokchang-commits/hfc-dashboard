@@ -391,8 +391,9 @@ begin
     if jsonb_typeof(p_data->k) is distinct from 'array' then raise exception '% 시트의 내용이 없습니다. 미리보기부터 다시 실행해 주세요.', k; end if;
   end loop;
   perform set_config('app.migrating', '1', true);   -- 이 처리(트랜잭션) 안에서만: 변경자를 「데이터 이전」으로 적는다
-  delete from public.sales_followup; delete from public.sales_estimate; delete from public.sales_project;
-  delete from public.sales_history; delete from public.sales_grade_rate; delete from public.sales_pipeline;
+  -- 조건(where)을 반드시 적는다: Supabase 는 화면에서 온 호출의 조건 없는 삭제를 거절한다(DELETE requires a WHERE clause). v4.3.3
+  delete from public.sales_followup where true; delete from public.sales_estimate where true; delete from public.sales_project where true;
+  delete from public.sales_history where true; delete from public.sales_grade_rate where true; delete from public.sales_pipeline where true;
   for e in select * from jsonb_array_elements(p_data->'S01') loop perform public.sales_put_pipeline(e); end loop;
   for e in select * from jsonb_array_elements(p_data->'S03') loop perform public.sales_put_project(e); end loop;
   for e in select * from jsonb_array_elements(p_data->'S11') loop perform public.sales_put_grade_rate(e); end loop;

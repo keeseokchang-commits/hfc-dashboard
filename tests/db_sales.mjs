@@ -18,6 +18,12 @@ const as=async(role,uid,q,params)=>{ await db.exec(`reset role; select set_confi
 const T=['sales_pipeline','sales_project','sales_estimate','sales_history','sales_grade_rate','sales_followup'];
 const YEAR=new Date(Date.now()+9*3600*1000).toISOString().slice(0,4);
 
+// ── 0. 조건 없는 삭제 구문 금지(v4.3.3) ──
+// 실제 Supabase 는 화면(로그인 사용자)에서 온 호출 안의 「조건 없는 delete」를 거절한다(DELETE requires a WHERE clause). 시험용 PostgreSQL 엔진에는 이 보호가 없어
+// 통과해 버리므로, db/ 의 모든 SQL 을 글자로 검사한다. (결함: v4.3.0 의 sales_migrate_load 가 실제 환경에서 이 사유로 실패 — 대표 화면 캡처 2026-12-29)
+{ const bad=[]; for(const f of fs.readdirSync(R).filter(x=>x.endsWith('.sql')).sort()){ const sql=fs.readFileSync(R+f,'utf8').replace(/--[^\n]*/g,'');
+    for(const m of sql.matchAll(/\bdelete\s+from\s+[^;]*;/gi)){ if(!/\bwhere\b/i.test(m[0])) bad.push(f+': '+m[0].replace(/\s+/g,' ').slice(0,60)); } }
+  chk(bad.length===0,'db/ 의 모든 delete 구문에 조건(where)이 있음'+(bad.length?' — '+bad.join(' | '):'')); }
 // ── 1. 표·백업 대상·설정 ──
 chk((await n("select count(*)::int c from app_backup_table"))[0].c===13,'백업 대상 13개 표(두 번 실행해도 중복 없음)');
 chk((await n("select setting_value v from app_setting where setting_key='sales_source'"))[0].v==='sheet','전환 상태 초기 값 = sheet');
