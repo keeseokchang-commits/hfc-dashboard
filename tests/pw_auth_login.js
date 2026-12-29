@@ -24,7 +24,7 @@ const msg=p=>p.locator('#hfcMsg').textContent();
   await login(t.page,'CEO01','adminpass2026');
   chk(await t.page.locator('#hfcAuth').count()===0,'관리자 로그인: 화면 열림(직원 ID 대소문자 무시)');
   chk((await t.page.locator('nav.side-nav .hfc-who').textContent())==='대표 (관리자)','메뉴 하단에 이름(역할) 표시');
-  chk(await t.page.locator('nav.side-nav .side-nav-item').count()===18,'관리자: 전 메뉴 18개(사용자 관리·권한관리 포함)');
+  chk(await t.page.locator('nav.side-nav .side-nav-item').count()===17,'관리자: 전 메뉴 17개(사용자 관리 포함)');
   chk(t.sheetCalls.length===0,'업무 안내: 시트 요청 없음(구글 로그인 불필요)');
   // 5. 잠금 → 비밀번호로 해제 → 같은 화면
   await t.page.click('nav.side-nav button:text-is("잠금")'); await t.page.waitForTimeout(300);

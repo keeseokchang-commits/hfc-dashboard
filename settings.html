@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 시스템 설정</title>
-<link rel="stylesheet" href="css/common.css?v=4.3.3">
+<link rel="stylesheet" href="css/common.css?v=4.0.0">
 <style>
   :root {
     --bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;
@@ -110,50 +110,6 @@
   .set-help{font-size:11px;color:var(--text3);line-height:1.5}
   .set-btn{height:36px;padding:0 16px;border-radius:8px;border:none;background:var(--blue);color:#fff;font-size:13px;font-weight:600;cursor:pointer}
   @media(max-width:600px){.set-row{flex-direction:column;align-items:stretch}.set-input{width:100%!important}.set-btn{width:100%}}
-  /* v4.2.0 DB 백업·복원 카드 */
-  .bk-state{font-size:13px;line-height:1.6;padding:10px 12px;border-radius:8px;background:var(--surface2);color:var(--text)}
-  .bk-state.bad{background:var(--red-lt);color:#991B1B}
-  .bk-state.good{background:#ECFDF5;color:#065F46}
-  .bk-why{flex:1;min-width:180px;align-self:center}
-  .bk-sec{background:var(--surface2);color:var(--text2);border:1px solid var(--border)}
-  .bk-sec:disabled,.set-btn:disabled{opacity:.55;cursor:not-allowed}
-  /* v4.3.0 영업 데이터 이전 카드 */
-  .mg-badge{font-size:11px;font-weight:600;padding:3px 10px;border-radius:12px;white-space:nowrap}
-  .mg-badge.warn{background:#FEF3C7;color:#92400E}
-  .mg-badge.done{background:#ECFDF5;color:#065F46}
-  .mg-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}
-  .mg-step{border:1px solid var(--border);border-radius:8px;padding:8px 10px;background:var(--surface)}
-  .mg-step-st{font-size:11px;color:var(--text3)}
-  .mg-step-nm{font-size:13px;font-weight:600;color:var(--text2)}
-  .mg-step.done{background:#ECFDF5;border-color:#A7F3D0}.mg-step.done .mg-step-st,.mg-step.done .mg-step-nm{color:#065F46}
-  .mg-step.warn{background:#FEF3C7;border-color:#FCD34D}.mg-step.warn .mg-step-st,.mg-step.warn .mg-step-nm{color:#92400E}
-  .mg-step.next{background:var(--blue-lt);border-color:var(--blue)}.mg-step.next .mg-step-st,.mg-step.next .mg-step-nm{color:var(--blue)}
-  .mg-tbl td{vertical-align:top;word-break:break-word}
-  .mg-tbl td.l{white-space:normal;overflow:visible}
-  .mg-step.wait .mg-step-nm{color:var(--text2)}
-  .mg-good{color:#065F46}.mg-bad{color:#991B1B;font-weight:600}.mg-dim{color:var(--text3);font-size:12px}
-  .mg-issues{background:var(--red-lt);color:#991B1B;border-radius:8px;padding:10px 12px;font-size:12px;line-height:1.7;margin:8px 0;word-break:break-word}
-  .mg-issues-t{font-weight:600;font-size:13px;margin-bottom:2px}
-  .mg-excl{background:var(--bg);color:var(--text2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-size:12px;line-height:1.7;margin:8px 0;word-break:break-word}
-  .mg-excl-t{font-weight:600;font-size:13px;margin-bottom:2px}
-  .mg-cmp{margin-top:12px;padding-top:12px;border-top:1px solid var(--border)}
-  .mg-cmp-row{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:4px 0;border-bottom:1px dashed var(--border)}
-  #mgCard .set-btn{min-width:150px}
-  @media(max-width:600px){.mg-steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
-  .bk-steps{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;font-size:12px}
-  .bk-step{padding:4px 10px;border-radius:14px;background:var(--surface2);color:var(--text3)}
-  .bk-step.on{background:var(--blue);color:#fff;font-weight:600}
-  .bk-step.done{background:var(--blue-lt);color:var(--blue)}
-  .bk-tbl{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px;margin:8px 0}
-  .bk-tbl th{background:var(--surface2);font-weight:600;font-size:12px;color:var(--text2);padding:7px 6px;text-align:center;border-bottom:1px solid var(--border)}
-  .bk-tbl td{padding:7px 6px;border-bottom:1px solid var(--border);text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .bk-tbl td.l{text-align:left}
-  .bk-tbl td.diff{color:#B45309;font-weight:600}
-  .bk-note{font-size:12px;line-height:1.6;color:var(--text2);margin:8px 0}
-  .bk-warn{font-size:12px;line-height:1.6;padding:8px 10px;border-radius:8px;background:var(--red-lt);color:#991B1B;margin:8px 0}
-  .bk-confirm{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-top:12px}
-  .bk-msg{font-size:12px;color:#B45309;line-height:1.5;flex:1;min-width:160px;align-self:center}
-  @media(max-width:600px){.bk-confirm{flex-direction:column;align-items:stretch}.bk-why,.bk-msg{min-width:0;align-self:stretch}}
 </style>
 </head>
 <body data-page="settings">
@@ -371,59 +327,6 @@
     <div class="set-help" style="margin-top:8px">잠금 해제는 로그인 비밀번호로 합니다. 비밀번호 변경은 메뉴 하단 「내 계정」에서 합니다.</div>
   </div>
 
-  <!-- ── DB 백업·복원 (v4.2.0: Phase 1 설계서 §9, 서버 기능 backup) ── -->
-  <div class="card" id="bkCard">
-    <div class="card-title">💾 DB 백업·복원 <small style="font-weight:500;color:var(--text3)">(직원 계정·권한 등 DB 표 → 구글 시트)</small></div>
-    <div id="bkState" class="bk-state">백업 상태를 확인하는 중입니다…</div>
-    <div id="bkCounts" class="set-help" style="margin-top:6px"></div>
-    <div class="set-block">
-      <div class="set-sub">백업</div>
-      <div class="set-row">
-        <button class="btn btn-primary set-btn" id="bkRun" onclick="bkRunNow()" disabled>지금 백업</button>
-        <div class="set-help bk-why" id="bkRunWhy">서버 설정을 확인하는 중입니다.</div>
-      </div>
-      <div class="set-help" style="margin-top:8px">매일 새벽 자동으로 「일간 백업」 파일을 덮어쓰고, 일요일에는 「주간 백업」 파일도 덮어씁니다. 「지금 백업」은 일간 백업 파일에 기록합니다. 비밀번호는 백업 대상이 아닙니다.</div>
-    </div>
-    <div class="set-block">
-      <div class="set-sub">복원</div>
-      <div class="set-row">
-        <div class="set-field"><label class="set-label" for="bkFile">백업 파일</label><select class="set-input" id="bkFile" style="width:180px"><option value="daily">일간 백업</option><option value="weekly">주간 백업</option></select></div>
-        <button class="btn btn-secondary set-btn bk-sec" id="bkPrev" onclick="bkOpenRestore()" disabled>백업 내용 확인</button>
-        <div class="set-help bk-why" id="bkPrevWhy"></div>
-      </div>
-      <div class="set-help" style="margin-top:8px">백업 일시와 표별 행 수를 먼저 확인한 뒤, 복원할 표를 선택합니다. 복원 직전의 상태는 같은 파일의 「복원전_」 탭에 자동으로 보관됩니다.</div>
-    </div>
-    <div class="set-block">
-      <div class="set-sub">최근 백업·복원 기록</div>
-      <div id="bkLog" style="font-size:12px;color:var(--text2);line-height:1.8">기록을 읽는 중입니다…</div>
-    </div>
-  </div>
-
-  <!-- ── 영업 데이터 이전 (v4.3.0: Phase 2 설계서 §6, 2-A — 미리보기·이전 실행·대조. 화면은 계속 시트를 이용한다) ── -->
-  <div class="card" id="mgCard">
-    <div class="card-title"><span>🚚 영업 데이터 이전 <small style="font-weight:500;color:var(--text3)">(시트 → DB)</small></span><span class="mg-badge warn" id="mgBadge">확인 중</span></div>
-    <div class="set-help">사업기회 · 프로젝트 · 견적 · 변경 이력 · 등급 단가표를 DB로 이전합니다. 전환 확정 전에는 반복 실행할 수 있으며, 시트는 변경하지 않습니다.</div>
-    <div id="mgBody"><div class="bk-state" style="margin-top:10px">이전 상태를 확인하는 중입니다…</div></div>
-    <div class="set-block">
-      <div class="set-row">
-        <button class="btn btn-primary set-btn" id="mgPrev" onclick="mgPreview()" disabled>미리보기</button>
-        <div class="set-help bk-why">시트 5개를 읽어 행 수와 점검 결과를 표시합니다. DB 는 변경하지 않습니다.</div>
-      </div>
-      <div class="set-row" style="margin-top:10px">
-        <button class="btn btn-primary set-btn" id="mgRun" onclick="mgRun()" disabled>이전 실행</button>
-        <div class="set-help bk-why" id="mgRunWhy">미리보기를 먼저 실행해 주세요.</div>
-      </div>
-      <div class="set-row" style="margin-top:10px">
-        <button class="btn btn-secondary set-btn bk-sec" id="mgCmp" onclick="mgCompareNow()" disabled>대조</button>
-        <div class="set-help bk-why" id="mgCmpWhy">이전을 실행한 뒤에 사용할 수 있습니다.</div>
-      </div>
-      <div class="set-row" style="margin-top:10px">
-        <button class="btn btn-secondary set-btn bk-sec" id="mgFix" disabled>전환 확정</button>
-        <div class="set-help bk-why" id="mgFixWhy">다음 버전(v4.4.0)에서 사용합니다. 지금은 연습 이전과 대조만 실행합니다.</div>
-      </div>
-    </div>
-  </div>
-
   <!-- ── 시스템 정보 ── -->
   <div class="card">
     <div class="card-title">ℹ️ 시스템 정보</div>
@@ -443,23 +346,19 @@
 
 </main>
 
-<div class="modal-overlay" id="bkModal"><div class="modal" role="dialog" aria-modal="true"><div class="modal-title"><span id="bkmTitle">복원</span><button class="btn-icon" onclick="bkClose()" aria-label="닫기">✕</button></div><div id="bkmBody"></div></div></div>
-
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=4.3.3"></script>
-<script src="js/common.js?v=4.3.3"></script>
+<script src="js/schema.js?v=4.0.0"></script>
+<script src="js/common.js?v=4.0.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=4.3.3"></script>
-<script src="js/perm.js?v=4.3.3"></script>
-<script src="js/auth.js?v=4.3.3"></script>
-<script src="js/cmn-sheet.js?v=4.3.3"></script>
-<script src="js/cmn-init.js?v=4.3.3"></script>
-<script src="js/integrity.js?v=4.3.3"></script>
-<script src="js/migrate.js?v=4.3.3"></script>
-<script src="js/calc.js?v=4.3.3"></script>
-<script src="js/nav.js?v=4.3.3"></script>
+<script src="js/sb.js?v=4.0.0"></script>
+<script src="js/auth.js?v=4.0.0"></script>
+<script src="js/cmn-sheet.js?v=4.0.0"></script>
+<script src="js/cmn-init.js?v=4.0.0"></script>
+<script src="js/integrity.js?v=4.0.0"></script>
+<script src="js/calc.js?v=4.0.0"></script>
+<script src="js/nav.js?v=4.0.0"></script>
 <script>
 let rateRows=[];      // S11 전체 행 (객체 배열)
 let currentSetId=null;
@@ -931,101 +830,6 @@ async function loadSec(){
   document.getElementById('secMin').value=st.minutes;
 }
 async function saveSecMin(){ const r=await secSetIdle(document.getElementById('secMin').value); toast(r.msg,!r.ok); }
-// ── v4.2.0 DB 백업·복원 카드 (설계서 auth-permission-phase1-design v0.1 §9). 실제 처리는 서버 기능 backup, 화면은 호출과 표시만 한다 ──
-const BK_TABLE_NAME={app_role:'역할',app_screen_group:'화면 묶음',app_screen:'화면',app_role_perm:'역할별 권한',app_user:'사용자',app_setting:'시스템 설정',app_audit_log:'관리 기록',
-  sales_pipeline:'사업기회',sales_grade_rate:'등급 단가표',sales_project:'프로젝트',sales_estimate:'견적',sales_history:'변경 이력',sales_followup:'자금 후속 처리 대기'};   // v4.3.0: 영업 표(db/006)
-const BK_CONFIRM='복원';   // 서버 기능의 확인 문구와 같은 값
-const bkName=t=>BK_TABLE_NAME[t]||t;
-const bkEsc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let bkReady=false, bkPv=null;
-function bkBusy(btn,label,fn){ const html=btn.innerHTML; btn.disabled=true; btn.innerHTML='<span class="spinner" style="width:14px;height:14px;border-width:2px;vertical-align:-2px"></span> '+label; return fn().finally(()=>{ if(btn.isConnected){ btn.innerHTML=html; btn.disabled=false; } }); }
-async function bkLoad(){
-  await authSbReady();
-  const stEl=document.getElementById('bkState'), runBtn=document.getElementById('bkRun'), prevBtn=document.getElementById('bkPrev');
-  const r=await sbFn('backup',{action:'status'});
-  if(!r.ok){
-    bkReady=false; runBtn.disabled=true; prevBtn.disabled=true;
-    stEl.className='bk-state bad'; stEl.textContent='백업 상태를 확인하지 못했습니다. 사유: '+r.msg;
-    const why='서버 기능 backup 에 연결하지 못했습니다. 준비 안내서의 「서버 기능 등록」을 마쳤는지 확인해 주세요.';
-    document.getElementById('bkRunWhy').textContent=why; document.getElementById('bkPrevWhy').textContent=why;
-    document.getElementById('bkCounts').textContent='';
-  }else{
-    const d=r.data; bkReady=!!d.ready; runBtn.disabled=!bkReady; prevBtn.disabled=!bkReady;
-    const why=bkReady?'':'서버 설정이 끝나지 않아 실행할 수 없습니다. 등록되지 않은 값: '+(d.missing||[]).join(', ')+' — 준비 안내서의 「비밀 값 등록」을 따라 등록해 주세요.';
-    document.getElementById('bkRunWhy').textContent=why||(d.cron_secret_ready?'':'자동 백업용 비밀 값(BACKUP_CRON_SECRET)이 등록되지 않아 자동 백업은 실행되지 않습니다. 「지금 백업」은 사용할 수 있습니다.');
-    document.getElementById('bkPrevWhy').textContent=why;
-    const st=bkState(d.last_ok_at,d.last?JSON.stringify(d.last):'',Date.now()), last=d.last;
-    if(st.level==='ok'){ stEl.className='bk-state good'; stEl.textContent='마지막 백업: '+sbKst(d.last_ok_at)+(last&&last.kind?' ('+last.kind+')':'')+' — 정상'; }
-    else{ stEl.className='bk-state bad'; stEl.textContent=st.text+(st.level==='failed'&&d.last_ok_at?' 마지막 성공: '+sbKst(d.last_ok_at):''); }
-    const tb=last&&last.ok&&last.tables?Object.keys(last.tables):[];
-    document.getElementById('bkCounts').textContent=tb.length?'기록한 파일: '+(last.files||[]).map(f=>f==='weekly'?'주간 백업':'일간 백업').join(', ')+' · 표 '+tb.length+'개 · '+tb.map(t=>bkName(t)+' '+Number(last.tables[t]).toLocaleString('ko-KR')+'행').join(', '):'';
-  }
-  try{
-    const l=await sb().from('app_audit_log').select('logged_at,actor_name,action,target,after_value').in('action',['백업','복원']).order('log_id',{ascending:false}).limit(5);
-    document.getElementById('bkLog').innerHTML=l.error?bkEsc('기록을 읽지 못했습니다. ('+l.error.message+')'):((l.data||[]).map(x=>`<div>${bkEsc(sbKst(x.logged_at))} · ${bkEsc(x.actor_name)} · ${bkEsc(x.action)} · ${bkEsc(x.target)}${x.after_value?' · '+bkEsc(x.after_value):''}</div>`).join('')||'기록이 없습니다.');
-  }catch(e){ document.getElementById('bkLog').textContent='기록을 읽지 못했습니다. ('+(e.message||e)+')'; }
-}
-async function bkRunNow(){
-  const btn=document.getElementById('bkRun'); if(btn.disabled) return;
-  const r=await bkBusy(btn,'백업 중…',()=>sbFn('backup',{action:'backup'}));
-  if(r.ok){ const n=Object.values(r.data.tables||{}).reduce((a,b)=>a+b,0); toast('백업했습니다. 표 '+Object.keys(r.data.tables||{}).length+'개 · '+n.toLocaleString('ko-KR')+'행'); }
-  else toast(r.msg,true);
-  await bkLoad();
-}
-function bkClose(){ document.getElementById('bkModal').classList.remove('open'); bkPv=null; }
-const bkSteps=n=>'<div class="bk-steps">'+['① 백업 확인','② 표 선택','③ 확인 문구','④ 결과'].map((t,i)=>`<span class="bk-step ${i+1<n?'done':i+1===n?'on':''}">${t}</span>`).join('')+'</div>';
-async function bkOpenRestore(){
-  const btn=document.getElementById('bkPrev'); if(btn.disabled) return;
-  const file=document.getElementById('bkFile').value;
-  const r=await bkBusy(btn,'확인 중…',()=>sbFn('backup',{action:'preview',file}));
-  if(!r.ok){ toast(r.msg,true); return; }
-  const d=r.data; bkPv=d;
-  document.getElementById('bkmTitle').textContent='복원 — '+d.label;
-  const body=document.getElementById('bkmBody');
-  if(!d.usable){ body.innerHTML=bkSteps(1)+`<div class="bk-warn">${bkEsc(d.why||'이 파일은 사용할 수 없습니다.')}</div><button class="btn btn-secondary" style="width:100%" onclick="bkClose()">닫기</button>`; document.getElementById('bkModal').classList.add('open'); return; }
-  const rows=d.tables.map(t=>{ const no=t.backup===null||t.backup===undefined; const diff=!no&&t.backup!==t.current;
-    return `<tr><td><input type="checkbox" class="bk-chk" value="${bkEsc(t.table_name)}" ${no?'disabled':''} onchange="bkCheck()" aria-label="${bkEsc(bkName(t.table_name))} 복원"></td><td class="l" title="${bkEsc(t.table_name)}">${bkEsc(bkName(t.table_name))}</td><td>${Number(t.current).toLocaleString('ko-KR')}</td><td class="${diff?'diff':''}">${no?'백업 없음':Number(t.backup).toLocaleString('ko-KR')}</td></tr>`; }).join('');
-  body.innerHTML=bkSteps(2)+`<div class="bk-note"><b>백업 일시</b> ${bkEsc(sbKst(d.at))}${d.kind?' ('+bkEsc(d.kind)+')':''} — 이 시점의 내용으로 되돌립니다. 이후에 입력한 내용은 복원되지 않습니다.</div>
-    <table class="bk-tbl"><colgroup><col style="width:12%"><col style="width:40%"><col style="width:24%"><col style="width:24%"></colgroup>
-      <thead><tr><th>선택</th><th>표</th><th>현재 행 수</th><th>백업 행 수</th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="bk-note" id="bkmHint">복원할 표를 선택해 주세요. 행 수가 다른 표는 색으로 표시했습니다.</div>
-    <div class="bk-warn">복원은 취소할 수 없습니다. 선택한 표는 백업 내용으로 교체되고, 지금 상태는 「복원전_」 탭에 보관됩니다. 여러 표를 선택하면 한 번에 모두 성공하거나 모두 취소됩니다.</div>
-    <div class="bk-confirm">
-      <div class="set-field"><label class="set-label" for="bkWord">확인 문구 — 「${BK_CONFIRM}」을 입력</label><input class="set-input" id="bkWord" style="width:180px" autocomplete="off" oninput="bkCheck()"></div>
-      <button class="btn btn-danger set-btn" id="bkGo" style="background:var(--red);color:#fff" onclick="bkRestore()" disabled>복원 실행</button>
-      <div class="bk-msg" id="bkGoWhy"></div>
-    </div>`;
-  document.getElementById('bkModal').classList.add('open'); bkCheck();
-}
-function bkPicked(){ return [...document.querySelectorAll('#bkmBody .bk-chk:checked')].map(x=>x.value); }
-function bkCheck(){
-  const go=document.getElementById('bkGo'); if(!go) return;
-  const pick=bkPicked(), word=(document.getElementById('bkWord').value||'').trim();
-  const hint=[]; if(pick.includes('app_user')) hint.push('「사용자」를 복원하면 백업 이후에 등록한 직원의 계정은 삭제되고, 백업에 있으나 로그인 계정이 없는 직원은 「계정 재발급 필요」로 표시됩니다.');
-  if(pick.includes('app_audit_log')) hint.push('「관리 기록」을 복원하면 백업 이후의 기록은 DB 에서 지워집니다(「복원전_」 탭에는 남습니다).');
-  document.getElementById('bkmHint').textContent=hint.join(' ')||'복원할 표를 선택해 주세요. 행 수가 다른 표는 색으로 표시했습니다.';
-  const why=!pick.length?'복원할 표를 선택해야 실행할 수 있습니다.':word!==BK_CONFIRM?'확인 문구 「'+BK_CONFIRM+'」을 입력해야 실행할 수 있습니다.':'';
-  go.disabled=!!why; document.getElementById('bkGoWhy').textContent=why||('선택한 표 '+pick.length+'개를 '+bkPv.label+' 내용으로 교체합니다.');
-  document.querySelectorAll('#bkmBody .bk-step').forEach((el,i)=>{ el.className='bk-step '+(pick.length?(i<2?'done':i===2?'on':''):(i<1?'done':i===1?'on':'')); });
-}
-async function bkRestore(){
-  const go=document.getElementById('bkGo'); if(go.disabled||!bkPv) return;
-  const pick=bkPicked(), file=bkPv.file, label=bkPv.label;
-  const r=await bkBusy(go,'복원 중…',()=>sbFn('backup',{action:'restore',file,tables:pick,confirm:(document.getElementById('bkWord').value||'').trim()}));
-  if(!r.ok){ document.getElementById('bkGoWhy').textContent=r.msg; toast('복원하지 못했습니다.',true); bkCheck(); document.getElementById('bkGoWhy').textContent=r.msg; await bkLoad(); return; }
-  const d=r.data, allOk=d.tables.every(t=>t.match);
-  const rows=d.tables.map(t=>`<tr><td class="l" title="${bkEsc(t.table_name)}">${bkEsc(bkName(t.table_name))}</td><td>${Number(t.before).toLocaleString('ko-KR')}</td><td>${Number(t.backup).toLocaleString('ko-KR')}</td><td>${Number(t.after).toLocaleString('ko-KR')}</td><td class="${t.match?'':'diff'}">${t.match?'일치':'확인 필요'}</td></tr>`).join('');
-  document.getElementById('bkmBody').innerHTML=bkSteps(4)+`<div class="bk-note"><b>${bkEsc(label)}</b> (${bkEsc(sbKst(d.backup_at))}) 내용으로 표 ${d.tables.length}개를 복원했습니다. ${allOk?'복원 후 행 수가 모두 일치합니다.':'행 수가 다른 표가 있습니다. 아래 표를 확인해 주세요.'}</div>
-    <table class="bk-tbl"><colgroup><col style="width:28%"><col style="width:18%"><col style="width:18%"><col style="width:18%"><col style="width:18%"></colgroup>
-      <thead><tr><th>표</th><th>복원 전</th><th>백업</th><th>복원 후</th><th>대조</th></tr></thead><tbody>${rows}</tbody></table>
-    ${d.reissue&&d.reissue.length?`<div class="bk-warn"><b>계정 재발급 필요 ${d.reissue.length}명</b>: ${bkEsc(d.reissue.join(', '))} — 로그인 계정이 없어 복원하지 않았습니다. <a href="users.html" style="color:inherit;text-decoration:underline">사용자 관리</a>에서 같은 직원 ID로 다시 등록해 주세요.</div>`:''}
-    ${d.removed&&d.removed.length?`<div class="bk-note"><b>백업에 없어 삭제한 계정 ${d.removed.length}명</b>: ${bkEsc(d.removed.map(u=>u.login_id+(u.account_deleted?'':'(로그인 계정 삭제 실패)')).join(', '))}</div>`:''}
-    ${d.self_removed?'<div class="bk-warn">복원한 내용에 지금 로그인한 계정이 없습니다. 창을 닫으면 로그인 화면으로 이동합니다.</div>':''}
-    <button class="btn btn-primary" style="width:100%;margin-top:8px" onclick="${d.self_removed?'location.reload()':'bkClose()'}">확인</button>`;
-  toast('복원했습니다.'); await bkLoad();
-}
-window.addEventListener('load',bkLoad);
-window.addEventListener('load',mgLoad);   // v4.3.0 영업 데이터 이전 카드(js/migrate.js)
 window.addEventListener('load',loadSec);
 </script>
 <script src="https://accounts.google.com/gsi/client" async defer onload="initOAuth()"></script>
