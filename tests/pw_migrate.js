@@ -120,5 +120,20 @@ const wait=(p,fn,arg)=>p.waitForFunction(fn,arg,{timeout:15000});
   t=await open('settings.html',sh,{sbState:st,wait:3000}); p=t.page;
   chk((await txt(p,'#mgBadge'))==='전환 완료'&&await p.locator('#mgRun').isDisabled()&&(await txt(p,'#mgRunWhy')).includes('전환이 확정'),'AT-MG-04 전환 확정 후: 「이전 실행」 꺼짐, 사유 표시'); await t.close();
   st=newState(); t=await open('settings.html',sh,{sbState:st,who:'sales',noTok:true,wait:2500}); chk(/guide\.html/.test(t.page.url()),'직원: 설정 화면 대신 업무 안내로 이동'); await t.close();
+  // ── 11. 읽기 한도 확인(v4.3.1) — 실제 구글의 응답 모양으로 확인한다 ──
+  // 결함(v4.3.0): 시트의 전체 행 수가 읽기 한도보다 적으면 구글이 400 으로 답하는데, 이를 실패로 처리해 미리보기가 중단되었다(변경 이력 시트, 대표 화면 캡처 2026-12-29).
+  sh=sheets(); sh.S01_PIPELINE[2][5]=''; sh.S01_PIPELINE[2][6]='2026-03-01';
+  st=newState(); t=await open('settings.html',sh,{sbState:st,wait:3000,grid:{S14_HISTORY:999,S11_GRADE_RATE:50}}); p=t.page;
+  await p.click('#mgPrev'); await wait(p,()=>document.getElementById('mgPrev').textContent==='미리보기 다시 실행');
+  chk(!(await txt(p,'#mgBody')).includes('읽지 못했습니다')&&(await row(p,'변경 이력')).join('|').startsWith('변경 이력|2|')&&!(await p.locator('#mgRun').isDisabled()),'시트의 행 수가 읽기 한도보다 적어도(구글 400) 미리보기 정상, 이전 실행 가능');
+  await t.close();
+  st=newState(); t=await open('settings.html',sh,{sbState:st,wait:3000,over:{S12_ESTIMATE:true}}); p=t.page;
+  await p.click('#mgPrev'); await wait(p,()=>!!document.getElementById('mgIssues'));
+  chk((await row(p,'견적')).join('|').includes('읽기 한도 초과')&&(await txt(p,'#mgIssues')).includes('읽기 한도(500행)를 넘는 행')&&await p.locator('#mgRun').isDisabled(),'AT-MG-01 읽기 한도를 넘는 행이 있으면 수정 목록에 표시, 「이전 실행」 꺼짐');
+  await t.close();
+  st=newState(); t=await open('settings.html',sh,{sbState:st,wait:3000,limitFail:{S03_PROJECT:{status:403,message:'The caller does not have permission'}}}); p=t.page;
+  await p.click('#mgPrev'); await wait(p,()=>document.getElementById('mgPrev').textContent==='미리보기 다시 실행');
+  chk((await txt(p,'#mgBody')).includes('S03_PROJECT 의 행 수를 확인하지 못했습니다(403 · The caller does not have permission)')&&await p.locator('#mgRun').isDisabled(),'그 밖의 실패는 구글이 반환한 사유를 그대로 표시, 「이전 실행」 꺼짐');
+  await t.close();
   console.log(fail?'SOME FAILED':'ALL OK'); process.exit(fail?1:0);
 })().catch(e=>{ console.error(e); process.exit(1); });

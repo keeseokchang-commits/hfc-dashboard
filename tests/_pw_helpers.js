@@ -25,7 +25,13 @@ async function open(file,sheets,opts={}){
       const key=Object.keys(sheets).find(k=>d.includes('/'+k+'!')||d.includes('/'+k+'?')||d.includes(k+'!'));
       if(m!=='GET'){let body=null;try{body=JSON.parse(route.request().postData());}catch(e){}
         const wk=Object.keys(sheets).find(k=>d.includes(k));if(wk&&body&&body.values)writes[wk]=body.values;return route.fulfill({status:200,contentType:'application/json',body:'{}'});}
-      if(/!A(\d+):A\1(\?|$)/.test(d)) return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({values:[]})});   // 읽기 한도 초과 행 확인(writeGuard)
+      const lm=d.match(/!A(\d+):A\1(\?|$)/);
+      if(lm){   // 읽기 한도 초과 행 확인(writeGuard · mgOverLimit). v4.3.1: 실제 구글의 응답을 흉내 낸다 —
+        // opts.grid[탭] = 시트의 전체 행 수: 요청한 행이 그보다 크면 400(시트 크기 밖). opts.over[탭] = 한도 아래 칸에 값이 있음. opts.limitFail[탭] = 그 밖의 실패(상태·사유).
+        const g=opts.grid&&key&&opts.grid[key], f=opts.limitFail&&key&&opts.limitFail[key];
+        if(f) return route.fulfill({status:f.status,contentType:'application/json',body:JSON.stringify({error:{code:f.status,message:f.message}})});
+        if(g&&parseInt(lm[1],10)>g) return route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:{code:400,message:'Range ('+key+'!A'+lm[1]+') exceeds grid limits. Max rows: '+g+', max columns: 26',status:'INVALID_ARGUMENT'}})});
+        return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({values:opts.over&&key&&opts.over[key]?[['넘는 행']]:[]})}); }
       return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({values:key?sheets[key]:[]})});}
     if(u.includes('googleapis.com/drive')) return route.fulfill({status:200,contentType:'application/json',body:'{}'});
     return route.fulfill({status:200,contentType:'text/javascript',body:''});});

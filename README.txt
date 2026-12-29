@@ -1,3 +1,8 @@
+[v4.3.1] 2026-12-29 — 결함 수정(핫픽스): 영업 데이터 이전 「미리보기」가 「S14_HISTORY 의 행 수를 확인하지 못했습니다(400)」로 중단되던 문제. 근거: Phase 2 상세 설계서 v0.1 §6.2(읽기 한도 점검). 시트 변경 없음. DB 변경 없음(db/006 다시 실행하지 않음).
+- 원인: 시트의 전체 행 수가 읽기 한도보다 적으면 구글이 한도 아래 칸의 조회를 400 으로 거절한다. 이는 「한도를 넘는 행이 없음」을 뜻하는데 v4.3.0 은 실패로 처리했다(js/migrate.js mgOverLimit). 저장 안전장치(writeGuard)와 같은 판정으로 수정.
+- 그 밖의 실패(권한 등)는 구글이 반환한 사유를 문구에 포함해 표시.
+- 시험: 모의 시트가 실제 구글의 응답(시트 크기 밖 = 400)을 흉내 내도록 변경(tests/_pw_helpers.js), tests/pw_migrate.js 에 3건 추가(47).
+
 [v4.3.0] 2026-12-29 — 영업 데이터 DB 이전 준비(Phase 2의 2-A). 근거: Phase 2 상세 설계서 phase2-sales-db-migration-design v0.1 §4·§6·§7.1(승인 2026-12-29, D1~D3 포함). 시트 변경 없음. DB 변경 있음(db/006_sales.sql, 변경 문서 db-physical-change-009).
 - 업무 화면은 변화 없음: 사업기회 · 견적 · 프로젝트를 비롯한 모든 화면이 계속 구글 시트를 이용한다. 이 버전에서 DB 의 영업 표를 읽고 쓰는 것은 설정 화면 「영업 데이터 이전」 카드뿐이다.
 - DB(db/006_sales.sql): 표 6개(sales_pipeline · sales_project · sales_estimate · sales_history · sales_grade_rate · sales_followup), 접근 규칙(조회 = 영업 · 자금 · 대시보드 묶음 중 하나라도 보기 이상, 변경 = 영업 묶음 보기·수정, 변경 이력은 추가만, 등급 단가표 변경은 관리자), 번호 발급(등록 연도 적용), 저장 함수 2종(sales_pipeline_save · sales_estimate_replace — 2-B 화면이 사용), 이전 함수 sales_migrate_load(관리자만, 전환 확정 전에만, 전부 성공 또는 전부 취소), 백업 대상 6개 추가(백업 대상 13개 표).

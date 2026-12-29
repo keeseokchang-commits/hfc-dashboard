@@ -1,4 +1,4 @@
-// HFC migrate.js v4.3.0 — 영업 데이터 이전 도구: 시트 5개(사업기회·프로젝트·등급 단가표·견적·변경 이력) → DB
+// HFC migrate.js v4.3.1 — 영업 데이터 이전 도구: 시트 5개(사업기회·프로젝트·등급 단가표·견적·변경 이력) → DB
 // (설계서 phase2-sales-db-migration-design v0.1 §6, 사용자 승인 2026-12-29, 2-A)
 // 구성: ① 점검·대조 계산(순수 함수 — DOM·통신 없음, tests/calc_migrate.js 와 tests/db_migrate.mjs 가 단독 실행) ② 설정 화면 「영업 데이터 이전」 카드의 동작.
 // 원칙: ① 도구는 값을 임의로 바꾸지 않는다. 쉼표 제거와 금액의 빈 값 = 0 만 현행 읽기·저장 규칙과 같이 적용하고, 형식에 맞지 않는 값은 목록으로 보여 준다.
@@ -131,7 +131,9 @@ async function mgBusy(btn,label,fn){
 async function mgOverLimit(key){
   const m=String(R[key][1]).match(/:[A-Z]+(\d+)$/); if(!m) return null; const L=parseInt(m[1],10);
   const res=await authFetch(`https://sheets.googleapis.com/v4/spreadsheets/${SHEETS_ID}/values/${encodeURIComponent(R[key][0]+'!A'+(L+1)+':A'+(L+1))}`);
-  if(!res.ok) throw new Error(R[key][0]+' 의 행 수를 확인하지 못했습니다('+res.status+').');
+  // v4.3.1: 시트의 전체 행 수가 읽기 한도보다 적으면 구글이 400(요청한 칸이 시트 크기 밖)으로 답한다 = 한도를 넘는 행이 없다. 저장 안전장치(common.js writeGuard)와 같은 판정.
+  if(res.status===400) return null;
+  if(!res.ok){ let why=''; try{ why=(((await res.json())||{}).error||{}).message||''; }catch(e){} throw new Error(R[key][0]+' 의 행 수를 확인하지 못했습니다('+res.status+(why?' · '+why:'')+').'); }
   const v=(await res.json()).values||[]; return v.length&&String((v[0]||[])[0]??'').trim()!==''?L:null;
 }
 // 시트 5개를 읽어 점검한다(DB 는 바꾸지 않는다). 반환: {at, checked, issues, notes, sheet}
