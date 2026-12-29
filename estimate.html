@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 견적·시뮬레이션</title>
-<link rel="stylesheet" href="css/common.css?v=4.0.0">
+<link rel="stylesheet" href="css/common.css?v=4.4.0">
 <style>
   :root{--bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;--border:#E2E8F0;--text:#1A202C;--text2:#4A5568;--text3:#A0AEC0;--blue:#2563EB;--blue-lt:#EBF4FF;--green:#059669;--green-lt:#ECFDF5;--amber:#D97706;--amber-lt:#FFFBEB;--red:#DC2626;--red-lt:#FEF2F2;--purple:#7C3AED;--purple-lt:#F3EFFE;--teal:#0891B2;--teal-lt:#ECFEFF;--nav-h:56px;--radius:12px;--shadow:0 1px 4px rgba(0,0,0,.08)}
   *{box-sizing:border-box;margin:0;padding:0}
@@ -130,31 +130,35 @@
       <table class="sum-table"><tbody id="prjSummary"></tbody></table>
       <div class="btn-row">
         <button class="btn btn-secondary" onclick="loadOpp()">다시 불러오기</button>
-        <button class="btn btn-primary" id="saveBtn" onclick="saveEstimate()">견적 저장 (S12)</button>
+        <button class="btn btn-primary" id="saveBtn" onclick="saveEstimate()">견적 저장</button>
       </div>
+      <div id="saveWhy" style="display:none;font-size:11px;color:var(--text3);margin-top:5px;text-align:right"></div>
+      <div id="saveErr" role="alert" style="display:none;margin-top:10px;padding:10px 12px;border:1px solid #FCA5A5;background:#FEF2F2;color:#B91C1C;border-radius:8px;font-size:12px;line-height:1.5"></div>
       <button class="btn" id="deployBtn" onclick="deployPlan()" style="width:100%;margin-top:8px;background:var(--green);color:#fff" disabled>🚀 실행 계획으로 전개 (매출·매입 청구)</button>
-      <div style="font-size:11px;color:var(--text3);margin-top:5px;text-align:center">수주·계약 상태에서만 활성화됩니다. 견적을 먼저 저장하세요.</div>
+      <div id="deployHelp" style="font-size:11px;color:var(--text3);margin-top:5px;text-align:center">수주·계약 상태에서만 활성화됩니다. 견적을 먼저 저장하세요.</div>
     </div>
   </div>
 
   <div class="card">
     <div class="card-title">회사 전체 합산 <span style="font-size:11px;color:var(--text3)" id="allScope"></span></div>
     <table class="sum-table"><tbody id="allSummary"><tr><td class="empty" colspan="2">불러오는 중…</td></tr></tbody></table>
-    <div style="font-size:11px;color:var(--text3);margin-top:8px">※ 매출 = 선택 상태 사업기회의 금액 합계 / 원가 = 저장된 견적(S12)의 매입 합계</div>
+    <div style="font-size:11px;color:var(--text3);margin-top:8px">※ 매출 = 선택 상태 사업기회의 금액 합계 / 원가 = 저장된 견적의 매입 합계</div>
   </div>
 </main>
 
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=4.0.0"></script>
-<script src="js/common.js?v=4.0.0"></script>
+<script src="js/schema.js?v=4.4.0"></script>
+<script src="js/common.js?v=4.4.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=4.0.0"></script>
-<script src="js/auth.js?v=4.0.0"></script>
-<script src="js/calc.js?v=4.0.0"></script>
-<script src="js/payout.js?v=4.0.0"></script>
-<script src="js/nav.js?v=4.0.0"></script>
+<script src="js/sb.js?v=4.4.0"></script>
+<script src="js/perm.js?v=4.4.0"></script>
+<script src="js/auth.js?v=4.4.0"></script>
+<script src="js/db.js?v=4.4.0"></script>
+<script src="js/calc.js?v=4.4.0"></script>
+<script src="js/payout.js?v=4.4.0"></script>
+<script src="js/nav.js?v=4.4.0"></script>
 <script>
 let opps=[],rates=[],estimates=[];
 // v2.9.13: 이번 세션에서 저장을 실행한 파이프라인 집합 — "저장 이력 없음(신규)"과 "저장했지만 항목을 전부 지움(의도적 삭제)"을
@@ -179,10 +183,12 @@ function insSim(p){
 }
 async function loadAll(){
   try{
-    const [plR,rtR,esR,s10R]=await Promise.all([
-      fetchSheet(...R.S01),fetchSheet(...R.S11),fetchSheet(...R.S12),fetchSheet(...R.S10).catch(()=>[])]);
-    calcApplySettings(toObj(s10R));
-    estSet={}; toObj(s10R).forEach(r=>{ if(r.setting_key) estSet[r.setting_key]=r.setting_value; });   // v3.17.3: 고용·산재 요율 설정(참고 계산용)
+    // v4.4.0: 사업기회 · 단가표 · 견적은 DB 에서 읽는다(조회 관문). 계산 설정과 고용·산재 요율도 DB 에서 읽는다 — 직원 계정은 설정 시트(S10)를 읽지 못한다.
+    const [plR,rtR,esR,calcRows]=await Promise.all([
+      fetchSheet(...R.S01),fetchSheet(...R.S11),fetchSheet(...R.S12),dbCalcRows()]);
+    calcApplySettings(calcRows);
+    estSet={}; calcRows.forEach(r=>{ estSet[r.setting_key]=r.setting_value; });   // v3.17.3: 고용·산재 요율 설정(참고 계산용)
+    estApplyPerm();
     opps=toObj(plR).filter(o=>o.pipeline_id);
     rates=toObj(rtR).filter(r=>r.set_id);
     estimates=dedupe(toObj(esR).filter(e=>e.estimate_id),'estimate_id');
@@ -529,19 +535,25 @@ function renderAllSummary(){
     <tr class="hl"><td>추정 이익 (이익률 ${rate}%)</td><td>${wf(profit)}</td></tr>`;
 }
 
-// ── S12 저장 ──
+// ── 견적 저장 ──
+// v4.4.0(Phase 2 설계서 §5.2): 해당 사업기회의 견적 행 교체 + 변경 이력 추가를 DB 함수 하나(sales_estimate_replace)로 처리한다(전부 성공 또는 전부 취소).
+//  · 견적 번호는 DB 가 발급한다(저장할 때마다 새 번호 — 현행과 같다). 다른 사업기회의 견적은 건드리지 않는다.
+//  · 이 화면이 읽은 시점(그 사업기회 견적의 가장 늦은 updated_at)을 함께 보낸다. 그 사이 다른 사용자가 저장했으면 DB 가 거절하고, 입력 값은 화면에 남긴다.
+function estReadOnly(){ return permLevel('estimate')!=='E'; }
+const estEsc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function estSaveWhy(t){ const w=document.getElementById('saveWhy'); w.style.display=t?'block':'none'; w.textContent=t||''; }
+function estErr(html){ const el=document.getElementById('saveErr'); el.style.display=html?'block':'none'; el.innerHTML=html||''; }
+function estApplyPerm(){
+  const ro=estReadOnly(), b=document.getElementById('saveBtn'), d=document.getElementById('deployBtn');
+  if(ro){ b.disabled=true; estSaveWhy('보기 권한 — 견적 저장은 영업 담당에게 요청'); }
+  if(!permCanView('input')){ d.style.display='none'; const h=document.getElementById('deployHelp'); if(h) h.style.display='none'; }   // 청구 스케줄 전개는 세금계산서 화면 권한이 있는 사용자에게만
+}
+async function estShowLatest(){ estErr(''); estSaveWhy(''); document.getElementById('saveBtn').disabled=false; const pid=cur&&cur.pipeline_id; await loadAll(); if(pid&&!new URLSearchParams(location.search).get('pid')){ document.getElementById('oppSel').value=pid; try{ loadOpp(); }catch(e){} } }
 async function saveEstimate(){
+  if(estReadOnly()) return;
   if(!cur){toast('사업기회를 먼저 선택하세요',true);return;}
   const btn=document.getElementById('saveBtn');btn.disabled=true;btn.textContent='저장 중…';
   const today=kstToday();
-  // v2.9.113: 이 화면을 연 뒤 다른 곳(의뢰 상세의 '견적에 반영' 등)이 S12에 행을 추가했는데 그대로 전체를 덮어쓰면 그 행이 사라진다 — 저장 직전에 다시 읽어 확인한다.
-  try{
-    const fresh=toObj(await fetchSheet(...R.S12)).filter(e=>e.estimate_id);
-    const known=new Set(estimates.map(e=>e.estimate_id));
-    const added=fresh.filter(e=>!known.has(e.estimate_id));
-    if(added.length&&!confirm(`이 화면을 연 뒤 견적 ${added.length}건이 다른 곳에서 추가되었습니다.\n그대로 저장하면 그 ${added.length}건이 사라집니다.\n\n확인 = 그래도 저장 / 취소 = 저장 중단(새로고침 후 다시 작업)`)){
-      btn.disabled=false;btn.textContent='견적 저장 (S12)';return; }
-  }catch(e){ btn.disabled=false;btn.textContent='견적 저장 (S12)';toast('견적 시트를 다시 읽지 못해 저장을 중단했습니다',true);return; }
   const prevItems=estimates.filter(e=>e.pipeline_id===cur.pipeline_id);
   // v2.9.31: S12.buy_price는 급여형만 "월별 합계 총액"으로 저장되고, 세금계산서형·사업소득형은
   // 항상 "단가"로 저장된다(위 저장부 수정과 동일 원칙) — 여기서도 그 규칙을 그대로 따라야 정확한
@@ -550,10 +562,8 @@ async function saveEstimate(){
     return laborAmt(e,'buy_price'); };
   const prevSell=prevItems.reduce((x,e)=>x+(e.comp_type==='인건비'?laborAmt(e,'unit_price'):(num(e.qty)||1)*(num(e.unit_price)||0)),0);
   const prevBuy=prevItems.reduce((x,e)=>x+(e.comp_type==='인건비'?prevLaborBuy(e):(num(e.qty)||1)*(num(e.buy_price)||0)),0);
-  const others=estimates.filter(e=>e.pipeline_id!==cur.pipeline_id);
-  let n=estimates.reduce((m,e)=>{const x=parseInt((e.estimate_id||'').replace(/\D/g,'').slice(-3))||0;return Math.max(m,x);},0);
   const rows=[];
-  labor.forEach(p=>{n++;
+  labor.forEach(p=>{
     // v2.9.23: 급여형은 월별 지급액이 실제 원가의 근거이므로 memo에 JSON으로 함께 저장. 저장 시점에
     // 오버라이드 안 한 달도 전부 "기본 매입단가"로 명시적으로 채워 완전한 맵을 만든다 — 그래야 청구
     // 스케줄 생성(input.html) 쪽에서 견적서의 p.buy(대표단가) 없이도 각 달 금액을 그대로 복원할 수 있다.
@@ -574,7 +584,7 @@ async function saveEstimate(){
     // 공식 자체를 타지 않으므로 영향 없음) — 세금계산서형·사업소득형은 buy_price에 항상 "단가"(p.buy)를
     // 저장해 소비처의 "buy_price=단가" 전제와 실제 저장 형식을 일치시킨다.
     const buyToSave=p.payType==='급여형'?laborBuyTotal(p):p.buy;
-    rows.push({estimate_id:`EST-2026-${String(n).padStart(3,'0')}`,pipeline_id:cur.pipeline_id,
+    rows.push({estimate_id:'',pipeline_id:cur.pipeline_id,
     comp_type:'인건비',item_name:p.name||`${p.grade} 인력`,grade:p.grade,grade_set_id:p.setId,qty:1,
     unit_price:p.sell,buy_price:buyToSave,amount:laborSellTotal(p),mm:p.mm,start_date:p.start,end_date:p.end,
     memo,created_at:today,mm_round:p.mmRound||'',cut_unit:p.cutUnit||'',cut_mode:p.cutMode||'',mm_mode:p.mmMode||'',buy_mm_mode:p.bMmMode||'',buy_mm_round:p.bMmRound||'',buy_cut_unit:p.bCutUnit||'',buy_cut_mode:p.bCutMode||''});});
@@ -582,47 +592,43 @@ async function saveEstimate(){
   // 인건비의 급여형|{JSON}/사업소득형 태그와는 다른 네임스페이스라 comp_type이 인건비가 아닌 것으로
   // 이미 구분되니 충돌 없음. 기본값(수취=true)은 태그를 붙이지 않아 기존 데이터와 완전 호환.
   [['infra','인프라'],['sol','솔루션'],['etc','기타']].forEach(([k,ct])=>{
-    items[k].forEach(it=>{n++;const memo=it.hasTaxInvoice===false?`_NOINVOICE_${it.memo||''}`:(it.memo||'');
-      rows.push({estimate_id:`EST-2026-${String(n).padStart(3,'0')}`,pipeline_id:cur.pipeline_id,
+    items[k].forEach(it=>{const memo=it.hasTaxInvoice===false?`_NOINVOICE_${it.memo||''}`:(it.memo||'');
+      rows.push({estimate_id:'',pipeline_id:cur.pipeline_id,
       comp_type:ct,item_name:it.name,grade:'',grade_set_id:'',qty:it.qty,unit_price:it.price,buy_price:it.buy||0,
       amount:it.qty*it.price,mm:'',start_date:it.start||'',end_date:it.end||'',memo,created_at:today});});});
   // v2.9.13: 항목을 전부 지우고 저장하면(의도적 삭제) 이 파이프라인에 남는 행이 0개가 되어, 다음 로드 때
   // "저장 이력 없음(신규)"과 구분이 안 되고 빈 행이 부활함. 새로고침·재접속 후에도 구분 가능하도록
   // 항목이 0개일 때는 계산에서 제외되는 빈 상태 마커 행을 하나 남긴다.
-  if(!rows.length){n++;rows.push({estimate_id:`EST-2026-${String(n).padStart(3,'0')}`,pipeline_id:cur.pipeline_id,
+  if(!rows.length){rows.push({estimate_id:'',pipeline_id:cur.pipeline_id,
     comp_type:'_EMPTY',item_name:'',grade:'',grade_set_id:'',qty:'',unit_price:'',buy_price:'',
     amount:'',mm:'',start_date:'',end_date:'',memo:'견적 항목 없음(의도적 삭제 표시)',created_at:today});}
-  const H=HEADERS.S12;
-  const all=dedupe([...others,...rows],'estimate_id'); // PK 무결성 규칙
-  const ok=await clearAndWrite(...W.S12,[H,...rowsFor(H,all)]);
-  btn.disabled=false;btn.textContent='견적 저장 (S12)';
-  if(ok){estimates=all;savedOnceThisSession.add(cur.pipeline_id);toast('✓ 견적 저장 완료');renderAllSummary();
-    const newItems=all.filter(e=>e.pipeline_id===cur.pipeline_id);
-    const newSell=newItems.reduce((x,e)=>x+(e.comp_type==='인건비'?laborAmt(e,'unit_price'):(num(e.qty)||1)*(num(e.unit_price)||0)),0);
-    const newBuy=newItems.reduce((x,e)=>x+(e.comp_type==='인건비'?laborAmt(e,'buy_price'):(num(e.qty)||1)*(num(e.buy_price)||0)),0);
-    const hist=[];
-    if(prevItems.length&&prevSell!==newSell)hist.push({pl:cur.pipeline_id,target:'견적매출합계',old:prevSell,newv:newSell,reason:'견적 수정',source:'estimate'});
-    if(prevItems.length&&prevBuy!==newBuy)hist.push({pl:cur.pipeline_id,target:'견적매입합계',old:prevBuy,newv:newBuy,reason:'견적 수정',source:'estimate'});
-    if(hist.length)await logHistory(hist);}
-  else toast('저장 실패',true);
+  // 변경 이력(견적 매출·매입 합계가 바뀌었을 때) — 견적과 함께 저장한다
+  const newSell=rows.reduce((x,e)=>x+(e.comp_type==='인건비'?laborAmt(e,'unit_price'):(num(e.qty)||1)*(num(e.unit_price)||0)),0);
+  const newBuy=rows.reduce((x,e)=>x+(e.comp_type==='인건비'?laborAmt(e,'buy_price'):(num(e.qty)||1)*(num(e.buy_price)||0)),0);
+  const hist=[];
+  if(prevItems.length&&prevSell!==newSell)hist.push({pl:cur.pipeline_id,target:'견적매출합계',old:String(prevSell),newv:String(newSell),reason:'견적 수정',source:'estimate'});
+  if(prevItems.length&&prevBuy!==newBuy)hist.push({pl:cur.pipeline_id,target:'견적매입합계',old:String(prevBuy),newv:String(newBuy),reason:'견적 수정',source:'estimate'});
+  const expected=prevItems.reduce((m,e)=>(e.updated_at&&e.updated_at>m?e.updated_at:m),'')||null;
+  estErr('');
+  try{ await dbRpc('sales_estimate_replace',{p_pipeline_id:cur.pipeline_id,p_rows:rows.map(r=>dbRowFor('S12',r)),p_expected:expected,p_hist:hist}); }
+  catch(e){
+    btn.textContent='견적 저장';
+    if(e.kind==='conflict'){
+      estErr(estEsc(e.msg.replace(/\s*새로 고침한 뒤 다시 저장해 주세요\.?/,''))+' 입력한 값은 그대로 두었습니다.<br><button class="btn btn-secondary" id="estLatest" style="margin-top:8px" onclick="estShowLatest()">최신 내용 보기</button>');
+      estSaveWhy('최신 내용을 확인한 뒤 저장할 수 있습니다');   // 저장 버튼은 꺼 둔다(같은 사유로 다시 거절된다)
+    }else{ btn.disabled=false; estErr(estEsc(dbErrText(e))); }
+    return;
+  }
+  btn.disabled=false;btn.textContent='견적 저장';
+  savedOnceThisSession.add(cur.pipeline_id);toast('✓ 견적 저장 완료');
+  // 새 번호와 읽은 시점을 받기 위해 견적을 다시 읽는다(입력 중인 화면은 그대로 둔다)
+  try{ estimates=dedupe(toObj(await fetchSheet(...R.S12)).filter(e=>e.estimate_id),'estimate_id'); renderAllSummary(); }
+  catch(e){ toast('저장은 끝났지만 견적을 다시 읽지 못했습니다. 새로 고침해 주세요',true); }
 }
 function deployPlan(){
   if(!cur)return;
   const useEst=confirm('매출 청구도 "견적 매출 합계" 기준으로 재생성할까요?\n\n확인 = 견적 매출 기준 재생성\n취소 = 계약금액 기준 유지 (매입만 생성)');
   location.href='input.html?gen='+cur.pipeline_id+'&full=1'+(useEst?'&revbase=est':'&rev=0');
-}
-async function logHistory(entries){
-  try{
-    let list=[];
-    // v3.5.1(#7): 읽기에 실패했는데(탭이 없는 경우 제외) 빈 목록으로 덮어쓰면 기존 이력이 모두 지워진다 — 읽기 실패면 기록하지 않고 알린다
-    try{const rows=await fetchSheetSafe(...R.S14);list=rows?toObj(rows):[];}catch(e){toast('변경 이력을 읽지 못해 이력 기록을 건너뛰었습니다 (기존 이력 보호)',true);return;}
-    const H=['hist_id','changed_at','pipeline_id','target','old_value','new_value','reason','source'];
-    let n=list.reduce((m,h)=>Math.max(m,parseInt((h.hist_id||'').replace(/\D/g,''))||0),0);
-    const now=kstNow16();
-    entries.forEach(e=>{n++;list.push({hist_id:'H-'+String(n).padStart(4,'0'),changed_at:now,pipeline_id:e.pl,target:e.target,old_value:String(e.old??''),new_value:String(e.newv??''),reason:e.reason||'',source:e.source});});
-    const ok=await clearAndWrite(...W.S14,[H,...dedupe(list,'hist_id').map(h=>H.map(k=>h[k]??''))]);
-    if(!ok)toast('이력 기록 실패 (S14_HISTORY 시트 확인)',true);
-  }catch(err){toast('이력 기록 실패: S14_HISTORY 시트를 추가하세요',true);}
 }
 window.addEventListener('load',loadAll);
 </script>

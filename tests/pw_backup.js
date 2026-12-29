@@ -91,7 +91,7 @@ const txt=(p,sel)=>p.locator(sel).textContent();
   chk(/guide\.html/.test(p.url()),'직원: 설정 화면 대신 업무 안내로 이동'); await t.close();
 
   // ── 8. 대시보드 알림(관리자) ──
-  const dash={}; const bell=async s=>{ const x=await open('index.html',dash,{sbState:s,wait:3500}); await x.page.click('#btnNotif'); const v=await x.page.locator('#notifList').textContent(); const e=x.errs.slice(); await x.close(); return {v,e}; };
+  const dash={}; const bell=async s=>{ const x=await open('index.html',dash,{sbState:s,cutover:true,wait:3500}); /* v4.4.0: 대시보드는 영업 자료를 DB 에서 읽는다(전환 확정 상태) */ await x.page.click('#btnNotif'); const v=await x.page.locator('#notifList').textContent(); const e=x.errs.slice(); await x.close(); return {v,e}; };
   st=newState(); let b=await bell(st); chk(b.v.includes('DB 백업 확인 필요')&&b.v.includes('한 번도 실행되지 않았습니다'),'대시보드: 백업 이력이 없으면 관리자 알림');
   const set=(s,k,v)=>{ s.t.app_setting.find(x=>x.setting_key===k).setting_value=v; };
   st=newState(); set(st,'backup_last_at',new Date(Date.now()-3600*1000).toISOString()); set(st,'backup_last_result',JSON.stringify({ok:true,at:new Date(Date.now()-3600*1000).toISOString()}));

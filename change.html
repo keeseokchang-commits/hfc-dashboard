@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 프로젝트 변경</title>
-<link rel="stylesheet" href="css/common.css?v=4.0.0">
+<link rel="stylesheet" href="css/common.css?v=4.4.0">
 <style>
   :root{--bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;--border:#E2E8F0;--text:#1A202C;--text2:#4A5568;--text3:#A0AEC0;--blue:#2563EB;--blue-lt:#EBF4FF;--green:#059669;--green-lt:#ECFDF5;--amber:#D97706;--amber-lt:#FFFBEB;--red:#DC2626;--red-lt:#FEF2F2;--nav-h:56px;--radius:12px;--shadow:0 1px 4px rgba(0,0,0,.08)}
   *{box-sizing:border-box;margin:0;padding:0}
@@ -184,15 +184,17 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=4.0.0"></script>
-<script src="js/common.js?v=4.0.0"></script>
+<script src="js/schema.js?v=4.4.0"></script>
+<script src="js/common.js?v=4.4.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=4.0.0"></script>
-<script src="js/auth.js?v=4.0.0"></script>
-<script src="js/calc.js?v=4.0.0"></script>
-<script src="js/payout.js?v=4.0.0"></script>
-<script src="js/change.js?v=4.0.0"></script>
-<script src="js/nav.js?v=4.0.0"></script>
+<script src="js/sb.js?v=4.4.0"></script>
+<script src="js/perm.js?v=4.4.0"></script>
+<script src="js/auth.js?v=4.4.0"></script>
+<script src="js/db.js?v=4.4.0"></script>
+<script src="js/calc.js?v=4.4.0"></script>
+<script src="js/payout.js?v=4.4.0"></script>
+<script src="js/change.js?v=4.4.0"></script>
+<script src="js/nav.js?v=4.4.0"></script>
 <script>
 let pls=[],prjs=[],ests=[],settings={},hist=[],sel=null,rows=[],locks={},plan=null,busy=false,kseq=0,periodAuto=true,cycle='';
 const wf=n=>comma(n);
@@ -393,16 +395,18 @@ async function runSteps(rec){
   const imp=JSON.parse(rec.impact_json||'{}'); const done=new Set(String(rec.steps_done||'').split(',').filter(Boolean)); const bad=[];
   const writeAll=async(W_,H,rs,key)=>{ if(!(await clearAndWrite(...W_,[H,...rowsFor(H,dedupe(rs,key))]))) throw new Error(W_[0]+' 저장 실패'); };
   const steps={
-    '견적':async()=>{ const rs=toObj(await fetchSheet(...R.S12)).filter(r=>r.estimate_id); const r=chgApplyEstimate(rs,imp.est,rec.pipeline_id,kstToday()); bad.push(...r.conflicts); await writeAll(W.S12,HEADERS.S12,r.rows,'estimate_id'); },
+    // v4.4.0(Phase 2 설계서 §5.2): 견적 · 사업기회 · 프로젝트 · 변경 이력은 DB 에 기록한다(DB 함수 sales_change_apply — 단계마다 전부 성공 또는 전부 취소, 다시 실행해도 같은 결과).
+    //   지급 스케줄 · 매출 · 매입 · 변경 건(S15 · S04 · S05 · S18)은 종전대로 시트에 기록한다. 단계 순서와 「이어서 적용」은 그대로다.
+    '견적':async()=>{ const rs=toObj(await fetchSheet(...R.S12)).filter(r=>r.estimate_id); const r=chgApplyEstimate(rs,imp.est,rec.pipeline_id,kstToday()); bad.push(...r.conflicts);
+      await dbRpc('sales_change_apply',{p_pipeline_id:rec.pipeline_id,p_estimates:dedupe(r.rows.filter(x=>x.pipeline_id===rec.pipeline_id),'estimate_id').map(x=>dbRowFor('S12',x)),p_pipeline:null,p_project:null,p_hist:null}); },
     '지급스케줄':async()=>{ if(!(imp.payout||[]).length) return; const raw=await fetchSheetSafe(...R.S15); const cur=raw?toObj(raw).filter(x=>x.payout_id):[]; const r=chgApplyPayout(cur,imp.payout); bad.push(...r.conflicts); await writeAll(W.S15,HEADERS.S15,r.rows,'payout_id'); },
     '매출':async()=>{ if(!(imp.rev||[]).length) return; const raw=await fetchSheetSafe(...R.S04); const cur=raw?toObj(raw).filter(x=>x.revenue_id):[]; const r=chgApplyBilling(cur,'S04',imp.rev); bad.push(...r.conflicts); await writeAll(W.S04,HEADERS.S04,r.rows,'revenue_id'); },
     '매입':async()=>{ if(!(imp.cost||[]).length) return; const raw=await fetchSheetSafe(...R.S05); const cur=raw?toObj(raw).filter(x=>x.cost_id):[]; const r=chgApplyBilling(cur,'S05',imp.cost); bad.push(...r.conflicts); await writeAll(W.S05,HEADERS.S05,r.rows,'cost_id'); },
     '프로젝트':async()=>{ if(!imp.prj) return; const p1=toObj(await fetchSheet(...R.S01)).filter(x=>x.pipeline_id), p3=toObj(await fetchSheet(...R.S03)).filter(x=>x.project_id);
-      const r=chgApplyProject(p1,p3,rec.pipeline_id,rec.project_id,imp.prj); await writeAll(W.S01,HEADERS.S01,r.pls,'pipeline_id'); await writeAll(W.S03,HEADERS.S03,r.prjs,'project_id'); },
-    '이력':async()=>{ const raw=await fetchSheetSafe(...R.S14); const list=raw?toObj(raw):[]; const H=['hist_id','changed_at','pipeline_id','target','old_value','new_value','reason','source'];
-      let n=list.reduce((m,h)=>Math.max(m,parseInt((h.hist_id||'').replace(/\D/g,''))||0),0)+1;
-      list.push({hist_id:'H-'+String(n).padStart(4,'0'),changed_at:kstNow16(),pipeline_id:rec.pipeline_id,target:'프로젝트 변경',old_value:`${rec.change_type} ${rec.target_item||''}`.trim()+` (${rec.effective_date} 부터)`,new_value:`매출 ${wf(rec.sell_before)}→${wf(rec.sell_after)} / 매입 ${wf(rec.buy_before)}→${wf(rec.buy_after)}`,reason:(rec.reason_code?rec.reason_code+(rec.reason_memo?' · ':''):'')+String(rec.reason_memo||'').slice(0,200),source:rec.change_id});
-      await writeAll(W.S14,H,list,'hist_id'); }
+      const r=chgApplyProject(p1,p3,rec.pipeline_id,rec.project_id,imp.prj); const pl=r.pls.find(x=>x.pipeline_id===rec.pipeline_id), pj=r.prjs.find(x=>x.project_id===rec.project_id);
+      await dbRpc('sales_change_apply',{p_pipeline_id:rec.pipeline_id,p_estimates:null,p_pipeline:pl?dbRowFor('S01',pl):null,p_project:pj?dbRowFor('S03',pj):null,p_hist:null}); },
+    '이력':async()=>{ await dbRpc('sales_change_apply',{p_pipeline_id:rec.pipeline_id,p_estimates:null,p_pipeline:null,p_project:null,
+      p_hist:[{pl:rec.pipeline_id,target:'프로젝트 변경',old:`${rec.change_type} ${rec.target_item||''}`.trim()+` (${rec.effective_date} 부터)`,newv:`매출 ${wf(rec.sell_before)}→${wf(rec.sell_after)} / 매입 ${wf(rec.buy_before)}→${wf(rec.buy_after)}`,reason:(rec.reason_code?rec.reason_code+(rec.reason_memo?' · ':''):'')+String(rec.reason_memo||'').slice(0,200),source:rec.change_id}]}); }
   };
   let failed='';
   for(const s of CHG_STEPS){

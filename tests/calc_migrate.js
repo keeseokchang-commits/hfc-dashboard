@@ -67,6 +67,17 @@ function run() {
   d = dbOf(); d.S12[0].qty = 1.5; d.S12[0].mm = 4; const sh2 = JSON.parse(JSON.stringify(sheet)); sh2.S12[0].qty = '1.5'; sh2.S12[0].mm = '4'; m = call('mgCompare', sh2, d); s.check(m.ok, '대조: 시트 「4.00」과 DB 4 는 같은 값(mgCell 이 4 로 맞춤)');
   // ⑤ 「이전 실행」 사용 가능 여부와 사유
   s.check(call('mgCanRun', null, 'sheet').why.includes('미리보기를 먼저') && call('mgCanRun', { issues: [1, 2] }, 'sheet').why.includes('2건') && call('mgCanRun', { issues: [] }, 'sheet').ok && !call('mgCanRun', { issues: [] }, 'db').ok, '이전 실행: 미리보기 전·수정 필요·전환 확정 후에는 꺼지고 사유 제공');
+  // ⑥ 「전환 확정」 사용 가능 여부와 사유(v4.4.0)
+  const T1 = '2026-12-29T06:00:00Z', T2 = '2026-12-29T06:05:00Z';
+  s.check(call('mgCanFix', 'sheet', null, null).why.includes('이전 실행') && call('mgCanFix', 'sheet', { at: T1 }, null).why.includes('대조'), '전환 확정: 이전 · 대조 기록이 없으면 사용할 수 없고 사유를 알려 준다');
+  s.check(call('mgCanFix', 'sheet', { at: T2 }, { at: T1, ok: true }).why.includes('이전을 다시 실행') && call('mgCanFix', 'sheet', { at: T1 }, { at: T2, ok: false }).why.includes('차이'), '전환 확정: 대조가 이전보다 앞서거나 차이가 있으면 사용할 수 없다');
+  s.check(call('mgCanFix', 'sheet', { at: T1 }, { at: T2, ok: true }).ok === true && call('mgCanFix', 'db', { at: T1 }, { at: T2, ok: true }).ok === false, '전환 확정: 대조가 전부 일치이고 이전보다 뒤일 때만 가능, 확정 뒤에는 불가');
+  // ⑦ 설정 시트에서 옮길 계산 설정
+  const keys = ev('CALC_SETTING_KEYS');
+  const cs = call('mgCalcFromS10', [{ category: 'hr_setting', setting_key: 'mm_round_digit', setting_value: '2' }, { category: 'hr_setting', setting_key: 'cut_mode', setting_value: ' 반올림 ' }, { category: 'hr_setting', setting_key: 'mm_mode', setting_value: '' },
+    { category: 'hr_setting', setting_key: 'order_msg_template', setting_value: 'x' }, { category: 'keyword', setting_key: 'cut_unit', setting_value: '1' }, { category: 'hr_setting', setting_key: 'lab_ins_min', setting_value: '800000' }], keys);
+  s.check(JSON.stringify(cs) === JSON.stringify({ mm_round_digit: '2', cut_mode: '반올림', lab_ins_min: '800000' }), '계산 설정 옮기기: 계산 설정 8개 중 값이 있는 것만(다른 설정 · 다른 분류 · 빈 값 제외)');
+  s.check(keys.length === 8, '계산 설정 키 8개(일할 계산 4 + 고용·산재 요율 4)');
   return s;
 }
 module.exports = run;

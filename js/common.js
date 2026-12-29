@@ -5,7 +5,14 @@ const CLIENT_ID='129067702204-tn3oom6h6giu0cj2bphs4ve8rsti03be.apps.googleuserco
 // v3.6.0(결함 후보 #14): 「오늘」은 한국 시간 기준 날짜 — new Date().toISOString() 은 세계 표준시라 한국 0~9시에 전날로 기록됐다
 function kstToday(){ return new Date(Date.now()+9*3600*1000).toISOString().slice(0,10); }
 function kstNow16(){ return new Date(Date.now()+9*3600*1000).toISOString().slice(0,16).replace('T',' '); }
+// v4.4.0 조회 관문(설계서 phase2 §5.1): 이전된 시트 5개(사업기회 · 프로젝트 · 견적 · 변경 이력 · 등급 단가표)는 DB 에서 읽어 시트와 같은 모양으로 돌려준다(js/db.js dbGate).
+// 그 밖의 시트는 종전대로 구글 시트에서 읽는다. 설정 시트(S10)는 읽은 뒤 계산 설정만 DB 값으로 덮는다(dbAfterRead). 시트를 직접 읽어야 하는 이전 도구는 fetchSheetRaw 를 쓴다.
 async function fetchSheet(sheet,range){
+  if(typeof dbGate==='function'){ const g=await dbGate(sheet); if(g) return g.values; }
+  const values=await fetchSheetRaw(sheet,range);
+  return typeof dbAfterRead==='function'?dbAfterRead(sheet,values):values;
+}
+async function fetchSheetRaw(sheet,range){
   const url=`https://sheets.googleapis.com/v4/spreadsheets/${SHEETS_ID}/values/${encodeURIComponent(sheet+'!'+range)}`;
   // v2.0.2: 429(쿼터)·5xx 일시 오류 자동 재시도 — 0.8s→1.6s→3.2s 백오프
   for(let i=0;i<4;i++){
@@ -52,6 +59,8 @@ async function writeGuard(sheet){
   }catch(e){ return {ok:false,msg:`${sheet} 의 행 수를 확인하지 못해 저장을 중단했습니다.`}; }
 }
 async function clearAndWrite(sheet,range,rows){
+  // v4.4.0: 이전된 시트 5개에는 시트 전체 기록을 하지 않는다(전환에서 빠진 저장 코드는 시트에 쓰지 않고 오류로 드러난다)
+  if(typeof dbWriteBlock==='function'){ const b=dbWriteBlock(sheet); if(b){ console.error(b); try{ alert(b); }catch(_){ if(typeof toast==='function') toast(b,true); } return false; } }
   if(!accessToken){ await signIn(); if(!accessToken) return false; }
   const g=await writeGuard(sheet);
   if(!g.ok){ console.error(g.msg); try{ alert(g.msg); }catch(_){ if(typeof toast==='function') toast(g.msg,true); } return false; }   // 호출한 쪽이 곧바로 「저장 실패」 토스트로 덮어쓰므로, 이유는 알림 창으로 알린다

@@ -38,6 +38,8 @@ async function hrGet(url){
 // 쓰기: 로그인 확인 → 요청. 401이면 다시 로그인해 1회 재시도, 429·5xx·네트워크 오류는 0.8초 뒤 1회 재시도(설계서 R2: 자동 재시도 1회 후 안내)
 // 반환 {ok,status,json,retried} — retried=true면 재시도가 일어났다(호출한 쪽에서 중복 쓰기 여부 확인용)
 async function hrSend(method,url,body){
+  // v4.4.0: 이전된 영업 시트 5개에는 기록하지 않는다(js/db.js dbWriteBlock) — 전환에서 빠진 저장 코드가 시트에 쓰지 않고 오류로 드러나게 한다
+  if(typeof dbWriteBlock==='function'){ const b=dbWriteBlock(url); if(b){ console.error(b); if(typeof toast==='function') toast(b,true); return {ok:false,status:0,json:null,retried:false,blocked:true}; } }
   if(!accessToken){ await signIn(); if(!accessToken) return {ok:false,status:401,json:null,retried:false}; }
   const once=async()=>{
     try{

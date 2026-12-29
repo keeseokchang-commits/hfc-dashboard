@@ -366,3 +366,17 @@ function hrApplyCodeCols(sheet,rows,map,dir){
   });
   return rows;
 }
+
+// v4.4.0 영업 데이터(DB 이전 대상 시트 5개)의 표 이름 · 기본키 · 열 형식 — 한 곳(설계서 phase2-sales-db-migration-design v0.1 §4).
+// 열 형식: int 정수(금액 · 확도) / num 숫자(수량 · M/M) / date 날짜(YYYY-MM-DD) / status 사업기회 상태 / 그 밖은 글자.
+// touch: DB 가 최종 변경 일시(updated_at) · 변경자(updated_by)를 자동으로 적는 표. 조회 관문(js/db.js)과 이전 도구(js/migrate.js)가 함께 쓴다.
+const SALES_TABS={
+  S01:{table:'sales_pipeline',pk:['pipeline_id'],touch:true,types:{probability:'int',contract_amount:'int',expected_start:'date',expected_end:'date',status:'status',created_at:'date'}},
+  S03:{table:'sales_project',pk:['project_id'],touch:true,types:{contract_amount:'int',start_date:'date',end_date:'date'}},
+  S12:{table:'sales_estimate',pk:['estimate_id'],touch:true,types:{qty:'num',unit_price:'int',buy_price:'int',amount:'int',mm:'num',start_date:'date',end_date:'date',created_at:'date'}},
+  S14:{table:'sales_history',pk:['hist_id'],touch:false,types:{}},
+  S11:{table:'sales_grade_rate',pk:['set_id','grade'],touch:false,types:{sell_price:'int',buy_price:'int'}},
+};
+// 계산 설정(견적 · 프로젝트 화면이 쓰는 값) — 전환 뒤에는 DB(app_setting 의 calc.<키>)가 원본이다. 설정 시트(S10 hr_setting)의 같은 키를 대신한다.
+const CALC_SETTING_KEYS=['mm_round_digit','mm_mode','cut_unit','cut_mode','lab_ins_ei_rate','lab_ins_ia_rate','lab_ins_expense','lab_ins_min'];
+if(typeof module!=='undefined'&&module.exports) module.exports={SALES_TABS,CALC_SETTING_KEYS};

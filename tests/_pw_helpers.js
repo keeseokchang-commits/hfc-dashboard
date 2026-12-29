@@ -13,6 +13,10 @@ async function open(file,sheets,opts={}){
   if(!opts.noTok) await ctx.addInitScript(()=>{try{sessionStorage.setItem('hfc_tok',JSON.stringify({t:'x',exp:Date.now()+3e11,email:'t@t.com',sc:'https://www.googleapis.com/auth/drive'}));localStorage.removeItem('hfc_lock');}catch(e){}});
   await ctx.addInitScript(()=>{window.Chart=function(){return{destroy(){},update(){}}};window.Chart.register=()=>{};window.Chart.defaults={font:{},plugins:{legend:{labels:{}}}};});
   const sbState=opts.sbState||SBM.newState();
+  // v4.4.0: 기본은 「영업 데이터 전환 확정」이 끝난 상태 — 시트 모의의 영업 자료 5개를 DB 모의로 옮긴다. 기본 적용 대상은 관리자로 여는 시험이다(직원으로 열거나 직접 만든 sbState 를 넘기면 기본이 false — Phase 1 의 「시트 화면은 관리자만」 시험이 전환 전 상태를 쓴다). opts.cutover 로 지정할 수 있다.
+  if(opts.cutover===undefined?(!opts.sbState&&(opts.who===undefined||opts.who==='admin')):opts.cutover){ const S10=(sheets.S10_SETTINGS||[]), h=S10[0]||[], iK=h.indexOf('setting_key'), iV=h.indexOf('setting_value'), calc={};
+    if(iK>=0&&iV>=0) S10.slice(1).forEach(r=>{ if(['mm_round_digit','mm_mode','cut_unit','cut_mode','lab_ins_ei_rate','lab_ins_ia_rate','lab_ins_expense','lab_ins_min'].includes(r[iK])&&String(r[iV]??'')!=='') calc[r[iK]]=r[iV]; });
+    SBM.cutoverFromSheets(sbState,sheets,calc); }
   await ctx.addInitScript(SBM.initScript(sbState,opts.who===undefined?'admin':opts.who));
   const writes={};const page=await ctx.newPage();
   const errs=[];page.on('pageerror',e=>errs.push(e.message));
@@ -24,8 +28,14 @@ async function open(file,sheets,opts={}){
     if(u.includes('sheets.googleapis.com')){const d=decodeURIComponent(u);const m=route.request().method();
       const key=Object.keys(sheets).find(k=>d.includes('/'+k+'!')||d.includes('/'+k+'?')||d.includes(k+'!'));
       if(m!=='GET'){let body=null;try{body=JSON.parse(route.request().postData());}catch(e){}
-        const wk=Object.keys(sheets).find(k=>d.includes(k));if(wk&&body&&body.values)writes[wk]=body.values;return route.fulfill({status:200,contentType:'application/json',body:'{}'});}
-      if(/!A(\d+):A\1(\?|$)/.test(d)) return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({values:[]})});   // 읽기 한도 초과 행 확인(writeGuard)
+        const wk=Object.keys(sheets).find(k=>d.includes(k));if(wk&&body&&body.values){writes[wk]=body.values;if(opts.liveSheets&&!d.includes(':append'))sheets[wk]=body.values;}   /* v4.4.0 opts.liveSheets: 전체 기록을 시트 모의에 반영(기록한 뒤 다시 읽는 흐름 — 프로젝트 변경의 「이어서 적용」) */return route.fulfill({status:200,contentType:'application/json',body:'{}'});}
+      const lm=d.match(/!A(\d+):A\1(\?|$)/);
+      if(lm){   // 읽기 한도 초과 행 확인(writeGuard · mgOverLimit). v4.3.1: 실제 구글의 응답을 흉내 낸다 —
+        // opts.grid[탭] = 시트의 전체 행 수: 요청한 행이 그보다 크면 400(시트 크기 밖). opts.over[탭] = 한도 아래 칸에 값이 있음. opts.limitFail[탭] = 그 밖의 실패(상태·사유).
+        const g=opts.grid&&key&&opts.grid[key], f=opts.limitFail&&key&&opts.limitFail[key];
+        if(f) return route.fulfill({status:f.status,contentType:'application/json',body:JSON.stringify({error:{code:f.status,message:f.message}})});
+        if(g&&parseInt(lm[1],10)>g) return route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:{code:400,message:'Range ('+key+'!A'+lm[1]+') exceeds grid limits. Max rows: '+g+', max columns: 26',status:'INVALID_ARGUMENT'}})});
+        return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({values:opts.over&&key&&opts.over[key]?[['넘는 행']]:[]})}); }
       return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({values:key?sheets[key]:[]})});}
     if(u.includes('googleapis.com/drive')) return route.fulfill({status:200,contentType:'application/json',body:'{}'});
     return route.fulfill({status:200,contentType:'text/javascript',body:''});});

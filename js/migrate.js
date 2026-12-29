@@ -1,18 +1,20 @@
-// HFC migrate.js v4.3.2 — 영업 데이터 이전 도구: 시트 5개(사업기회·프로젝트·등급 단가표·견적·변경 이력) → DB
+// HFC migrate.js v4.4.0 — 영업 데이터 이전 도구: 시트 5개(사업기회·프로젝트·등급 단가표·견적·변경 이력) → DB
 // (설계서 phase2-sales-db-migration-design v0.1 §6, 사용자 승인 2026-12-29, 2-A)
 // 구성: ① 점검·대조 계산(순수 함수 — DOM·통신 없음, tests/calc_migrate.js 와 tests/db_migrate.mjs 가 단독 실행) ② 설정 화면 「영업 데이터 이전」 카드의 동작.
 // 원칙: ① 도구는 값을 임의로 바꾸지 않는다. 쉼표 제거와 금액의 빈 값 = 0 만 현행 읽기·저장 규칙과 같이 적용하고, 형식에 맞지 않는 값은 목록으로 보여 준다.
 //       ② 미리보기와 대조는 DB 를 바꾸지 않는다. DB 를 바꾸는 것은 「이전 실행」(DB 함수 sales_migrate_load — 전부 성공 또는 전부 취소)뿐이다.
-//       ③ 2-A 에서는 화면이 계속 시트를 이용한다. 「전환 확정」은 다음 버전(2-B)에서 사용한다.
+//       ③ 전환 확정(v4.4.0, 2-B): 마지막 대조가 전부 일치일 때만 실행된다(DB 함수 sales_cutover). 확정하면 화면이 DB 를 이용하고 「이전 실행」은 잠긴다.
+//       ④ 이 도구는 시트를 직접 읽는다(fetchSheetRaw) — 조회 관문(js/db.js)을 거치지 않는다.
 // 의존: schema.js(R·HEADERS·ST·ZERO_DEFAULT_COLS), common.js(fetchSheet·toast), sb.js(sb·sbKst), auth.js(authSbReady·authFetch·authMe).
 
 // 열 형식: int 정수(금액·확도) / num 숫자(수량·M/M) / date 날짜(YYYY-MM-DD) / status 사업기회 상태 / 그 밖은 글자. req = 비어 있으면 안 되는 열.
+const _MG_ST=typeof SALES_TABS!=='undefined'?SALES_TABS:require('./schema.js').SALES_TABS;   // 표 이름 · 기본키 · 열 형식은 js/schema.js 한 곳(v4.4.0)
 const MG_TABS={
-  S01:{name:'사업기회',table:'sales_pipeline',pk:['pipeline_id'],types:{probability:'int',contract_amount:'int',expected_start:'date',expected_end:'date',status:'status',created_at:'date'},req:['status']},
-  S03:{name:'프로젝트',table:'sales_project',pk:['project_id'],types:{contract_amount:'int',start_date:'date',end_date:'date'},req:['pipeline_id'],ref:'pipeline_id'},
-  S12:{name:'견적',table:'sales_estimate',pk:['estimate_id'],types:{qty:'num',unit_price:'int',buy_price:'int',amount:'int',mm:'num',start_date:'date',end_date:'date',created_at:'date'},req:['pipeline_id'],ref:'pipeline_id'},
-  S14:{name:'변경 이력',table:'sales_history',pk:['hist_id'],types:{},req:[]},
-  S11:{name:'등급 단가표',table:'sales_grade_rate',pk:['set_id','grade'],types:{sell_price:'int',buy_price:'int'},req:['grade']},
+  S01:{name:'사업기회',..._MG_ST.S01,req:['status']},
+  S03:{name:'프로젝트',..._MG_ST.S03,req:['pipeline_id'],ref:'pipeline_id'},
+  S12:{name:'견적',..._MG_ST.S12,req:['pipeline_id'],ref:'pipeline_id'},
+  S14:{name:'변경 이력',..._MG_ST.S14,req:[]},
+  S11:{name:'등급 단가표',..._MG_ST.S11,req:['grade']},
 };
 const MG_ORDER=['S01','S03','S12','S14','S11'];   // 화면 표시 순서
 const MG_COL_NAME={pipeline_id:'사업기회 번호',project_id:'프로젝트 번호',estimate_id:'견적 번호',hist_id:'이력 번호',set_id:'단가 세트',grade:'등급',probability:'확도',contract_amount:'계약금액',
@@ -116,12 +118,26 @@ function mgCanRun(pv,source){
   if(pv.issues.length) return {ok:false,why:'수정이 필요한 값 '+pv.issues.length+'건 — 시트에서 수정 후 미리보기를 다시 실행'};
   return {ok:true,why:''};
 }
-if(typeof module!=='undefined'&&module.exports) module.exports={MG_TABS,MG_ORDER,mgCell,mgCheck,mgRefs,mgDbCell,mgCompare,mgCanRun};
+// 「전환 확정」을 쓸 수 있는가(v4.4.0). last: 마지막 이전 결과, cmp: 마지막 대조 결과.
+function mgCanFix(source,last,cmp){
+  if(source==='db') return {ok:false,why:'전환이 확정되어 있습니다.'};
+  if(!last) return {ok:false,why:'「이전 실행」을 먼저 실행해 주세요.'};
+  if(!cmp) return {ok:false,why:'「대조」를 먼저 실행해 주세요.'};
+  if(new Date(cmp.at)<new Date(last.at)) return {ok:false,why:'대조한 뒤에 이전을 다시 실행했습니다. 「대조」를 다시 실행해 주세요.'};
+  if(!cmp.ok) return {ok:false,why:'대조 결과에 차이가 있습니다. 차이를 해소한 뒤 다시 대조해 주세요.'};
+  return {ok:true,why:''};
+}
+// 설정 시트(S10)에서 옮길 계산 설정 값 {키: 값}. rows: toObj 로 읽은 줄 목록. 값이 없는 키는 넣지 않는다(DB 의 빈 값 = 화면 기본값).
+function mgCalcFromS10(rows,keys){
+  const out={}; (rows||[]).forEach(r=>{ if(String(r.category||'')!=='hr_setting') return; const k=String(r.setting_key||''), v=String(r.setting_value??'').trim(); if(keys.includes(k)&&v!=='') out[k]=v; });
+  return out;
+}
+if(typeof module!=='undefined'&&module.exports) module.exports={MG_TABS,MG_ORDER,mgCell,mgCheck,mgRefs,mgDbCell,mgCompare,mgCanRun,mgCanFix,mgCalcFromS10};
 
 // ── ② 설정 화면 「영업 데이터 이전」 카드 ───────────────────────────
 const mgEsc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const mgNum=n=>Number(n||0).toLocaleString('ko-KR');
-const MG={source:'sheet',last:null,cmp:null,pv:null,dbN:null,busy:false,loadErr:''};   // pv: 이번에 화면에서 실행한 미리보기, cmp: 마지막 대조 결과(저장된 값 또는 이번 실행)
+const MG={source:'sheet',last:null,cmp:null,cut:null,pv:null,dbN:null,busy:false,loadErr:''};   // pv: 이번에 화면에서 실행한 미리보기, cmp: 마지막 대조 결과(저장된 값 또는 이번 실행)
 const mgEl=id=>document.getElementById(id);
 function mgJson(s){ try{ return s?JSON.parse(s):null; }catch(e){ return null; } }
 
@@ -146,7 +162,7 @@ async function mgReadSheets(set){
   const checked={}, issues=[], notes={};
   for(let i=0;i<MG_ORDER.length;i++){
     const k=MG_ORDER[i]; if(set) set('시트 읽는 중… '+(i+1)+' / '+MG_ORDER.length);
-    const values=await fetchSheet(...R[k]); const c=mgCheck(k,values); checked[k]=c; issues.push(...c.issues); notes[k]=c.notes.slice();
+    const values=await fetchSheetRaw(...R[k]); const c=mgCheck(k,values); checked[k]=c; issues.push(...c.issues); notes[k]=c.notes.slice();
     if(c.skipped) notes[k].push('번호가 비어 건너뛴 행 '+c.skipped+'건');
     const over=await mgOverLimit(k);
     if(over) issues.push({key:k,type:'limit',row:over+1,col:'',val:'',msg:'읽기 한도('+over+'행)를 넘는 행이 있음 — 넘는 행은 화면도 읽지 못합니다. 행을 정리하거나 한도 조정을 요청해 주세요'});
@@ -171,11 +187,12 @@ async function mgSetting(k,v){ const r=await sb().from('app_setting').update({se
 async function mgLoad(){
   await authSbReady();
   try{
-    const s=await sb().from('app_setting').select('setting_key,setting_value').in('setting_key',['sales_source','sales_migrate_last','sales_compare_last']);
+    const s=await sb().from('app_setting').select('setting_key,setting_value').in('setting_key',['sales_source','sales_migrate_last','sales_compare_last','sales_cutover_last']);
     if(s.error) throw new Error(s.error.message||String(s.error));
     const m={}; (s.data||[]).forEach(x=>{ m[x.setting_key]=x.setting_value; });
     if(m.sales_source===undefined) throw new Error('DB 준비가 끝나지 않았습니다. 준비 안내서의 SQL(db/006_sales.sql)을 실행한 뒤 새로 고침해 주세요.');
-    MG.source=m.sales_source||'sheet'; MG.last=mgJson(m.sales_migrate_last); MG.cmp=mgJson(m.sales_compare_last); MG.loadErr='';
+    if(m.sales_cutover_last===undefined) throw new Error('DB 준비가 끝나지 않았습니다. 준비 안내서의 SQL(db/006_sales.sql 다시 실행 → db/007_sales_cutover.sql)을 실행한 뒤 새로 고침해 주세요.');
+    MG.source=m.sales_source||'sheet'; MG.last=mgJson(m.sales_migrate_last); MG.cmp=mgJson(m.sales_compare_last); MG.cut=mgJson(m.sales_cutover_last); MG.loadErr='';
     MG.dbN=MG.last&&MG.last.counts?MG.last.counts:null;
   }catch(e){ MG.loadErr=e.message||String(e); }
   mgRender();
@@ -189,7 +206,7 @@ async function mgPreview(){
 }
 async function mgRun(){
   const btn=mgEl('mgRun'); if(btn.disabled) return;
-  if(!confirm('DB 의 영업 표 5개를 비우고 시트 내용으로 다시 기록합니다.\n화면은 계속 시트를 이용하며, 시트는 변경하지 않습니다.\n\n이전을 실행할까요?')) return;
+  if(!confirm('DB 의 영업 표 5개를 비우고 시트 내용으로 다시 기록합니다.\n전환을 확정하기 전까지 반복 실행할 수 있으며, 시트는 변경하지 않습니다.\n\n이전을 실행할까요?')) return;
   await mgBusy(btn,'시트 읽는 중…',async set=>{
     try{
       const pv=await mgReadSheets(set); MG.pv=pv;   // 미리보기 뒤에 시트가 바뀌었을 수 있으므로 다시 읽어 점검한다
@@ -237,16 +254,16 @@ function mgSteps(){
   else if(!cmpFresh) s3={state:'다음 할 일',cls:'next'};
   else if(cmp.ok) s3={state:'전부 일치',cls:'done'};
   else s3={state:'차이 있음',cls:'warn'};
-  const s4=MG.source==='db'?{state:'완료',cls:'done'}:{state:'다음 버전에서 사용',cls:'wait'};
+  const s4=MG.source==='db'?{state:'완료'+(MG.cut&&MG.cut.at?' · '+sbKst(MG.cut.at).slice(5):''),cls:'done'}:mgCanFix(MG.source,last,cmp).ok?{state:'다음 할 일',cls:'next'}:{state:'대기',cls:'wait'};
   return [{no:1,name:'미리보기',...s1},{no:2,name:'이전 실행',...s2},{no:3,name:'대조',...s3},{no:4,name:'전환 확정',...s4}];
 }
 function mgRender(){
   const card=mgEl('mgCard'); if(!card) return;
   const badge=mgEl('mgBadge'), body=mgEl('mgBody');
   if(MG.loadErr){ badge.className='mg-badge warn'; badge.textContent='확인 필요'; body.innerHTML='<div class="bk-state bad">'+mgEsc(MG.loadErr)+'</div>';
-    ['mgPrev','mgRun','mgCmp'].forEach(id=>{ mgEl(id).disabled=true; }); mgEl('mgRunWhy').textContent=MG.loadErr; mgEl('mgCmpWhy').textContent=''; return; }
+    ['mgPrev','mgRun','mgCmp','mgFix'].forEach(id=>{ mgEl(id).disabled=true; }); mgEl('mgRunWhy').textContent=MG.loadErr; mgEl('mgCmpWhy').textContent=''; mgEl('mgFixWhy').textContent=''; mgEl('mgUndoRow').style.display='none'; return; }
   const db=MG.source==='db';
-  badge.className='mg-badge '+(db?'done':'warn'); badge.textContent=db?'전환 완료':'전환 전 · 화면은 시트 이용 중';
+  badge.className='mg-badge '+(db?'done':'warn'); badge.textContent=db?'전환 완료'+(MG.cut&&MG.cut.at?' · '+sbKst(MG.cut.at)+(MG.cut.by?' · '+MG.cut.by:''):''):'전환 전 · 확정이 필요합니다';
   const pv=MG.pv, last=MG.last, cmp=MG.cmp, can=mgCanRun(pv,MG.source);
   let h='<div class="mg-steps">'+mgSteps().map(s=>`<div class="mg-step ${s.cls}"><div class="mg-step-st">${s.no}단계 · ${mgEsc(s.state)}</div><div class="mg-step-nm">${mgEsc(s.name)}</div></div>`).join('')+'</div>';
   if(pv&&pv.error) h+='<div class="bk-state bad">시트를 읽지 못했습니다. 사유: '+mgEsc(pv.error)+'</div>';
@@ -291,6 +308,64 @@ function mgRender(){
   body.innerHTML=h;
   // 버튼과 꺼진 사유(버튼 바로 옆)
   mgEl('mgPrev').disabled=db; mgEl('mgPrev').textContent=pv?'미리보기 다시 실행':'미리보기';
+  mgEl('mgPrevWhy').textContent=db?'전환이 확정되어 시트를 다시 점검하지 않습니다.':'시트 5개를 읽어 행 수와 점검 결과를 표시합니다. DB 는 변경하지 않습니다.';
   mgEl('mgRun').disabled=!can.ok; mgEl('mgRunWhy').textContent=can.ok?'시트 내용으로 DB 의 영업 표 5개를 다시 기록합니다. 끝나면 대조를 자동으로 실행합니다.':can.why;
   const cmpOk=!!last&&!db; mgEl('mgCmp').disabled=!cmpOk; mgEl('mgCmpWhy').textContent=cmpOk?'시트와 DB 를 다시 읽어 비교합니다. DB 는 변경하지 않습니다.':db?'전환이 확정되어 시트와 대조하지 않습니다.':'이전을 실행한 뒤에 사용할 수 있습니다.';
+  // 전환 확정 · 전환 해제(v4.4.0)
+  const fix=mgCanFix(MG.source,last,cmp);
+  mgEl('mgFix').disabled=!fix.ok; mgEl('mgFixWhy').textContent=fix.ok?'화면이 DB 를 이용하도록 바꿉니다. 확정한 뒤에는 「이전 실행」을 사용할 수 없습니다.':db?'전환이 확정되어 있습니다. 사업기회 · 견적 · 프로젝트 화면이 DB 를 이용합니다.':fix.why;
+  if(!fix.ok) mgEl('mgFixBox').style.display='none';
+  mgEl('mgUndoRow').style.display=db?'':'none'; if(!db) mgEl('mgUndoBox').style.display='none';
+}
+// ── 전환 확정 · 해제(v4.4.0, 설계서 §6.4·§7.3) ──
+const MG_FIX_WORD='전환', MG_UNDO_WORD='해제';
+function mgConfirmBox(boxId,title,desc,word,goId,goLabel,goFn,danger){
+  const box=mgEl(boxId); box.style.display='block';
+  box.innerHTML='<div class="mg-fix-t">'+mgEsc(title)+'</div><div>'+desc+'</div>'
+    +'<div class="bk-confirm"><div class="set-field"><label class="set-label" for="'+goId+'Word">확인 문구 — 「'+word+'」을 입력</label><input class="set-input" id="'+goId+'Word" style="width:180px" autocomplete="off"></div>'
+    +'<button class="btn set-btn" id="'+goId+'"'+(danger?' style="background:var(--red);color:#fff"':'')+' disabled>'+mgEsc(goLabel)+'</button>'
+    +'<button class="btn btn-secondary set-btn bk-sec" id="'+goId+'Cancel">취소</button><div class="bk-msg" id="'+goId+'Why">확인 문구를 입력하면 실행할 수 있습니다.</div></div>';
+  const inp=mgEl(goId+'Word'), go=mgEl(goId), why=mgEl(goId+'Why');
+  inp.addEventListener('input',()=>{ const ok=inp.value.trim()===word; go.disabled=!ok; why.textContent=ok?'':'확인 문구를 입력하면 실행할 수 있습니다.'; });
+  go.addEventListener('click',goFn); mgEl(goId+'Cancel').addEventListener('click',()=>{ box.style.display='none'; });
+  inp.focus();
+}
+function mgOpenFix(){
+  if(mgEl('mgFix').disabled) return;
+  const t=(MG.cmp&&MG.cmp.tabs)||{}, n=k=>mgNum((t[k]||{}).dbN);
+  const ex=((MG.cmp&&MG.cmp.excluded)||{}).S12||[];
+  mgConfirmBox('mgFixBox','전환을 확정합니다',
+    '사업기회 '+n('S01')+' · 프로젝트 '+n('S03')+' · 견적 '+n('S12')+' · 변경 이력 '+n('S14')+' · 등급 단가표 '+n('S11')+'건이 DB 에 있습니다(마지막 대조: 전부 일치'+(ex.length?', 연결된 사업기회가 없는 견적 '+ex.length+'건은 이전하지 않음':'')+').<br>'
+    +'확정하면 사업기회 · 견적 · 프로젝트 화면과 이 자료를 읽는 화면이 DB 를 이용하고, 「이전 실행」은 잠깁니다. 계산 설정(일할 계산 · 고용·산재 요율)도 DB 로 옮깁니다. 구글 시트는 변경하지 않습니다.',
+    MG_FIX_WORD,'mgFixGo','확정',mgFixGo,false);
+}
+async function mgFixGo(){
+  const go=mgEl('mgFixGo'), why=mgEl('mgFixGoWhy'); if(go.disabled) return;
+  go.disabled=true; go.textContent='확정하는 중…'; why.textContent='';
+  try{
+    // 설정 시트(S10)의 현재 계산 설정을 DB 로 옮긴다 — 읽지 못하면 확정하지 않는다(화면 기본값으로 계산이 달라지는 것을 막는다)
+    const calc=mgCalcFromS10(toObj(await fetchSheetRaw(...R.S10)),CALC_SETTING_KEYS);
+    const r=await sb().rpc('sales_cutover',{p_on:true,p_calc:calc});
+    if(r.error) throw new Error(r.error.message||String(r.error));
+  }catch(e){ go.disabled=false; go.textContent='확정'; why.textContent='확정하지 못했습니다. 사유: '+(e.message||e); toast('전환을 확정하지 못했습니다.',true); return; }
+  mgEl('mgFixBox').style.display='none'; MG.pv=null; MG.runErr='';
+  if(typeof DBS!=='undefined') DBS.p=null;
+  const nc=document.getElementById('dbNotCut'); if(nc) nc.remove();
+  toast('전환을 확정했습니다. 화면이 DB 를 이용합니다.');
+  await mgLoad();
+  if(typeof loadRates==='function') try{ await loadRates(); }catch(e){}
+}
+function mgOpenUndo(){
+  mgConfirmBox('mgUndoBox','전환을 해제합니다(되돌리기)',
+    '화면이 다시 구글 시트를 이용합니다. 전환 뒤 DB 에 입력한 사업기회 · 견적은 시트에 없으므로 다시 입력해야 합니다. DB 의 영업 표는 지우지 않습니다.<br>'
+    +'이 버전(v4.4.0)의 영업 화면은 DB 에만 저장하므로, 해제한 뒤에는 이전 버전의 소스로 되돌려야 영업 화면을 쓸 수 있습니다(준비 안내서 「되돌리기」).',
+    MG_UNDO_WORD,'mgUndoGo','전환 해제',mgUndoGo,true);
+}
+async function mgUndoGo(){
+  const go=mgEl('mgUndoGo'), why=mgEl('mgUndoGoWhy'); if(go.disabled) return;
+  go.disabled=true; go.textContent='해제하는 중…'; why.textContent='';
+  try{ const r=await sb().rpc('sales_cutover',{p_on:false,p_calc:null}); if(r.error) throw new Error(r.error.message||String(r.error)); }
+  catch(e){ go.disabled=false; go.textContent='전환 해제'; why.textContent='해제하지 못했습니다. 사유: '+(e.message||e); toast('전환을 해제하지 못했습니다.',true); return; }
+  mgEl('mgUndoBox').style.display='none'; if(typeof DBS!=='undefined') DBS.p=null;
+  toast('전환을 해제했습니다.'); await mgLoad();
 }

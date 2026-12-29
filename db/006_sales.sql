@@ -84,8 +84,10 @@ create table if not exists public.sales_grade_rate(        -- S11_GRADE_RATE (up
   description text not null default '',
   is_default text not null default '',
   updated_at text not null default '',
+  sort int not null default 0,                              -- 표시 순서(시트에서는 행의 순서였다). v4.4.0
   primary key (set_id, grade)
 );
+alter table public.sales_grade_rate add column if not exists sort int not null default 0;   -- v4.3.x 에서 만든 표에 순서 열을 더한다
 create table if not exists public.sales_followup(          -- 자금 후속 처리 대기 목록(설계서 D2)
   followup_id bigint generated always as identity primary key,
   pipeline_id text not null references public.sales_pipeline(pipeline_id),
@@ -241,11 +243,11 @@ language sql security invoker set search_path = public as $$
 $$;
 create or replace function public.sales_put_grade_rate(e jsonb) returns void
 language sql security invoker set search_path = public as $$
-  insert into public.sales_grade_rate(set_id, set_name, grade, sell_price, buy_price, description, is_default, updated_at)
+  insert into public.sales_grade_rate(set_id, set_name, grade, sell_price, buy_price, description, is_default, updated_at, sort)
   values (e->>'set_id', coalesce(e->>'set_name',''), e->>'grade', coalesce(nullif(e->>'sell_price','')::bigint, 0), coalesce(nullif(e->>'buy_price','')::bigint, 0),
-          coalesce(e->>'description',''), coalesce(e->>'is_default',''), coalesce(e->>'updated_at',''))
+          coalesce(e->>'description',''), coalesce(e->>'is_default',''), coalesce(e->>'updated_at',''), coalesce(nullif(e->>'sort','')::int, 0))
   on conflict (set_id, grade) do update set set_name = excluded.set_name, sell_price = excluded.sell_price, buy_price = excluded.buy_price,
-    description = excluded.description, is_default = excluded.is_default, updated_at = excluded.updated_at
+    description = excluded.description, is_default = excluded.is_default, updated_at = excluded.updated_at, sort = excluded.sort
 $$;
 
 -- 5. 번호 발급 ---------------------------------------------------------
@@ -380,7 +382,7 @@ end $$;
 -- 보호: 관리자만 실행한다. 전환 확정(sales_source = db) 뒤에는 실행되지 않는다(DB 에 입력한 내용을 시트 내용으로 덮어쓰지 않는다).
 create or replace function public.sales_migrate_load(p_data jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare v_name text; v_counts jsonb; v_res jsonb; e jsonb; k text;
+declare v_name text; v_counts jsonb; v_res jsonb; e jsonb; k text; v_i bigint;
 begin
   if not public.app_is_admin() then raise exception '관리자만 실행할 수 있습니다.'; end if;
   if coalesce((select setting_value from public.app_setting where setting_key = 'sales_source'), 'sheet') = 'db' then
@@ -396,7 +398,7 @@ begin
   delete from public.sales_history where true; delete from public.sales_grade_rate where true; delete from public.sales_pipeline where true;
   for e in select * from jsonb_array_elements(p_data->'S01') loop perform public.sales_put_pipeline(e); end loop;
   for e in select * from jsonb_array_elements(p_data->'S03') loop perform public.sales_put_project(e); end loop;
-  for e in select * from jsonb_array_elements(p_data->'S11') loop perform public.sales_put_grade_rate(e); end loop;
+  for e, v_i in select value, ordinality from jsonb_array_elements(p_data->'S11') with ordinality loop perform public.sales_put_grade_rate(e || jsonb_build_object('sort', v_i)); end loop;   -- 시트의 행 순서 = 표시 순서
   for e in select * from jsonb_array_elements(p_data->'S12') loop perform public.sales_put_estimate(e); end loop;
   for e in select * from jsonb_array_elements(p_data->'S14') loop perform public.sales_put_history(e); end loop;
   v_counts := jsonb_build_object(

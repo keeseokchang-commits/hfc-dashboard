@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 사업기회 관리</title>
-<link rel="stylesheet" href="css/common.css?v=4.0.0">
+<link rel="stylesheet" href="css/common.css?v=4.4.0">
 <style>
   :root {
     --bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;
@@ -77,6 +77,14 @@
   .slider-val{font-size:13px;font-weight:600;color:var(--blue);min-width:40px;text-align:right}
   .transition-info{background:var(--green-lt);border:1px solid #A7F3D0;border-radius:8px;padding:10px 12px;font-size:12px;color:#065F46;margin-bottom:12px;line-height:1.5}
   .btn-row{display:flex;gap:8px;margin-top:16px}
+  /* v4.4.0: 저장 거절 사유 · 보기 권한 사유 · 전환 안내 */
+  .pl-err{margin-top:12px;padding:10px 12px;border:1px solid #FCA5A5;background:#FEF2F2;color:#B91C1C;border-radius:8px;font-size:12px;line-height:1.5}
+  .pl-err .btn{margin-top:8px;padding:6px 12px;font-size:12px}
+  .pl-why{margin-top:6px;font-size:11px;color:var(--text3);text-align:right}
+  .pl-notice{margin-bottom:12px;padding:10px 12px;border:1px solid #BFDBFE;background:#EFF6FF;color:#1D4ED8;border-radius:10px;font-size:12px;line-height:1.5}
+  .opp-actions .perm-why{font-size:11px;color:var(--text3);align-self:center}
+  .opp-actions button:disabled{opacity:.45;cursor:not-allowed}
+  #btnNewOpp:disabled{opacity:.45;cursor:not-allowed}
   .btn-row .btn{flex:1;padding:12px}
   .empty-state{text-align:center;padding:32px;color:var(--text3);font-size:13px}
   /* 간트 */
@@ -138,12 +146,13 @@
         <option>전체</option>
       </select>
       <div class="view-toggle"><button id="vList" class="active" onclick="setView('list')">목록</button><button id="vGantt" onclick="setView('gantt')">간트</button></div>
-      <button class="btn btn-primary" style="white-space:nowrap" onclick="openNewForm()">+ 새 기회 등록</button>
+      <button class="btn btn-primary" id="btnNewOpp" style="white-space:nowrap" onclick="openNewForm()">+ 새 기회 등록</button>
     </div>
   </div>
 
   <div class="filter-bar" id="filterBar"></div>
 
+  <div id="plNotice" class="pl-notice" style="display:none" role="status"></div>
   <div id="oppList">
     <div class="loading-wrap"><div class="spinner"></div><div>불러오는 중…</div></div>
   </div>
@@ -223,10 +232,12 @@
       <label class="form-label">메모</label>
       <input class="form-input" id="f_memo" placeholder="비고">
     </div>
+    <div id="f_err" class="pl-err" style="display:none" role="alert"></div>
     <div class="btn-row">
       <button class="btn btn-secondary" onclick="closeForm()">취소</button>
       <button class="btn btn-primary" id="f_save_btn" onclick="saveOpp()">저장하기</button>
     </div>
+    <div id="f_save_why" class="pl-why" style="display:none"></div>
   </div>
 </div>
 
@@ -241,16 +252,17 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=4.0.0"></script>
-<script src="js/common.js?v=4.0.0"></script>
+<script src="js/schema.js?v=4.4.0"></script>
+<script src="js/common.js?v=4.4.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=4.0.0"></script>
-<script src="js/auth.js?v=4.0.0"></script>
-<script src="js/calc.js?v=4.0.0"></script>
-<script src="js/nav.js?v=4.0.0"></script>
+<script src="js/sb.js?v=4.4.0"></script>
+<script src="js/perm.js?v=4.4.0"></script>
+<script src="js/auth.js?v=4.4.0"></script>
+<script src="js/db.js?v=4.4.0"></script>
+<script src="js/calc.js?v=4.4.0"></script>
+<script src="js/nav.js?v=4.4.0"></script>
 <script>
 let opps=[];
-let knownPl=new Set();   // v3.5.1(#9)
 let currentFilter='전체';
 
 const STATUS_ORDER=['기회','확정','수주','계약','종료','포기','실주'];
@@ -268,8 +280,8 @@ let pendingAuth=null;
 async function loadOpps(){
   try{
     const rows=await fetchSheet(...R.S01);
-    opps=dedupe(toObj(rows).filter(o=>o.pipeline_id),'pipeline_id');
-    knownPl=new Set(opps.map(o=>o.pipeline_id));   // v3.5.1(#9): 이 화면이 읽은 시점의 사업기회 번호
+    opps=dedupe(toObj(rows).filter(o=>o.pipeline_id),'pipeline_id');   // v4.4.0: DB 에서 읽는다(조회 관문). 각 행의 updated_at 은 저장할 때 「읽은 시점」으로 보낸다
+    plApplyPerm();
     const yf=document.getElementById('yearFilter');
     const cur=yf.value;
     const years=[...new Set(opps.map(o=>(o.created_at||'').slice(0,4)).filter(y=>/^\d{4}$/.test(y)))].sort().reverse();
@@ -279,7 +291,7 @@ async function loadOpps(){
     renderFilter();
     renderList();
   }catch(e){
-    document.getElementById('oppList').innerHTML=`<div class="empty-state" style="color:var(--red)">S01_PIPELINE 로드 실패<br><span style="font-size:11px">${e.message}</span></div>`;
+    document.getElementById('oppList').innerHTML=`<div class="empty-state" style="color:var(--red)">사업기회를 읽지 못했습니다<br><span style="font-size:11px">${e.message}</span></div>`;
   }
 }
 
@@ -348,6 +360,7 @@ function renderList(){
   // 상태 순서대로 정렬
   const sorted=[...list].sort((a,b)=>STATUS_ORDER.indexOf(a.status)-STATUS_ORDER.indexOf(b.status));
 
+  const ro=plReadOnly(), canBill=permCanView('input');   // v4.4.0: 보기 권한이면 전환 · 포기 버튼을 끄고, 「청구 스케줄」은 세금계산서 화면 권한이 있을 때만 보인다
   el.innerHTML=sorted.map(o=>{
     const idx=opps.indexOf(o);
     const isFinance=FINANCE_STATUS.includes(o.status);
@@ -368,13 +381,14 @@ function renderList(){
         <span class="opp-amount">${o.contract_amount?wonFull(o.contract_amount):'금액 미정'}${isFinance?'<span class="finance-mark">재무반영</span>':''}</span>
       </div>
       <div class="opp-actions">
-        ${next?`<button class="btn-transition" onclick="openTransition(${idx},'${next}')">${next}(으)로 전환 →</button>`:''}
+        ${next?`<button class="btn-transition" ${ro?'disabled':''} onclick="openTransition(${idx},'${next}')">${next}(으)로 전환 →</button>`:''}
         ${['확정','수주','계약'].includes(o.status)?`<button class="btn-edit-opp" onclick="location.href='estimate.html?pid=${o.pipeline_id}'">견적 보기</button>`:''}
-        ${['확정','수주','계약'].includes(o.status)?`<button class="btn-edit-opp" onclick="location.href='input.html?gen=${o.pipeline_id}&full=1'">청구 스케줄</button>`:''}
+        ${canBill&&['확정','수주','계약'].includes(o.status)?`<button class="btn-edit-opp" onclick="location.href='input.html?gen=${o.pipeline_id}&full=1'">청구 스케줄</button>`:''}
         ${['확정','수주','계약','종료'].includes(o.status)?`<button class="btn-edit-opp" onclick="location.href='project.html?pid=${o.pipeline_id}'">프로젝트</button>`:''}
         <button class="btn-drop" onclick="showHistory('${o.pipeline_id}')">이력</button>
-        <button class="btn-edit-opp" onclick="openEdit(${idx})">수정</button>
-        ${!isDead&&o.status!=='계약'?`<button class="btn-drop" onclick="openDrop(${idx})">포기/실주</button>`:''}
+        <button class="btn-edit-opp" onclick="openEdit(${idx})">${ro?'상세 보기':'수정'}</button>
+        ${!isDead&&o.status!=='계약'?`<button class="btn-drop" ${ro?'disabled':''} onclick="openDrop(${idx})">포기/실주</button>`:''}
+        ${ro&&(next||(!isDead&&o.status!=='계약'))?'<span class="perm-why">보기 권한 — 상태 전환은 영업 담당에게 요청</span>':''}
       </div>
     </div>`;
   }).join('');
@@ -463,22 +477,18 @@ function openTransition(idx,targetStatus){
 
 async function openDrop(idx){
   const o=opps[idx];
+  if(plReadOnly()) return;
   const choice=prompt(`"${o.opportunity}"\n\n포기 또는 실주 중 선택하세요.\n1: 포기 (자체 판단으로 중단)\n2: 실주 (경쟁 실패)\n\n번호 입력:`);
   if(choice!=='1'&&choice!=='2') return;
   const status=choice==='1'?'포기':'실주';
   const reason=prompt(`${status} 사유를 입력하세요:`)||'';
-  o.status=status;
-  o.memo=(o.memo?o.memo+' | ':'')+`${status}: ${reason}`;
-  const ok=await saveAll(`${status} 처리 완료`);
-  // v2.9.68(사용자 지적 — 데이터 무결성): 카드의 "포기/실주" 버튼(가장 많이 쓰이는 실제 경로)은
-  // saveOpp()의 전환 처리 블록을 전혀 거치지 않고 이 함수에서 바로 saveAll()만 호출하고 끝났다.
-  // 그 결과 v2.4부터 있던 계획 스케줄 정리(cleanupSchedules)도, 이번에 추가한 연결 프로젝트
-  // status 동기화(syncProjectStatusOnAbandon)도 실제로는 한 번도 실행되지 않고 있었다 —
-  // PRJ-2026-005가 "수주"에 멈춰 있던 것도 바로 이 경로(버튼 클릭)로 포기 처리됐기 때문일 가능성이 높다.
-  if(ok){
-    await cleanupSchedules(o.pipeline_id,status);
-    await syncProjectStatusOnAbandon(o.pipeline_id,status);
-  }
+  // v4.4.0: 상태 전환 · 연결 프로젝트 상태 동기화 · 변경 이력을 DB 함수 하나로 처리한다(전부 성공 또는 전부 취소)
+  const row={...dbRowFor('S01',o),status,memo:(o.memo?o.memo+' | ':'')+`${status}: ${reason}`};
+  const hist=[{pl:o.pipeline_id,target:'상태',old:o.status,newv:status,reason,source:'pipeline'}];
+  let res;
+  try{ res=await dbRpc('sales_pipeline_save',{p_row:row,p_expected:o.updated_at||null,p_hist:hist}); }
+  catch(e){ toast(dbErrText(e),true); if(e.kind==='conflict') await loadOpps(); return; }
+  await afterSave(res,status,`${status} 처리 완료`);
 }
 
 function closeForm(){
@@ -486,6 +496,7 @@ function closeForm(){
 }
 
 function resetForm(){
+  plFormErr(''); plSaveState(plReadOnly(),plReadOnly()?'보기 권한 — 수정은 영업 담당에게 요청':'');
   ['f_id','f_target_status','f_name','f_client','f_end_client','f_amount','f_start','f_end','f_extra','f_memo'].forEach(id=>{
     document.getElementById(id).value='';
   });
@@ -502,7 +513,33 @@ function resetForm(){
 }
 
 // ── 저장 ─────────────────────────────────────────────────────
+// v4.4.0(Phase 2 설계서 §5.2·§5.3): 사업기회 1행 저장 + 연결 프로젝트 생성·동기화 + 변경 이력 추가를 DB 함수 하나(sales_pipeline_save)로 처리한다.
+//  · 시트 전체를 지우고 다시 쓰던 방식을 없앴다 — 여러 사람이 동시에 저장해도 다른 사람의 사업기회가 사라지지 않는다.
+//  · 저장할 때 이 화면이 읽은 시점(updated_at)을 함께 보낸다. 그 사이 다른 사용자가 저장했으면 DB 가 거절하고, 입력 값은 화면에 남긴다.
+//  · 번호는 DB 가 발급한다(일련번호는 이어서, 연도는 등록 연도).
+function plReadOnly(){ return permLevel('pipeline')!=='E'; }
+function plApplyPerm(){
+  const ro=plReadOnly(), b=document.getElementById('btnNewOpp');
+  if(b){ b.disabled=ro; let w=document.getElementById('btnNewOppWhy');
+    if(ro&&!w){ w=document.createElement('span'); w.id='btnNewOppWhy'; w.className='perm-why'; w.style.cssText='font-size:11px;color:var(--text3);margin-left:6px;white-space:nowrap'; w.textContent='보기 권한 — 등록은 영업 담당에게 요청'; b.insertAdjacentElement('afterend',w); }
+    if(!ro&&w) w.remove(); }
+}
+function plSaveState(off,why){
+  const btn=document.getElementById('f_save_btn'), w=document.getElementById('f_save_why');
+  btn.disabled=!!off; btn.textContent='저장하기'; w.style.display=why?'block':'none'; w.textContent=why||'';
+}
+function plFormErr(html){ const el=document.getElementById('f_err'); el.style.display=html?'block':'none'; el.innerHTML=html||''; }
+const plEsc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function plNotice(text){ const el=document.getElementById('plNotice'); el.style.display=text?'block':'none'; el.textContent=text||''; }
+// 다른 사용자가 먼저 저장한 뒤: 최신 내용으로 양식을 다시 연다(입력하던 값은 최신 값으로 바뀐다)
+async function plShowLatest(id){
+  plFormErr(''); await loadOpps();
+  const idx=opps.findIndex(x=>x.pipeline_id===id);
+  if(idx<0){ closeForm(); toast('사업기회를 찾지 못했습니다',true); return; }
+  openEdit(idx);
+}
 async function saveOpp(){
+  if(plReadOnly()) return;
   const name=document.getElementById('f_name').value.trim();
   const client=document.getElementById('f_client').value.trim();
   if(!name){ toast('프로젝트명을 입력하세요',true); return; }
@@ -526,183 +563,78 @@ async function saveOpp(){
   if(targetStatus==='계약'&&extra) memo=(memo?memo+' | ':'')+`계약일: ${extra}`;
   if(targetStatus==='종료'&&extra) memo=(memo?memo+' | ':'')+`종료일: ${extra}`;
 
+  const orig=id?opps.find(x=>x.pipeline_id===id):null;
+  if(id&&!orig){ toast('사업기회를 찾지 못했습니다. 새로 고침한 뒤 다시 시도해 주세요',true); return; }
+  // v2.8.1: 수주~종료 단계 진입 시 확도 100% 물리 확정 / v3.6.1(#17): 확정 단계는 확도 최소 75%
+  const row={pipeline_id:id||'',opportunity:name,client,
+    end_client:document.getElementById('f_end_client').value,
+    probability:probFor(status),
+    contract_amount:String(amount||''),
+    expected_start:document.getElementById('f_start').value,
+    expected_end:document.getElementById('f_end').value,
+    payment_cycle:document.getElementById('f_payment').value,
+    status, memo,
+    created_at:orig?(orig.created_at||''):kstToday(),
+    biz_type:document.getElementById('f_biz_type').value};
+
+  // 변경 이력: 금액·기간·확도·상태가 바뀌었으면 사유를 받아 사업기회와 함께 저장한다(따로 저장하지 않는다)
+  let hist=[];
+  if(orig){
+    const fields=[['contract_amount','계약금액',true],['expected_start','시작일'],['expected_end','종료일'],['probability','확도',true],['status','상태']];
+    const same=(k,isNum)=>isNum?num(orig[k])===num(row[k]):String(orig[k]||'')===String(row[k]||'');
+    const chg=fields.filter(([k,,isNum])=>!same(k,isNum));
+    if(chg.length){
+      const reason=prompt('변경 사유를 입력하세요 (선택, 이력에 기록됩니다):')||'';
+      hist=chg.map(([k,label])=>({pl:id,target:label,old:orig[k]||'',newv:row[k]||'',reason,source:'pipeline'}));
+    }
+  }
+
   const btn=document.getElementById('f_save_btn');
-  btn.disabled=true; btn.textContent='저장 중…';
-  const snapshot=JSON.parse(JSON.stringify(opps)); // PK 무결성: 실패 시 롤백용
-
-  const today=kstToday();
-  if(id){
-    // 수정 또는 전환
-    const o=opps.find(x=>x.pipeline_id===id);
-    if(o){
-      o.opportunity=name; o.client=client;
-      o.end_client=document.getElementById('f_end_client').value;
-      o.contract_amount=String(amount||'');
-      o.expected_start=document.getElementById('f_start').value;
-      o.expected_end=document.getElementById('f_end').value;
-      // v2.8.1: 수주~종료 단계 진입 시 확도 100% 물리 확정(계산상 폴백이 아니라 시트 값 자체를 갱신)
-      o.probability=probFor(status);
-      o.payment_cycle=document.getElementById('f_payment').value;
-      o.biz_type=document.getElementById('f_biz_type').value;
-      o.status=status;
-      o.memo=memo;
+  btn.disabled=true; btn.textContent='저장 중…'; plFormErr('');
+  let res;
+  try{ res=await dbRpc('sales_pipeline_save',{p_row:row,p_expected:orig?(orig.updated_at||null):null,p_hist:hist}); }
+  catch(e){
+    if(e.kind==='conflict'){
+      // 입력한 값은 양식에 그대로 둔다. 최신 내용을 확인하기 전에는 다시 저장하지 못한다(같은 사유로 다시 거절된다)
+      plFormErr(plEsc(e.msg.replace(/\s*새로 고침한 뒤 다시 저장해 주세요\.?/,''))+' 입력한 값은 그대로 두었습니다.<br><button class="btn btn-secondary" id="f_latest" onclick="plShowLatest(\''+plEsc(id)+'\')">최신 내용 보기</button>');
+      plSaveState(true,'최신 내용을 확인한 뒤 저장할 수 있습니다');
+    }else{ plFormErr(plEsc(dbErrText(e))); plSaveState(false,''); }
+    return;
+  }
+  plSaveState(false,'');
+  closeForm();
+  await afterSave(res,status,targetStatus?`${status} 전환 완료 ✓`:'저장 완료 ✓');
+}
+// 저장 뒤 처리: 목록 다시 읽기 → 포기·실주의 청구 일정(관리자는 바로 정리, 직원은 대기 목록 안내) → 수주의 청구 스케줄 안내
+async function afterSave(res,status,successMsg){
+  toast(successMsg);
+  await loadOpps();
+  const plId=res&&res.pipeline_id;
+  if(['포기','실주'].includes(status)){
+    if(res&&res.followup){
+      // 설계서 D2: 직원은 상태만 전환한다. 청구 일정(구글 시트)의 정리는 대기 목록에 올라가 대표가 대시보드 알림에서 확인한 뒤 실행한다
+      plNotice(`${status}(으)로 전환했습니다. 미발행 청구 일정의 정리는 대표 확인 후 처리됩니다(자금 후속 처리 대기 등록).`);
+    }else if(authIsAdmin()){
+      try{
+        const c=await dbCleanupSchedules(plId,status);
+        if(!c.ok) toast(c.msg,true);
+        else if(c.delR||c.delC) toast(`계획 스케줄 삭제 완료 — 매출 ${c.delR}·매입 ${c.delC}건 ✓`);
+      }catch(e){ toast('스케줄 정리 오류: '+e.message,true); }
     }
-  } else {
-    // 신규
-    const maxNum=opps.reduce((m,o)=>{ const n=parseInt((o.pipeline_id||'').replace(/\D/g,'').slice(-3))||0; return Math.max(m,n); },0);
-    opps.push({
-      pipeline_id:`PL-2026-${String(maxNum+1).padStart(3,'0')}`,
-      opportunity:name, client,
-      end_client:document.getElementById('f_end_client').value,
-      probability:probFor(status),
-      contract_amount:String(amount||''),
-      expected_start:document.getElementById('f_start').value,
-      expected_end:document.getElementById('f_end').value,
-      payment_cycle:document.getElementById('f_payment').value,
-      biz_type:document.getElementById('f_biz_type').value,
-      status, memo,
-      created_at:today
-    });
+    return;
   }
-
-  const ok=await saveAll(targetStatus?`${status} 전환 완료 ✓`:'저장 완료 ✓');
-  if(!ok){ opps=snapshot; renderFilter(); renderList(); }
-  if(ok&&id){
-    try{
-      const before=snapshot.find(x=>x.pipeline_id===id);
-      const after=opps.find(x=>x.pipeline_id===id);
-      if(before&&after){
-        const fields=[['contract_amount','계약금액'],['expected_start','시작일'],['expected_end','종료일'],['probability','확도'],['status','상태']];
-        const chg=fields.filter(([k])=>String(before[k]||'')!==String(after[k]||''));
-        if(chg.length){
-          const reason=prompt('변경 사유를 입력하세요 (선택, 이력에 기록됩니다):')||'';
-          await logHistory(chg.map(([k,label])=>({pl:id,target:label,old:before[k]||'',newv:after[k]||'',reason,source:'pipeline'})));
-        } }
-    }catch(e){}
-  }
-  if(ok && ['포기','실주'].includes(status)){ // v2.4: 포기·실주 전환 시 미발행 계획 스케줄 삭제(발행·완료 건 보존)
-    const plId2=id||opps[opps.length-1].pipeline_id;
-    await cleanupSchedules(plId2,status);
-    // v2.9.68(사용자 지적 — 데이터 무결성): 포기·실주 전환 시 ensureProject()가 호출되지 않아
-    // 이미 연결된 S03_PROJECT 행의 status가 과거 값("수주" 등)에 영구히 멈춰 있던 결함.
-    // 새 프로젝트를 만들지는 않고(포기된 기회에 프로젝트를 새로 만들 이유가 없음), 이미 연결된
-    // 프로젝트 행이 있을 때만 그 status를 파이프라인과 동일하게 맞춘다.
-    await syncProjectStatusOnAbandon(plId2,status);
-  }
-  if(ok && ['확정','수주','계약','종료'].includes(status)){  // v1.2(#7): 확정 단계부터 프로젝트 생성
-    const plId=id||opps[opps.length-1].pipeline_id;
-    await ensureProject(plId,status);
-  }
-  btn.disabled=false; btn.textContent='저장하기';
-  if(ok) closeForm();
-}
-
-async function saveAll(successMsg){
-  const header=['pipeline_id','opportunity','client','end_client','probability','contract_amount','expected_start','expected_end','payment_cycle','status','memo','created_at','biz_type'];
-  opps=dedupe(opps,'pipeline_id'); // PK 무결성 규칙
-  // v3.5.1(#9): 저장 직전에 시트를 다시 읽는다 — 이 화면을 연 뒤 다른 곳(의뢰→사업기회 승격 등)이 추가한 행이 전체 덮어쓰기로 사라지는 것을 막는다
-  try{
-    const fresh=toObj(await fetchSheet(...R.S01)).filter(o=>o.pipeline_id);
-    const added=fresh.filter(o=>!knownPl.has(o.pipeline_id));
-    if(added.length&&!confirm(`이 화면을 연 뒤 사업기회 ${added.length}건이 다른 곳에서 추가되었습니다.\n그대로 저장하면 그 ${added.length}건이 사라집니다.\n\n확인 = 그래도 저장 / 취소 = 저장 중단(새로고침 후 다시 작업)`)) return false;
-  }catch(e){ toast('사업기회 시트를 다시 읽지 못해 저장을 중단했습니다',true); return false; }
-  const rows=rowsFor(header,opps);
-  const ok=await clearAndWrite(...W.S01,[header,...rows]);
-  if(ok){ knownPl=new Set(opps.map(o=>o.pipeline_id)); toast(successMsg); renderFilter(); renderList(); }
-  else toast('저장 실패. 로그인 상태를 확인하세요',true);
-  return ok;
-}
-
-// S03 자동생성·동기화 (v2.2 §3)
-
-// v2.4: 포기·실주 전환 시 계획 스케줄 정리 — 미발행 매출·미수취 매입만 삭제, 이력 기록
-async function cleanupSchedules(plId,status){
- try{
-  const [prR,rvR,csR]=await Promise.all([fetchSheet(...R.S03),fetchSheet(...R.S04),fetchSheet(...R.S05)]);
-  const set=new Set(toObj(prR).filter(p=>p.pipeline_id===plId).map(p=>p.project_id));
-  if(!set.size) return;
-  const rv=toObj(rvR).filter(r=>r.revenue_id), cs=toObj(csR).filter(c=>c.cost_id);
-  const delR=rv.filter(r=>set.has(r.project_id)&&!r.invoice_date&&r.is_received!=='Y');
-  const delC=cs.filter(c=>set.has(c.project_id)&&!c.invoice_date&&!c.pay_actual_date);
-  if(!delR.length&&!delC.length) return;
-  if(!confirm(`${status} 전환: 계획 스케줄을 삭제합니다.\n· 미발행 매출 ${delR.length}건 / 미수취 매입 ${delC.length}건\n(발행·수취·입금·지급 완료 건은 보존됩니다)`)) return;
-  const dR=new Set(delR.map(r=>r.revenue_id)), dC=new Set(delC.map(c=>c.cost_id));
-  const HR=HEADERS.S04, HC=HEADERS.S05;
-  const ok1=await clearAndWrite(...W.S04,[HR,...rowsFor(HR,rv.filter(r=>!dR.has(r.revenue_id)))]);
-  const ok2=await clearAndWrite(...W.S05,[HC,...rowsFor(HC,cs.filter(c=>!dC.has(c.cost_id)))]);
-  if(ok1&&ok2){
-    toast(`계획 스케줄 삭제 완료 — 매출 ${delR.length}·매입 ${delC.length}건 ✓`);
-    try{ await logHistory([{pl:plId,target:'청구 스케줄',old:`매출 ${delR.length}·매입 ${delC.length}건`,newv:'삭제',reason:status+' 전환 자동 정리',source:'pipeline'}]); }catch(e){}
-  } else toast(`스케줄 삭제 ${ok1?'':'매출 실패 '}${ok2?'':'매입 실패'} — 시트 상태를 확인하세요`,true);
- }catch(e){ toast('스케줄 정리 오류: '+e.message,true); }
-}
-
-// v2.9.68: 포기·실주 전환 시 이미 연결된 S03_PROJECT 행이 있으면 status를 동기화(없으면 아무것도
-// 하지 않음 — ensureProject()처럼 새 프로젝트를 만들지 않음). 사용자 지적: 파이프라인은 포기인데
-// 연결 프로젝트의 status 칼럼은 과거 값("수주" 등)에 멈춰 있어 데이터 정합성이 깨짐.
-async function syncProjectStatusOnAbandon(plId,status){
-  try{
-    const rows=await fetchSheet(...R.S03);
-    const header=rows[0]||['project_id','project_name','client','end_client','contract_amount','start_date','end_date','status','payment_terms','pipeline_id','memo'];
-    const prjs=toObj(rows);
-    const linked=prjs.filter(p=>p.pipeline_id===plId);
-    if(!linked.length) return; // 연결된 프로젝트가 아예 없으면(확정 전 포기 등) 동기화 대상 없음
-    if(linked.every(p=>p.status===status)) return; // 이미 일치하면 불필요한 쓰기 생략
-    linked.forEach(p=>{ p.status=status; });
-    const ok=await clearAndWrite(...W.S03,[header,...rowsFor(header,dedupe(prjs,'project_id'))]);
-    if(ok){
-      toast(`연결 프로젝트 상태를 ${status}로 동기화 ✓`);
-      try{ await logHistory(linked.map(p=>({pl:plId,target:'연결 프로젝트 상태',old:p.status,newv:status,reason:status+' 전환 자동 동기화',source:'pipeline'}))); }catch(e){}
-    } else toast('연결 프로젝트 상태 동기화 실패 — 시트 상태를 확인하세요',true);
-  }catch(e){ toast('프로젝트 상태 동기화 오류: '+e.message,true); }
-}
-
-async function ensureProject(plId,status){
-  try{
-    const o=opps.find(x=>x.pipeline_id===plId);
-    if(!o) return;
-    const rows=await fetchSheet(...R.S03);
-    const header=rows[0]||['project_id','project_name','client','end_client','contract_amount','start_date','end_date','status','payment_terms','pipeline_id','memo'];
-    const prjs=toObj(rows);
-    let p=prjs.find(x=>x.pipeline_id===plId);
-    if(p){
-      p.project_name=o.opportunity; p.client=o.client; p.end_client=o.end_client;
-      p.contract_amount=o.contract_amount; p.start_date=o.expected_start; p.end_date=o.expected_end;
-      p.status=status; p.payment_terms=o.payment_cycle;
-    } else {
-      const maxN=prjs.reduce((m,x)=>{const n=parseInt((x.project_id||'').replace(/\D/g,'').slice(-3))||0;return Math.max(m,n);},0);
-      p={project_id:`PRJ-2026-${String(maxN+1).padStart(3,'0')}`,project_name:o.opportunity,client:o.client,
-        end_client:o.end_client,contract_amount:o.contract_amount,start_date:o.expected_start,end_date:o.expected_end,
-        status,payment_terms:o.payment_cycle,pipeline_id:plId,memo:'단계 전환 자동생성'};
-      prjs.push(p);
+  if(res&&res.project_id&&['확정','수주','계약','종료'].includes(status)){
+    toast(`실행 프로젝트 ${res.project_id} 연결 완료 ✓`);
+    // 청구 스케줄 생성 안내는 세금계산서 화면 권한이 있는 사용자에게만(설계서 §5.3)
+    if(status==='수주'&&permCanView('input')){
+      let hasEst=false;
+      try{ const er=await fetchSheet(...R.S12); hasEst=toObj(er).some(e=>e.pipeline_id===plId); }catch(e){}
+      const msg=hasEst
+        ?'저장된 견적이 있습니다.\n견적 기반으로 매출·매입 청구 스케줄을 지금 생성하시겠습니까?'
+        :'청구 스케줄(세금계산서 발행·수금 계획)을 지금 생성하시겠습니까?';
+      if(confirm(msg+'\n확인 시 데이터 입력 화면으로 이동합니다.')){ location.href='input.html?gen='+plId+(hasEst?'&full=1':''); return; }
     }
-    const uniq=dedupe(prjs,'project_id');
-    const dataRows=rowsFor(header,uniq);
-    const ok=await clearAndWrite(...W.S03,[header,...dataRows]);
-    if(ok){ toast(`실행 프로젝트 ${p.project_id} 연결 완료 ✓`);
-      if(status==='수주'){
-        let hasEst=false;
-        try{ const er=await fetchSheet(...R.S12); hasEst=toObj(er).some(e=>e.pipeline_id===plId); }catch(e){}
-        const msg=hasEst
-          ?'저장된 견적이 있습니다.\n견적 기반으로 매출·매입 청구 스케줄을 지금 생성하시겠습니까?'
-          :'청구 스케줄(세금계산서 발행·수금 계획)을 지금 생성하시겠습니까?';
-        if(confirm(msg+'\n확인 시 데이터 입력 화면으로 이동합니다.')){
-          location.href='input.html?gen='+plId+(hasEst?'&full=1':''); return; } } }
-  }catch(e){ toast('S03 동기화 실패: '+e.message,true); }
-}
-async function logHistory(entries){
-  try{
-    let list=[];
-    // v3.5.1(#7): 읽기에 실패했는데(탭이 없는 경우 제외) 빈 목록으로 덮어쓰면 기존 이력이 모두 지워진다 — 읽기 실패면 기록하지 않고 알린다
-    try{const rows=await fetchSheetSafe(...R.S14);list=rows?toObj(rows):[];}catch(e){toast('변경 이력을 읽지 못해 이력 기록을 건너뛰었습니다 (기존 이력 보호)',true);return;}
-    const H=['hist_id','changed_at','pipeline_id','target','old_value','new_value','reason','source'];
-    let n=list.reduce((m,h)=>Math.max(m,parseInt((h.hist_id||'').replace(/\D/g,''))||0),0);
-    const now=kstNow16();
-    entries.forEach(e=>{n++;list.push({hist_id:'H-'+String(n).padStart(4,'0'),changed_at:now,pipeline_id:e.pl,target:e.target,old_value:String(e.old??''),new_value:String(e.newv??''),reason:e.reason||'',source:e.source});});
-    const ok=await clearAndWrite(...W.S14,[H,...dedupe(list,'hist_id').map(h=>H.map(k=>h[k]??''))]);
-    if(!ok)toast('이력 기록 실패 (S14_HISTORY 시트 확인)',true);
-    else toast('변경 이력 기록 ✓');
-  }catch(err){toast('이력 기록 실패: Google Sheets에 S14_HISTORY 시트를 추가하세요',true);}
+  }
 }
 async function showHistory(plId){
   const o=opps.find(x=>x.pipeline_id===plId);
@@ -721,7 +653,7 @@ async function showHistory(plId){
       </div>`).join('')
       :'<div style="text-align:center;padding:20px;color:var(--text3)">기록된 변경 이력이 없습니다</div>';
   }catch(e){
-    document.getElementById('histBody').innerHTML='<div style="text-align:center;padding:20px;color:var(--red)">S14_HISTORY 시트가 없습니다.<br>Google Sheets에 시트를 추가하세요.</div>';
+    document.getElementById('histBody').innerHTML='<div style="text-align:center;padding:20px;color:var(--red)">변경 이력을 읽지 못했습니다.<br>'+plEsc(e.message||'')+'</div>';
   }
 }
 window.addEventListener('load',()=>{ loadOpps(); });

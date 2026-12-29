@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>HFC 프로젝트 조회</title>
-<link rel="stylesheet" href="css/common.css?v=4.0.0">
+<link rel="stylesheet" href="css/common.css?v=4.4.0">
 <style>
   :root{--bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;--border:#E2E8F0;--text:#1A202C;--text2:#4A5568;--text3:#A0AEC0;--blue:#2563EB;--blue-lt:#EBF4FF;--green:#059669;--green-lt:#ECFDF5;--amber:#D97706;--amber-lt:#FFFBEB;--red:#DC2626;--red-lt:#FEF2F2;--nav-h:56px;--radius:12px;--shadow:0 1px 4px rgba(0,0,0,.08)}
   *{box-sizing:border-box;margin:0;padding:0}
@@ -83,6 +83,14 @@
   .pl-t td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
   .pl-t td.c{text-align:center;color:var(--text3);white-space:nowrap}
   .pl-t tr.pl-sum td{font-weight:700;border-top:2px solid var(--border)}
+  /* v4.4.0: 손익 표시 범위(설계서 D1) — 손익·청구·수금은 자금 자료(구글 시트)를 읽은 뒤에만 보인다 */
+  .fin-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);font-size:12px;color:var(--text2)}
+  .fin-bar .btn{padding:7px 14px;font-size:12px;white-space:nowrap}
+  .fin-bar .why{font-size:11px;color:var(--text3)}
+  body:not(.fin-on) .fin-only{display:none}
+  .basic-kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+  .basic-kv .box{background:var(--surface2,#F8FAFC);border-radius:8px;padding:10px}
+  .basic-kv .l{font-size:11px;color:var(--text3)}.basic-kv .v{font-size:14px;font-weight:600;margin-top:2px}
 </style>
 <style>
   .card{background:var(--surface);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow);border:1px solid var(--border);margin-bottom:12px}
@@ -113,6 +121,7 @@
 <main class="main">
 
   <!-- 목록 뷰 -->
+  <div id="finBar" class="fin-bar" style="display:none"></div>
   <div id="listView">
     <div class="chip-bar" id="chips"></div>
     <div id="prjList"><div class="empty-state" style="text-align:center;color:var(--text3);padding:30px 0;font-size:13px">불러오는 중…</div></div>
@@ -122,11 +131,12 @@
   <div id="detailView" style="display:none">
     <button onclick="backToList()" style="background:none;border:none;color:var(--blue);font-size:13px;cursor:pointer;padding:0;margin-bottom:10px">← 목록으로</button>
     <div class="card" id="dHeader"></div>
-    <div class="card"><div class="card-title">💰 손익 요약 <span style="font-size:11px;color:var(--text3);font-weight:400">계획 = 전체 일정 · 실적 = 입금·지급이 끝난 금액</span></div><div id="dProfit"></div><div id="dEstNote" style="font-size:11px;color:var(--text3);margin-top:8px;line-height:1.6"></div></div>
-    <div class="card"><div class="card-title">📅 월별 손익 <span style="font-size:11px;color:var(--text3);font-weight:400">일한 달(귀속월) 기준</span></div><div id="dMonthly" style="overflow-x:auto"></div></div>
-    <div class="card"><div class="card-title">🪙 수금 현황</div><div class="kv" id="dRecv"></div><div id="dOverdue" style="margin-top:8px"></div></div>
-    <div class="card"><div class="card-title">📤 매출 청구 스케줄</div><div style="overflow-x:auto"><table class="dtable"><thead><tr><th>월</th><th>발행예정</th><th>발행일</th><th>공급가액</th><th>VAT포함</th><th>수금예정</th><th>상태</th><th>실입금</th></tr></thead><tbody id="dRevBody"></tbody></table></div></div>
-    <div class="card"><div class="card-title">📥 매입 청구 스케줄 <span style="font-size:11px;color:var(--text3);font-weight:400">지급 대사: 수취완료 건 기준 자동 확인</span></div><div style="overflow-x:auto"><table class="dtable"><thead><tr><th>월</th><th>수취예정</th><th>수취일</th><th>공급가액</th><th>합계(VAT포함)</th><th>지급예정</th><th>상태</th><th>실지급</th></tr></thead><tbody id="dCostBody"></tbody></table></div></div>
+    <div class="card" id="dBasic" style="display:none"></div>
+    <div class="card fin-only"><div class="card-title">💰 손익 요약 <span style="font-size:11px;color:var(--text3);font-weight:400">계획 = 전체 일정 · 실적 = 입금·지급이 끝난 금액</span></div><div id="dProfit"></div><div id="dEstNote" style="font-size:11px;color:var(--text3);margin-top:8px;line-height:1.6"></div></div>
+    <div class="card fin-only"><div class="card-title">📅 월별 손익 <span style="font-size:11px;color:var(--text3);font-weight:400">일한 달(귀속월) 기준</span></div><div id="dMonthly" style="overflow-x:auto"></div></div>
+    <div class="card fin-only"><div class="card-title">🪙 수금 현황</div><div class="kv" id="dRecv"></div><div id="dOverdue" style="margin-top:8px"></div></div>
+    <div class="card fin-only"><div class="card-title">📤 매출 청구 스케줄</div><div style="overflow-x:auto"><table class="dtable"><thead><tr><th>월</th><th>발행예정</th><th>발행일</th><th>공급가액</th><th>VAT포함</th><th>수금예정</th><th>상태</th><th>실입금</th></tr></thead><tbody id="dRevBody"></tbody></table></div></div>
+    <div class="card fin-only"><div class="card-title">📥 매입 청구 스케줄 <span style="font-size:11px;color:var(--text3);font-weight:400">지급 대사: 수취완료 건 기준 자동 확인</span></div><div style="overflow-x:auto"><table class="dtable"><thead><tr><th>월</th><th>수취예정</th><th>수취일</th><th>공급가액</th><th>합계(VAT포함)</th><th>지급예정</th><th>상태</th><th>실지급</th></tr></thead><tbody id="dCostBody"></tbody></table></div></div>
     <div style="display:flex;gap:8px;margin-bottom:20px">
       <button class="link-btn" id="btnEst">📊 견적 보기</button>
       <button class="link-btn" id="btnGen">⚡ 스케줄 생성</button>
@@ -145,44 +155,68 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=4.0.0"></script>
-<script src="js/common.js?v=4.0.0"></script>
+<script src="js/schema.js?v=4.4.0"></script>
+<script src="js/common.js?v=4.4.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=4.0.0"></script>
-<script src="js/auth.js?v=4.0.0"></script>
-<script src="js/calc.js?v=4.0.0"></script>
-<script src="js/payout.js?v=4.0.0"></script>
-<script src="js/nav.js?v=4.0.0"></script>
+<script src="js/sb.js?v=4.4.0"></script>
+<script src="js/perm.js?v=4.4.0"></script>
+<script src="js/auth.js?v=4.4.0"></script>
+<script src="js/db.js?v=4.4.0"></script>
+<script src="js/calc.js?v=4.4.0"></script>
+<script src="js/payout.js?v=4.4.0"></script>
+<script src="js/nav.js?v=4.4.0"></script>
 <script>
 function wf(n){return comma(n)+'원';}
 const SC={'수주':['#ECFDF5','#059669'],'계약':['#F0FDFA','#0D9488'],'종료':['#F1F5F9','#64748B']};
 let pipelines=[],prjs=[],s04=[],s05=[],s15=[],est=[],curFilter='전체',curPrj=null,curPl=null;
 
+// v4.4.0(Phase 2 설계서 §5.3, 결정 D1): 사업기회 · 프로젝트 · 견적은 DB 에서 읽는다(구글 로그인 없이 열린다).
+// 손익(매출 · 원가 · 이익)과 청구 · 수금 내역은 자금 자료(구글 시트 S04 · S05 · S15)에 있으므로 관리자에게만 보이고, 구글 연결이 된 뒤에 읽는다.
+// 직원에게는 계약 정보와 견적 기준 금액만 보인다.
+let finOn=false;
+function finBar(){
+  const el=document.getElementById('finBar');
+  if(finOn){ el.style.display='none'; return; }
+  el.style.display='flex';
+  el.innerHTML=authIsAdmin()
+    ?'<button class="btn btn-primary" id="btnFin" onclick="loadFin()">손익 보기</button><span class="why">구글 연결 후 표시합니다(청구 · 지급 자료가 구글 시트에 있는 동안).</span>'
+    :'<span>계약 정보와 견적 기준 금액을 표시합니다.</span><span class="why">손익과 청구 · 수금 내역은 관리자에게만 표시됩니다.</span>';
+}
+async function loadFin(){
+  const b=document.getElementById('btnFin'); if(b){ b.disabled=true; b.textContent='불러오는 중…'; }
+  try{
+    const [rvR,csR,poR]=await Promise.all([fetchSheet(...R.S04),fetchSheet(...R.S05),fetchSheetSafe(...R.S15).catch(()=>null)]);
+    s04=dedupe(toObj(rvR).filter(r=>r.revenue_id),'revenue_id');
+    s05=dedupe(toObj(csR).filter(c=>c.cost_id),'cost_id');
+    s15=poR?toObj(poR).filter(r=>r.payout_id):[];
+    finOn=true; document.body.classList.add('fin-on'); finBar();
+    if(document.getElementById('detailView').style.display!=='none'&&curPrj) openDetail(curPrj.project_id); else renderList();
+  }catch(e){ toast('손익 자료를 읽지 못했습니다: '+e.message,true); if(b){ b.disabled=false; b.textContent='손익 보기'; } }
+}
 async function loadAll(){
  try{
-  const [plR,prR,rvR,csR,esR,s10R,poR]=await Promise.all([
-    fetchSheet(...R.S01),fetchSheet(...R.S03),
-    fetchSheet(...R.S04),fetchSheet(...R.S05),
-    fetchSheet(...R.S12).catch(()=>[]),fetchSheet(...R.S10).catch(()=>[]),fetchSheetSafe(...R.S15).catch(()=>null)]);
-  calcApplySettings(toObj(s10R));
+  const [plR,prR,esR,calcRows]=await Promise.all([
+    fetchSheet(...R.S01),fetchSheet(...R.S03),fetchSheet(...R.S12),dbCalcRows()]);
+  calcApplySettings(calcRows);
   pipelines=toObj(plR);
   const okPl=new Set(pipelines.filter(p=>['수주','계약','종료'].includes(p.status)).map(p=>p.pipeline_id));
   prjs=dedupe(toObj(prR).filter(p=>okPl.has(p.pipeline_id)),'project_id');
-  s04=dedupe(toObj(rvR).filter(r=>r.revenue_id),'revenue_id');
-  s05=dedupe(toObj(csR).filter(c=>c.cost_id),'cost_id');
   est=toObj(esR).filter(e=>e.estimate_id);
-  s15=poR?toObj(poR).filter(r=>r.payout_id):[];
   document.getElementById('hdrRight').textContent=`재무 대상 ${prjs.length}개`;
-  renderChips(); 
+  finBar(); renderChips();
   const q=new URLSearchParams(location.search).get('pid');
   if(q){
     const t=prjs.find(p=>p.project_id===q||p.pipeline_id===q);
-    if(t){openDetail(t.project_id);return;}
-    toast('해당 프로젝트('+q+')를 찾을 수 없습니다',true);
-  }
-  renderList();
- }catch(e){toast('로드 실패: '+e.message,true);}
+    if(t) openDetail(t.project_id); else { toast('해당 프로젝트('+q+')를 찾을 수 없습니다',true); renderList(); }
+  } else renderList();
+  // 관리자가 이미 구글에 연결되어 있으면 손익을 바로 읽는다(연결 창을 새로 띄우지 않는다)
+  if(authIsAdmin()&&typeof gOk==='function'&&gOk()) await loadFin();
+ }catch(e){
+  document.getElementById('prjList').innerHTML=`<div style="text-align:center;color:var(--red);padding:30px 0;font-size:13px">프로젝트를 읽지 못했습니다<br><span style="font-size:11px">${String(e.message||e).replace(/</g,'&lt;')}</span></div>`;
+ }
 }
+// 견적 기준 금액(직원에게 보이는 범위) — 손익 계산과 같은 함수(poProjectPnL)에서 견적 합계만 쓴다
+function estOf(p){ const pn=poProjectPnL(p,{revs:[],costs:[],payouts:[],est}); return {has:pn.hasItems,sell:pn.estSell,buy:pn.estBuy,n:est.filter(e=>e.pipeline_id===p.pipeline_id&&e.comp_type!=='_EMPTY').length}; }
 function renderChips(){
   const sts=['전체','수주','계약','종료'];
   document.getElementById('chips').innerHTML=sts.map(s=>{
@@ -208,10 +242,10 @@ function renderList(){
         <b style="font-size:14px">${p.project_name||p.project_id}</b>
         <span style="font-size:11px;padding:3px 10px;border-radius:10px;background:${bg};color:${fg};font-weight:600">${pl.status||'-'}</span></div>
       <div style="font-size:11px;color:var(--text3);margin-top:3px">${p.project_id} · ${p.client||''} · ${p.start_date||''}~${p.end_date||''} · ${pl.biz_type||''}</div>
-      <div class="gauge"><div style="width:${pct}%"></div></div>
-      <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text2)">
+      ${finOn?`<div class="gauge"><div style="width:${pct}%"></div></div>`:''}
+      <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text2);${finOn?'':'margin-top:8px'}">
         <span>계약 <b>${comma(p.contract_amount)}원</b></span>
-        <span>수금률 <b style="color:var(--green)">${pct}%</b>${od?` · <b style="color:var(--red)">미수 ${od}건</b>`:''}</span></div>
+        ${finOn?`<span>수금률 <b style="color:var(--green)">${pct}%</b>${od?` · <b style="color:var(--red)">미수 ${od}건</b>`:''}</span>`:(e=>`<span>견적 기준 <b>${e.has?comma(e.sell)+'원':'견적 없음'}</b></span>`)(estOf(p))}</div>
     </div>`;}).join(''):'<div style="text-align:center;color:var(--text3);padding:30px 0;font-size:13px">해당 상태의 프로젝트가 없습니다</div>';
 }
 function backToList(){document.getElementById('detailView').style.display='none';document.getElementById('listView').style.display='block';
@@ -231,6 +265,27 @@ function openDetail(pid){
       ${curPrj.client||''}${curPrj.end_client?' → '+curPrj.end_client:''}<br>
       ${curPl.biz_type||'─'} · 지급조건 ${curPl.payment_cycle||'─'} · ${curPrj.start_date}~${curPrj.end_date}<br>
       <span style="color:var(--text3)">${pid} · 사업기회 <a href="pipeline.html?pid=${curPrj.pipeline_id}" style="color:var(--blue);text-decoration:none">${curPrj.pipeline_id||'─'} ↗</a></span></div>`;
+  document.getElementById('btnEst').onclick=()=>location.href='estimate.html?pid='+curPrj.pipeline_id;
+  document.getElementById('btnGen').onclick=()=>location.href='input.html?gen='+curPrj.pipeline_id+'&full=1';
+  document.getElementById('btnChg').onclick=()=>location.href='change.html?project='+encodeURIComponent(curPrj.project_id);
+  // 스케줄 생성 · 프로젝트 변경은 그 화면의 권한이 있는 사용자에게만 보인다(자금 묶음)
+  document.getElementById('btnGen').style.display=permCanView('input')?'':'none';
+  document.getElementById('btnChg').style.display=permCanView('change')?'':'none';
+  const basic=document.getElementById('dBasic');
+  if(!finOn){
+    const e=estOf(curPrj);
+    basic.style.display='block';
+    basic.innerHTML=`<div class="card-title">📄 계약 정보 · 견적 기준 금액</div>
+      <div class="basic-kv">
+        <div class="box"><div class="l">계약금액 (공급가)</div><div class="v">${wf(curPrj.contract_amount)}</div></div>
+        <div class="box"><div class="l">견적 매출 합계</div><div class="v">${e.has?wf(e.sell):'견적 없음'}</div></div>
+        <div class="box"><div class="l">견적 매입 합계</div><div class="v">${e.has?wf(e.buy):'─'}</div></div>
+        <div class="box"><div class="l">기간</div><div class="v" style="font-size:13px">${curPrj.start_date||'─'} ~ ${curPrj.end_date||'─'}</div></div>
+      </div>
+      <div style="font-size:11px;color:var(--text3);margin-top:8px">${e.has?`견적 ${e.n}개 항목 기준입니다. `:''}${authIsAdmin()?'손익은 위의 「손익 보기」를 선택하면 표시됩니다.':'손익(매출 · 원가 · 이익)과 청구 · 수금 내역은 관리자에게만 표시됩니다.'}</div>`;
+    return;
+  }
+  basic.style.display='none';
   const rv=revOf(pid).sort((a,b)=>(a.year_month||'').localeCompare(b.year_month||''));
   const cs=costOf(pid).sort((a,b)=>(a.year_month||'').localeCompare(b.year_month||''));
   // v3.17.3: 손익은 poProjectPnL 한 곳에서 계산(프로젝트 손익 개정 설계서 v0.1) — 세금계산서 매입 + 사업소득·급여·기타경비
@@ -291,9 +346,6 @@ function openDetail(pid){
       <td style="text-align:right">${comma(amt)}</td><td style="text-align:right">${comma(vatTot)}</td>
       <td>${c.payment_date||'─'}</td><td style="color:${st[1]};font-weight:600">${st[0]}</td><td>${c.pay_actual_date||'─'}</td></tr>`;}).join('')
     :'<tr><td colspan="8" style="color:var(--text3);text-align:center;padding:14px 0">매입 스케줄 없음</td></tr>';
-  document.getElementById('btnEst').onclick=()=>location.href='estimate.html?pid='+curPrj.pipeline_id;
-  document.getElementById('btnGen').onclick=()=>location.href='input.html?gen='+curPrj.pipeline_id+'&full=1';
-  document.getElementById('btnChg').onclick=()=>location.href='change.html?project='+encodeURIComponent(curPrj.project_id);
 }
 async function showHist(){
   document.getElementById('histBody').innerHTML='<div style="text-align:center;padding:20px;color:var(--text3)">불러오는 중…</div>';
@@ -307,7 +359,7 @@ async function showHist(){
         <div>${histVal(h.old_value)||'(없음)'} → <b style="color:var(--blue)">${histVal(h.new_value)||'(없음)'}</b></div>
         ${h.reason?`<div style="color:var(--text3);font-size:11px">사유: ${h.reason}</div>`:''}</div>`).join('')
       :'<div style="text-align:center;padding:20px;color:var(--text3)">기록된 변경 이력이 없습니다</div>';
-  }catch(e){document.getElementById('histBody').innerHTML='<div style="text-align:center;padding:20px;color:var(--red)">S14_HISTORY 시트가 없습니다</div>';}
+  }catch(e){document.getElementById('histBody').innerHTML='<div style="text-align:center;padding:20px;color:var(--red)">변경 이력을 읽지 못했습니다<br>'+String(e.message||e).replace(/</g,'&lt;')+'</div>';}
 }
 window.addEventListener('load',loadAll);
 </script>

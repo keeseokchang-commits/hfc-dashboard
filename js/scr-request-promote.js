@@ -1,6 +1,7 @@
 // HFC scr-request-promote.js v2.9.111 — STF-SCR-02 의뢰 상세: 사업기회 승격 · 견적에 반영 (개발 단계 ④-2, 사용자 승인 2026-10-21)
 // 근거: 통합 설계서 v0.9 §3.3 불변식·§기존 시스템 연결(S01), §5.4 마진·재무 연결(S12).
-// 쓰는 탭: S32.pipeline_id(수정, CMN-01) · S01 사업기회(새 행 추가) · S12 견적(새 행 추가). 기존 S01·S12 행은 바꾸지 않는다.
+// 쓰는 곳: S32.pipeline_id(수정, CMN-01) · 사업기회(새 행 추가) · 견적(새 행 추가). 기존 사업기회·견적 행은 바꾸지 않는다.
+// v4.4.0(Phase 2 설계서 §5.2): 사업기회·견적은 DB 에 기록한다(DB 함수 sales_pipeline_save · sales_estimate_append, 번호는 DB 발급). 의뢰(S32)는 종전대로 시트.
 // 정한 것(2026-10-21 승인한 기본값):
 //   · 승격은 인터뷰 이후(인터뷰·선정·계약) 사용자가 누르는 한 번의 동작. 이미 연결된 의뢰는 다시 만들지 않는다.
 //   · 새 사업기회: 계약금액 비움 · 상태 '기회' · 유형 '인력공급' · 확도 비움(0%로 집계되어 예상 매출에 섞이지 않음) · 이름=고객명(알면) 또는 별칭(고칠 수 있음).
@@ -103,16 +104,12 @@ async function doPromote(){
       if(fresh.tabs.S32.rows.some(r=>r.request_id!==REQ.request_id&&String(r.pipeline_id||'').trim()===pid)){ msg.textContent='그 사업기회는 방금 다른 의뢰에 연결되었습니다. 다시 선택해 주세요.'; return; }
     }else{
       const name=prmQ('prmName').value.trim(); if(!name){ prmQ('prmNameErr').textContent='사업기회 이름을 입력해 주세요.'; return; }
-      let rows; try{ rows=await fetchSheet(...R.S01); }catch(e){ msg.textContent='사업기회 목록을 읽지 못해 중단했습니다.'; return; }
-      const header=(rows[0]||[]).map(String); if(!header.includes('pipeline_id')){ msg.textContent='사업기회 시트의 머리글을 읽지 못해 중단했습니다.'; return; }
-      const opps=toObj(rows);
-      const maxNum=opps.reduce((m,o)=>{ const n=parseInt(String(o.pipeline_id||'').replace(/\D/g,'').slice(-3),10)||0; return Math.max(m,n); },0);
-      pid=`PL-${hrToday().slice(0,4)}-${String(maxNum+1).padStart(3,'0')}`;
-      const rec={pipeline_id:pid,opportunity:name,client:prmQ('prmClient').value.trim(),end_client:prmQ('prmEndClient').value.trim(),probability:'',contract_amount:'',
+      // v4.4.0: 사업기회는 DB 에 등록한다. 번호는 DB 가 발급한다(일련번호는 이어서, 연도는 등록 연도) — 동시에 등록해도 같은 번호가 나오지 않는다.
+      const rec={pipeline_id:'',opportunity:name,client:prmQ('prmClient').value.trim(),end_client:prmQ('prmEndClient').value.trim(),probability:'',contract_amount:'',
         expected_start:prmQ('prmStart').value,expected_end:prmQ('prmEnd').value,payment_cycle:'',status:'기회',memo:`의뢰 ${REQ.request_id} 에서 승격`,created_at:hrToday(),biz_type:'인력공급'};
-      const url=`${HR_API}/values/${encodeURIComponent(R.S01[0]+'!A:M')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`;
-      const r=await hrSend('POST',url,{values:rowsFor(header,[rec])});
-      if(!r.ok){ msg.textContent=HR_MSG.write; return; }
+      try{ const res=await dbRpc('sales_pipeline_save',{p_row:rec,p_expected:null,p_hist:[]}); pid=res.pipeline_id; }
+      catch(e){ msg.textContent=dbErrText(e); return; }
+      if(!pid){ msg.textContent='사업기회 번호를 받지 못해 중단했습니다. 사업기회 화면에서 등록 여부를 확인해 주세요.'; return; }
       created=true;
     }
     const u=await hrUpdate('S32',REQ.request_id,{pipeline_id:pid},{readUpdatedAt:REQ.updated_at});
@@ -150,7 +147,7 @@ async function openEstimatePanel(){
     <div class="hr-help" style="margin:6px 0">선정·계약 단계의 후보만 새 행으로 추가합니다. 이미 있는 견적 행은 바꾸지 않고, 같은 이름이 이미 있으면 건너뜁니다. 일할 계산은 설정의 기본 규칙을 따르며 견적 화면에서 바꿀 수 있습니다.</div>
     <div style="overflow-x:auto"><table class="hr-table"><thead><tr><th></th><th>후보</th><th>매출 단가</th><th>매입 단가</th><th>기간</th><th>M/M</th><th>총 매출(원)</th><th>비고</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>
     ${noPeriod?'<div class="hr-notice warn" style="margin-top:6px">의뢰에 투입 시기나 기간(개월)이 없는 행은 기간 없이 추가됩니다. 견적 화면에서 기간을 입력해 주세요.</div>':''}
-    <div class="hr-notice warn" style="margin-top:6px">견적 화면을 이미 열어 두었다면 저장 전에 새로고침해 주세요. (열어 둔 화면에서 저장하면 여기서 추가한 행이 사라질 수 있습니다.)</div>
+    <div class="hr-notice warn" style="margin-top:6px">견적 화면을 이미 열어 두었다면 새로고침해 주세요. 열어 둔 화면에서 저장하면 「다른 사용자가 먼저 저장했습니다」로 거절됩니다.</div>
     <div class="hr-row" style="margin-top:10px"><button class="btn btn-primary btn-sm" id="prmEstDo" onclick="doEstimate()">견적에 추가</button><button class="btn btn-secondary btn-sm" onclick="prmClose()">닫기</button></div>
     <div class="hr-err" id="prmMsg" style="margin-top:6px"></div>`;
 }
@@ -159,18 +156,16 @@ async function doEstimate(){
     const msg=prmQ('prmMsg'); msg.textContent='';
     const picked=[...document.querySelectorAll('.prmChk:checked')].map(c=>PRM_EST.items.find(x=>String(x.i)===c.dataset.i)).filter(Boolean);
     if(!picked.length){ msg.textContent='추가할 후보를 선택해 주세요.'; return; }
-    let rows; try{ rows=await fetchSheet(...R.S12); }catch(e){ msg.textContent='견적 시트를 읽지 못해 중단했습니다.'; return; }
-    const header=(rows[0]||[]).map(String); if(!header.includes('estimate_id')){ msg.textContent='견적 시트의 머리글을 읽지 못해 중단했습니다.'; return; }
+    let rows; try{ rows=await fetchSheet(...R.S12); }catch(e){ msg.textContent='견적을 읽지 못해 중단했습니다. '+(e.message||''); return; }
     const cur=toObj(rows).filter(e=>e.estimate_id);
     const have=new Set(cur.filter(e=>e.pipeline_id===PRM_EST.pid&&e.comp_type==='인건비').map(e=>e.item_name));
     const todo=picked.filter(it=>!have.has(it.name));
     if(!todo.length){ msg.textContent='선택한 후보가 이미 견적에 있습니다.'; return; }
-    let n=cur.reduce((m,e)=>Math.max(m,parseInt(String(e.estimate_id).replace(/\D/g,'').slice(-3),10)||0),0);
-    const today=hrToday(), yr=today.slice(0,4);
-    const recs=todo.map(it=>{ n++; return {...it.row,estimate_id:`EST-${yr}-${String(n).padStart(3,'0')}`,pipeline_id:PRM_EST.pid,created_at:today}; });
-    const url=`${HR_API}/values/${encodeURIComponent(R.S12[0]+'!A:W')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`;
-    const r=await hrSend('POST',url,{values:rowsFor(header,recs)});
-    if(!r.ok){ msg.textContent=HR_MSG.write; return; }
+    // v4.4.0: 견적 행은 DB 에 추가한다(번호는 DB 가 발급). 기존 견적 행은 바꾸지 않는다.
+    const today=hrToday();
+    const recs=todo.map(it=>({...dbRowFor('S12',{...it.row,created_at:today}),estimate_id:'',pipeline_id:PRM_EST.pid}));
+    try{ await dbRpc('sales_estimate_append',{p_pipeline_id:PRM_EST.pid,p_rows:recs}); }
+    catch(e){ msg.textContent=dbErrText(e); return; }
     const skipped=picked.length-todo.length;
     toast(`✓ 견적에 ${todo.length}건을 추가했습니다`+(skipped?` (이미 있는 ${skipped}건 제외)`:''));
     prmQ('promotePanel').innerHTML=`<div class="hr-notice ok">견적에 ${todo.length}건을 추가했습니다. <a href="estimate.html?pid=${encodeURIComponent(PRM_EST.pid)}" style="color:inherit;font-weight:600">견적 화면에서 확인</a></div>`;

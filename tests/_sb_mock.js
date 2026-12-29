@@ -1,8 +1,9 @@
 // tests/_sb_mock.js — Supabase 모의(playwright 경로 가로채기). 실제 연결 라이브러리(@supabase/supabase-js UMD)를 그대로 쓰고
-// 서버 응답만 모의한다: 로그인(auth/v1), 표 조회·변경(rest/v1, 접근 규칙을 간이로 흉내), 서버 기능(functions/v1/user-admin 은 실제 소스의 handle 을 실행).
+// 서버 응답만 모의한다: 로그인(auth/v1), 표 조회·변경(rest/v1, 접근 규칙을 간이로 흉내), 서버 기능(functions/v1/user-admin·backup 은 실제 소스의 handle 을 실행, backup 의 구글 시트는 tests/_gs_fake.js 모의).
 // 사용: NODE_PATH=<@supabase/supabase-js 가 설치된 node_modules> — UMD 파일 위치는 SB_UMD 환경 값 또는 NODE_PATH 에서 찾는다.
 const fs=require('fs'),path=require('path'),os=require('os');
 const SB_TEST_URL='https://test.supabase.co';
+const {newGoogle}=require('./_gs_fake');
 const ROOT=path.join(__dirname,'..');
 function umdPath(){
   if(process.env.SB_UMD) return process.env.SB_UMD;
@@ -10,7 +11,17 @@ function umdPath(){
   throw new Error('@supabase/supabase-js UMD 파일을 찾지 못했습니다(SB_UMD 또는 NODE_PATH 지정)');
 }
 const UID={admin:'00000000-0000-4000-8000-00000000000a',sales:'00000000-0000-4000-8000-00000000000b',hr:'00000000-0000-4000-8000-00000000000c',off:'00000000-0000-4000-8000-00000000000d',fresh:'00000000-0000-4000-8000-00000000000e'};
+// 화면 묶음·화면·역할별 권한의 초기 값은 db/*.sql 에서 읽는다(시험용 값을 따로 적지 않는다 — SQL 이 바뀌면 시험도 따라간다).
+function seedFromSql(){
+  const sql=fs.readdirSync(path.join(ROOT,'db')).filter(f=>f.endsWith('.sql')).sort().map(f=>fs.readFileSync(path.join(ROOT,'db',f),'utf8')).join('\n');
+  const groups=[...sql.matchAll(/\('(G-[A-Z]+)','([^']*)',(true|false),(\d+)\)/g)].map(m=>({group_code:m[1],group_name:m[2],is_fixed:m[3]==='true',sort:+m[4]}));
+  const screens=[...sql.matchAll(/\('([a-z_]+)','([^']*)','(G-[A-Z]+)','(sheet|db)'\)/g)].map(m=>({screen_code:m[1],screen_name:m[2],group_code:m[3],data_source:m[4]}));
+  const perms=[...sql.matchAll(/\('([A-Z]+)','(G-[A-Z]+)','([NVE])','초기 값'\)/g)].map(m=>({role_code:m[1],group_code:m[2],perm_level:m[3],updated_at:'2026-12-01T00:00:00Z',updated_by:'초기 값'}));
+  const bk=[...sql.matchAll(/\('((?:app|sales)_[a-z_]+)',(\d+)\)/g)].map(m=>({table_name:m[1],sort:+m[2]})).sort((a,b)=>a.sort-b.sort);   // db/004 백업 대상 목록
+  return {groups,screens,perms,bk};
+}
 function newState(){
+  const seed=seedFromSql();
   const u=(id,login,name,role,o={})=>({user_id:id,login_id:login,user_name:name,role_code:role,is_active:true,must_change_pw:false,memo:'',created_at:'2026-12-01T00:00:00Z',updated_at:'2026-12-01T00:00:00Z',deactivated_at:null,...o});
   return {
     auth:[{id:UID.admin,email:'ceo01@hfc.internal',password:'adminpass2026',banned:false},{id:UID.sales,email:'hong01@hfc.internal',password:'salespass2026',banned:false},
@@ -18,11 +29,46 @@ function newState(){
           {id:UID.fresh,email:'new04@hfc.internal',password:'TempPass2345',banned:false}],
     t:{app_user:[u(UID.admin,'ceo01','대표','ADMIN'),u(UID.sales,'hong01','홍길동','SALES'),u(UID.hr,'kim02','김영희','HR'),u(UID.off,'lee03','이철수','MGMT',{is_active:false}),u(UID.fresh,'new04','신입','SALES',{must_change_pw:true})],
        app_role:[{role_code:'ADMIN',role_name:'관리자',is_system:true,is_active:true,sort:1},{role_code:'SALES',role_name:'영업',is_system:false,is_active:true,sort:2},{role_code:'HR',role_name:'인사',is_system:false,is_active:true,sort:3},{role_code:'MGMT',role_name:'경영지원',is_system:false,is_active:true,sort:4}],
-       app_setting:[{setting_key:'lock_minutes',setting_value:'10',updated_at:''}],
+       app_setting:[{setting_key:'lock_minutes',setting_value:'10',updated_at:''},{setting_key:'backup_last_at',setting_value:'',updated_at:''},{setting_key:'backup_last_result',setting_value:'',updated_at:''},
+                    {setting_key:'sales_source',setting_value:'sheet',updated_at:''},{setting_key:'sales_migrate_last',setting_value:'',updated_at:''},{setting_key:'sales_compare_last',setting_value:'',updated_at:''},
+                    {setting_key:'sales_cutover_last',setting_value:'',updated_at:''},...['mm_round_digit','mm_mode','cut_unit','cut_mode','lab_ins_ei_rate','lab_ins_ia_rate','lab_ins_expense','lab_ins_min'].map(k=>({setting_key:'calc.'+k,setting_value:'',updated_at:''}))],   // v4.4.0 db/007   // v4.3.0 db/006
+       sales_pipeline:[],sales_project:[],sales_estimate:[],sales_history:[],sales_grade_rate:[],sales_followup:[],
+       app_backup_table:seed.bk,
+       app_screen_group:seed.groups,app_screen:seed.screens,app_role_perm:seed.perms,
        app_audit_log:[]},
-    calls:[],sessionsEnded:[],seq:0};
+    calls:[],sessionsEnded:[],seq:0,
+    google:null,bkEnv:null,bkNow:null};   // v4.2.0 서버 기능 backup: 구글 시트 모의·환경 값·현재 시각(시험이 바꿀 수 있다)
 }
 // ── 서버용(관리자) 클라이언트 모의: 서버 기능 소스가 쓰는 범위만 구현 ──
+// 표의 열 순서(모의): 행이 있으면 첫 행의 키, 없으면 알려진 열
+const BK_COLS={app_audit_log:['log_id','logged_at','actor_id','actor_name','action','target','before_value','after_value'],
+  // v4.3.0 영업 표(db/006)의 열 — 행이 없을 때 백업 탭의 열 이름 줄에 쓴다
+  sales_pipeline:['pipeline_id','opportunity','client','end_client','probability','contract_amount','expected_start','expected_end','payment_cycle','status','memo','created_at','biz_type','updated_at','updated_by'],
+  sales_project:['project_id','project_name','client','end_client','contract_amount','start_date','end_date','status','payment_terms','pipeline_id','memo','updated_at','updated_by'],
+  sales_estimate:['estimate_id','pipeline_id','comp_type','item_name','grade','grade_set_id','qty','unit_price','buy_price','amount','mm','start_date','end_date','memo','created_at','mm_round','cut_unit','cut_mode','buy_mm_round','buy_cut_unit','buy_cut_mode','mm_mode','buy_mm_mode','updated_at','updated_by'],
+  sales_history:['hist_id','changed_at','pipeline_id','target','old_value','new_value','reason','source'],
+  sales_grade_rate:['set_id','set_name','grade','sell_price','buy_price','description','is_default','updated_at','sort'],
+  sales_followup:['followup_id','pipeline_id','kind','to_status','status','requested_by','requested_at','done_by','done_at','memo']};
+// v4.3.0 DB 함수 sales_migrate_load(db/006)의 간이 모의 — 화면 시험용. 실제 SQL 의 동작은 tests/db_sales.mjs·db_migrate.mjs(PostgreSQL 엔진)가 확인한다.
+// 값은 DB 가 돌려주는 모양으로 바꿔 둔다(정수·숫자 = 숫자, 빈 날짜·빈 숫자 = null).
+const MG=require('../js/migrate.js');
+function mgLoadMock(S,data,who){
+  if(S.mgFail) return {error:{message:S.mgFail}};
+  if((S.t.app_setting.find(x=>x.setting_key==='sales_source')||{}).setting_value==='db') return {error:{message:'전환이 확정되어 이전을 다시 실행할 수 없습니다.'}};
+  const now=new Date().toISOString(), counts={};
+  for(const k of ['S01','S03','S11','S12','S14']){ if(!Array.isArray(data&&data[k])) return {error:{message:k+' 시트의 내용이 없습니다. 미리보기부터 다시 실행해 주세요.'}}; }
+  for(const k of ['S01','S03','S11','S12','S14']){ const T=MG.MG_TABS[k];
+    S.t[T.table]=data[k].map(r=>{ const o={}; BK_COLS[T.table].forEach(c=>{ if(c==='updated_at'&&k!=='S11'){ o[c]=now; return; } if(c==='updated_by'){ o[c]='데이터 이전'; return; }
+      const ty=T.types[c], v=r[c]===undefined?'':r[c]; o[c]=ty==='int'?Number(v||0):ty==='num'?(v===''?null:Number(v)):ty==='date'?(v===''?null:v):String(v); }); return o; });
+    if(k==='S11') S.t[T.table].forEach((o,i)=>{ o.sort=i+1; });   // v4.4.0: 시트의 행 순서 = 표시 순서
+    counts[k]=S.t[T.table].length; }
+  S.t.sales_followup=[];
+  const res={at:now,by:who.user_name,counts};
+  S.t.app_setting.find(x=>x.setting_key==='sales_migrate_last').setting_value=JSON.stringify(res);
+  S.t.app_audit_log.push({log_id:++S.seq,logged_at:now,actor_id:who.user_id,actor_name:who.user_name,action:'영업 데이터 이전',target:'시트 → DB',before_value:'',after_value:JSON.stringify(counts)});
+  return {data:res};
+}
+function bkCols(S,t){ const r=(S.t[t]||[])[0]; return r?Object.keys(r):(BK_COLS[t]||[]); }
 function fakeAdmin(S){
   const q=(table)=>{ const st={f:[],op:'select',val:null,single:false};
     const run=()=>{ const rows=S.t[table]||(S.t[table]=[]); const hit=r=>st.f.every(([k,v])=>String(r[k])===String(v));
@@ -32,18 +78,36 @@ function fakeAdmin(S){
     const b={select(){ return b; },eq(k,v){ st.f.push([k,v]); return b; },maybeSingle(){ st.single=true; return Promise.resolve(run()); },insert(v){ st.op='insert'; st.val=v; return b; },update(v){ st.op='update'; st.val=v; return b; },then(a,c){ return Promise.resolve(run()).then(a,c); }};
     return b; };
   return {from:q,
-    rpc:async(n,a)=>{ if(n==='app_end_sessions'){ S.sessionsEnded.push(a.p_uid); return {error:null}; } return {error:{message:'no rpc'}}; },
+    rpc:async(n,a)=>{ if(n==='app_end_sessions'){ S.sessionsEnded.push(a.p_uid); return {error:null}; }
+      // v4.2.0 백업·복원 DB 함수(db/004)의 간이 모의 — 화면 시험용. 실제 SQL 의 동작은 tests/backup_fn.mjs(PostgreSQL 엔진)가 확인한다.
+      const reg=S.t.app_backup_table||[]; const txt=v=>v===null||v===undefined?null:String(v);
+      if(n==='app_backup_list') return {data:reg.map(t=>({table_name:t.table_name,sort:t.sort,rows:(S.t[t.table_name]||[]).length})),error:null};
+      if(n==='app_backup_read'){ if(!reg.some(t=>t.table_name===a.p_table)) return {data:null,error:{message:'백업 대상 목록에 없는 표입니다: '+a.p_table}}; const rows=S.t[a.p_table]||[]; const cols=bkCols(S,a.p_table); return {data:{cols,rows:rows.map(r=>cols.map(c=>txt(r[c])))},error:null}; }
+      if(n==='app_restore_tables'){ const d=a.p_data, out={tables:{},reissue:[],removed:[]}; const next={};
+        for(const t of reg){ if(!d[t.table_name]) continue; const {cols,rows}=d[t.table_name]; const old=S.t[t.table_name]||[]; const sample=old[0]||{};
+          let objs=rows.map(r=>Object.fromEntries(cols.map((c,i)=>[c,typeof sample[c]==='boolean'?r[i]==='true':typeof sample[c]==='number'&&r[i]!==null?Number(r[i]):r[i]])));
+          if(t.table_name==='app_user'){ out.reissue=objs.filter(o=>!S.auth.some(x=>x.id===o.user_id)).map(o=>o.login_id); objs=objs.filter(o=>S.auth.some(x=>x.id===o.user_id)); out.removed=old.filter(o=>!rows.some(r=>r[cols.indexOf('user_id')]===o.user_id)).map(o=>({user_id:o.user_id,login_id:o.login_id})); }
+          next[t.table_name]=objs; out.tables[t.table_name]={backup:rows.length,restored:objs.length,deleted:0}; }
+        const users=next.app_user||S.t.app_user; if(!users.some(u=>u.role_code==='ADMIN'&&u.is_active)) return {data:null,error:{message:'복원하면 사용 중인 관리자가 한 명도 남지 않습니다. 복원을 취소했습니다.'}};
+        Object.assign(S.t,next); return {data:out,error:null}; }
+      return {error:{message:'no rpc'}}; },
     auth:{getUser:async tok=>{ const u=S.auth.find(x=>'tok-'+x.id===tok); return u?{data:{user:{id:u.id,email:u.email}},error:null}:{data:{user:null},error:{message:'invalid token'}}; },
       admin:{createUser:async({email,password})=>{ if(S.auth.some(x=>x.email===email)) return {data:{user:null},error:{message:'A user with this email address has already been registered'}}; const id='10000000-0000-4000-8000-'+String(++S.seq).padStart(12,'0'); S.auth.push({id,email,password,banned:false}); return {data:{user:{id,email}},error:null}; },
         updateUserById:async(id,a)=>{ const u=S.auth.find(x=>x.id===id); if(!u) return {error:{message:'User not found'}}; if(a.password) u.password=a.password; if(a.ban_duration) u.banned=a.ban_duration!=='none'; return {data:{user:{id}},error:null}; },
         deleteUser:async id=>{ S.auth=S.auth.filter(x=>x.id!==id); return {error:null}; }}}};
 }
-let _handle=null;
-async function fnHandle(){
-  if(_handle) return _handle;
-  const src=fs.readFileSync(path.join(ROOT,'functions/user-admin/index.js'),'utf8').replace(/^import .*$/m,'');
-  const tmp=path.join(os.tmpdir(),'hfc-user-admin-'+process.pid+'.mjs'); fs.writeFileSync(tmp,src);
-  _handle=(await import('file://'+tmp)).handle; return _handle;
+const _handle={};
+async function fnHandle(name='user-admin'){
+  if(_handle[name]) return _handle[name];
+  const src=fs.readFileSync(path.join(ROOT,'functions/'+name+'/index.js'),'utf8').replace(/^import .*$/m,'');
+  const tmp=path.join(os.tmpdir(),'hfc-'+name+'-'+process.pid+'.mjs'); fs.writeFileSync(tmp,src);
+  _handle[name]=(await import('file://'+tmp)).handle; return _handle[name];
+}
+// v4.2.0 서버 기능 backup 의 환경: 구글 시트 모의와 환경 값. 시험이 S.bkEnv 를 바꿔 「등록되지 않은 값」 상황을 만들 수 있다.
+function bkDeps(S){
+  if(!S.google) S.google=newGoogle();
+  if(!S.bkEnv) S.bkEnv={GOOGLE_SA_JSON:S.google.saJson,BACKUP_SHEET_DAILY:'DAILY',BACKUP_SHEET_WEEKLY:'WEEKLY',BACKUP_CRON_SECRET:'cron-secret-0123456789abcdef'};
+  return {admin:fakeAdmin(S),env:S.bkEnv,fetch:S.google.fetch,now:()=>S.bkNow?new Date(S.bkNow):new Date()};
 }
 const J=(route,status,body)=>route.fulfill({status,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(body)});
 const session=u=>({access_token:'tok-'+u.id,token_type:'bearer',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600*24*365,refresh_token:'ref-'+u.id,user:{id:u.id,aud:'authenticated',role:'authenticated',email:u.email,app_metadata:{},user_metadata:{},created_at:'2026-12-01T00:00:00Z'}});
@@ -67,27 +131,181 @@ async function handleRoute(route,S){
     if(!me){ await J(route,401,{msg:'invalid JWT'}); return true; }
     if(m==='PUT'){ const pw=String(body.password||''); if(pw.length<10||!/[A-Za-z]/.test(pw)||!/[0-9]/.test(pw)){ await J(route,422,{code:422,error_code:'weak_password',msg:'Password should be at least 10 characters.'}); return true; } me.password=pw; }
     await J(route,200,session(me).user); return true; }
+  if(p==='/rest/v1/rpc/sales_migrate_load'){   // v4.3.0: 관리자만(db/006)
+    if(role!=='ADMIN'){ await J(route,400,{code:'P0001',message:'관리자만 실행할 수 있습니다.'}); return true; }
+    const r=mgLoadMock(S,body&&body.p_data,row); if(r.error) await J(route,400,{code:'P0001',message:r.error.message}); else await J(route,200,r.data); return true; }
+  if(p.startsWith('/rest/v1/rpc/sales_')){   // v4.4.0: 영업 저장 함수(db/006 · db/007)의 간이 모의 — 실제 SQL 은 tests/db_sales.mjs · db_cutover.mjs 가 PostgreSQL 엔진에서 확인한다
+    const r=salesRpc(S,p.slice(13),body||{},row,role);
+    if(r.error) await J(route,r.status||400,{code:r.code||'P0001',message:r.error}); else await J(route,200,r.data); return true; }
   if(p.startsWith('/rest/v1/')){
     const table=p.slice(9); let rows=(S.t[table]||[]).map(r=>({...r}));
     // 접근 규칙 간이 모의(db/001 과 같은 뜻): app_user = 본인 또는 관리자, app_audit_log = 관리자, 그 밖 = 역할이 있는 사용자
     if(!me) rows=[]; else if(table==='app_user') rows=rows.filter(r=>r.user_id===me.id||role==='ADMIN'); else if(table==='app_audit_log') rows=role==='ADMIN'?rows:[]; else if(!role) rows=[];
-    for(const [k,v] of url.searchParams){ if(['select','order','limit'].includes(k)) continue; if(v.startsWith('eq.')) rows=rows.filter(r=>String(r[k])===v.slice(3)); }
+    else if(table.startsWith('sales_')&&role!=='ADMIN'){ const lv=g=>(S.t.app_role_perm.find(x=>x.role_code===role&&x.group_code===g)||{}).perm_level||'N'; if(!['G-SALES','G-FIN','G-DASH'].some(g=>lv(g)!=='N')) rows=[]; }   // v4.3.0 db/006 sales_can_view
+    for(const [k,v] of url.searchParams){ if(['select','order','limit','offset'].includes(k)) continue; if(v.startsWith('eq.')) rows=rows.filter(r=>String(r[k])===v.slice(3)); else if(v.startsWith('in.(')){ const set=v.slice(4,-1).split(',').map(x=>x.replace(/^"|"$/g,'')); rows=rows.filter(r=>set.includes(String(r[k]))); } }
+    // v4.1.0 권한표·역할 이름 변경(db/001 접근 규칙과 기록 트리거, db/003 역할 이름 기록과 같은 뜻)
+    if(m==='PATCH'&&(table==='app_role_perm'||table==='app_role')){
+      const log=(action,target,b,a)=>S.t.app_audit_log.push({log_id:++S.seq,logged_at:new Date().toISOString(),actor_id:me.id,actor_name:row.user_name,action,target,before_value:b,after_value:a});
+      const allowed=Object.keys(body||{}).every(k=>k===(table==='app_role_perm'?'perm_level':'role_name'));
+      if(!allowed){ await J(route,403,{message:'permission denied for table '+table}); return true; }
+      const out=[];
+      if(role==='ADMIN') rows.forEach(r=>{
+        if(table==='app_role_perm'){
+          if(r.role_code==='ADMIN'||(S.t.app_screen_group.find(g=>g.group_code===r.group_code)||{}).is_fixed) return;
+          if(!['N','V','E'].includes(body.perm_level)) return;
+          const o=S.t.app_role_perm.find(x=>x.role_code===r.role_code&&x.group_code===r.group_code);
+          if(o.perm_level!==body.perm_level){ log('권한 변경',o.role_code+' · '+o.group_code,o.perm_level,body.perm_level); o.perm_level=body.perm_level; o.updated_by=row.user_name; }
+          out.push({...o});
+        }else{
+          const o=S.t.app_role.find(x=>x.role_code===r.role_code);
+          if(o.role_name!==body.role_name){ log('역할 이름 변경',o.role_code,o.role_name,body.role_name); o.role_name=body.role_name; }
+          out.push({...o});
+        }});
+      await J(route,200,out); return true; }
     if(m==='PATCH'){ if(table==='app_setting'&&role==='ADMIN'){ rows.forEach(r=>{ const o=S.t[table].find(x=>x.setting_key===r.setting_key); Object.assign(o,body); Object.assign(r,body); }); } else rows=[]; await J(route,200,rows); return true; }
     if(m!=='GET'){ await J(route,403,{message:'permission denied for table '+table}); return true; }
-    const ord=url.searchParams.get('order'); if(ord){ const [c,d]=ord.split('.'); rows.sort((a,b)=>(a[c]>b[c]?1:a[c]<b[c]?-1:0)*(d==='desc'?-1:1)); }
+    const ord=url.searchParams.get('order'); if(ord){ const keys=ord.split(',').map(x=>x.split('.')); rows.sort((a,b)=>{ for(const [c,d] of keys){ const v=(a[c]>b[c]?1:a[c]<b[c]?-1:0)*(d==='desc'?-1:1); if(v) return v; } return 0; }); }
+    const total=rows.length;
+    const off=parseInt(url.searchParams.get('offset'),10); if(off) rows=rows.slice(off);
     const lim=parseInt(url.searchParams.get('limit'),10); if(lim) rows=rows.slice(0,lim);
+    const cap=S.maxRows||1000; if(rows.length>cap) rows=rows.slice(0,cap);   // v4.4.0: 실제 Supabase 는 한 번에 1,000행까지만 돌려준다(나누어 읽지 않는 코드를 잡는다)
     if((req.headers()['accept']||'').includes('vnd.pgrst.object')){ if(rows.length===1) await J(route,200,rows[0]); else await J(route,406,{code:'PGRST116',message:'JSON object requested, multiple (or no) rows returned',details:'The result contains '+rows.length+' rows'}); return true; }
+    if((req.headers()['prefer']||'').includes('count=exact')){ const o0=off||0; await route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*','access-control-expose-headers':'content-range','content-range':(rows.length?o0+'-'+(o0+rows.length-1):'*')+'/'+total},body:JSON.stringify(rows)}); return true; }   // v4.4.0: 전체 행 수(count=exact)
     await J(route,200,rows); return true; }
   if(p==='/functions/v1/user-admin'){
     const h=await fnHandle(); const res=await h(new Request(u,{method:'POST',headers:{Authorization:'Bearer '+tok,'Content-Type':'application/json'},body:JSON.stringify(body)}),{admin:fakeAdmin(S)});
     await route.fulfill({status:res.status,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:await res.text()}); return true; }
+  if(p==='/functions/v1/backup'){
+    if(S.bkDown){ await J(route,404,{code:'NOT_FOUND',message:'Requested function was not found'}); return true; }   // 서버 기능을 아직 등록하지 않은 상태
+    const h=await fnHandle('backup'); const res=await h(new Request(u,{method:'POST',headers:{Authorization:'Bearer '+tok,'Content-Type':'application/json'},body:JSON.stringify(body)}),bkDeps(S));
+    await route.fulfill({status:res.status,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:await res.text()}); return true; }
   await J(route,404,{message:'모의에 없는 경로 '+p}); return true;
+}
+// ── 영업 저장 함수의 간이 모의(v4.4.0) ──
+function salesRpc(S,name,a,who,role){
+  if(!who||!role) return {error:'permission denied for function '+name,code:'42501',status:403};
+  const admin=role==='ADMIN', lv=g=>admin?'E':((S.t.app_role_perm.find(x=>x.role_code===role&&x.group_code===g)||{}).perm_level||'N');
+  const canEdit=lv('G-SALES')==='E', now=()=>new Date(Date.now()+(S.seq++)).toISOString(), set=k=>S.t.app_setting.find(x=>x.setting_key===k);
+  const year=new Date(Date.now()+9*3600*1000).toISOString().slice(0,4), today=new Date(Date.now()+9*3600*1000).toISOString().slice(0,10);
+  const tail=id=>{ const m=String(id||'').match(/(\d+)$/); return m?parseInt(m[1],10):0; };
+  const last=(t,pk)=>S.t[t].reduce((m,r)=>Math.max(m,tail(r[pk])),0);
+  const fmt=(kind,n)=>kind==='H'?'H-'+String(n).padStart(4,'0'):kind+'-'+year+'-'+String(n).padStart(3,'0');
+  const conv=(key,e)=>{ const T=MG.MG_TABS[key], o={}; BK_COLS[T.table].forEach(c=>{ if(c==='updated_by'||(c==='updated_at'&&key!=='S11')||c==='sort') return; const ty=T.types[c], v=e[c]===undefined||e[c]===null?'':e[c];
+    if((ty==='int'||ty==='num')&&v!==''&&!/^-?\d+(\.\d+)?$/.test(String(v))) throw new Error('invalid input syntax for type '+(ty==='int'?'bigint':'numeric')+': "'+v+'"');
+    if(ty==='int'&&/\./.test(String(v))) throw new Error('invalid input syntax for type bigint: "'+v+'"');
+    o[c]=ty==='int'?Number(v||0):ty==='num'?(v===''?null:Number(v)):ty==='date'?(v===''?null:String(v)):String(v); }); return o; };
+  const touch=o=>{ o.updated_at=now(); o.updated_by=who.user_name; return o; };
+  const addHist=h=>{ let n=last('sales_history','hist_id'); (h||[]).forEach(x=>{ n++; S.t.sales_history.push({hist_id:fmt('H',n),changed_at:today+' 10:00',pipeline_id:x.pl||'',target:x.target||'',old_value:String(x.old??''),new_value:String(x.newv??''),reason:x.reason||'',source:x.source||''}); }); return (h||[]).length; };
+  const audit=(action,b,af)=>S.t.app_audit_log.push({log_id:++S.seq,logged_at:new Date().toISOString(),actor_id:who.user_id,actor_name:who.user_name,action,target:'화면의 영업 데이터',before_value:b,after_value:af});
+  const kst=iso=>new Date(new Date(iso).getTime()+9*3600*1000).toISOString().slice(0,16).replace('T',' ');
+  try{
+    if(S.rpcFail&&S.rpcFail[name]) return {error:S.rpcFail[name]};
+    if(S.rpcHook){ const m=S.rpcHook(name,a); if(m) return {error:m}; }   // 시험이 정한 호출만 실패시킨다
+    if(name==='sales_add_history'){ if(!canEdit) return {error:'new row violates row-level security policy for table "sales_history"',code:'42501',status:403}; return {data:addHist(a.p_hist)}; }
+    if(name==='sales_pipeline_save'){
+      if(!canEdit) return {error:'영업 화면의 수정 권한이 없습니다.',code:'PT403',status:403};
+      const e={...a.p_row}; let hist=(a.p_hist||[]).slice(), isNew=false, prjId=null, follow=false;
+      if(!e.pipeline_id){ isNew=true; e.pipeline_id=fmt('PL',last('sales_pipeline','pipeline_id')+1); if(!e.created_at) e.created_at=today; hist=hist.map(h=>h.pl?h:{...h,pl:e.pipeline_id}); }
+      else{ const cur=S.t.sales_pipeline.find(r=>r.pipeline_id===e.pipeline_id); if(!cur) return {error:'사업기회를 찾지 못했습니다: '+e.pipeline_id};
+        if(!a.p_expected||cur.updated_at!==a.p_expected) return {error:`다른 사용자가 먼저 저장했습니다. (변경자: ${cur.updated_by}, 일시: ${kst(cur.updated_at)}) 새로 고침한 뒤 다시 저장해 주세요.`,code:'PT409',status:409}; }
+      if(!MG_STATUS.includes(e.status)) return {error:'new row for relation "sales_pipeline" violates check constraint "sales_pipeline_status_check"',code:'23514'};
+      const o=touch(conv('S01',e)); const i=S.t.sales_pipeline.findIndex(r=>r.pipeline_id===o.pipeline_id); if(i>=0) S.t.sales_pipeline[i]=o; else S.t.sales_pipeline.push(o);
+      if(['확정','수주','계약','종료'].includes(e.status)){
+        let pj=S.t.sales_project.filter(r=>r.pipeline_id===o.pipeline_id).sort((x,y)=>x.project_id<y.project_id?-1:1)[0];
+        if(pj){ Object.assign(pj,{project_name:o.opportunity,client:o.client,end_client:o.end_client,contract_amount:o.contract_amount,start_date:o.expected_start,end_date:o.expected_end,status:e.status,payment_terms:o.payment_cycle}); touch(pj); prjId=pj.project_id; }
+        else{ prjId=fmt('PRJ',last('sales_project','project_id')+1); S.t.sales_project.push(touch({project_id:prjId,project_name:o.opportunity,client:o.client,end_client:o.end_client,contract_amount:o.contract_amount,start_date:o.expected_start,end_date:o.expected_end,status:e.status,payment_terms:o.payment_cycle,pipeline_id:o.pipeline_id,memo:'단계 전환 자동생성'})); }
+      }else if(['포기','실주'].includes(e.status)){
+        S.t.sales_project.filter(r=>r.pipeline_id===o.pipeline_id&&r.status!==e.status).forEach(pj=>{ hist.push({pl:o.pipeline_id,target:'연결 프로젝트 상태',old:pj.status,newv:e.status,reason:e.status+' 전환 자동 동기화',source:'pipeline'}); pj.status=e.status; touch(pj); });
+        if(!admin&&S.t.sales_project.some(r=>r.pipeline_id===o.pipeline_id)&&!S.t.sales_followup.some(f=>f.pipeline_id===o.pipeline_id&&f.status==='대기')){
+          S.t.sales_followup.push({followup_id:++S.seq,pipeline_id:o.pipeline_id,kind:'청구 일정 정리',to_status:e.status,status:'대기',requested_by:who.user_name,requested_at:new Date().toISOString(),done_by:'',done_at:null,memo:''}); follow=true; }
+      }
+      addHist(hist);
+      return {data:{pipeline_id:o.pipeline_id,is_new:isNew,project_id:prjId,followup:follow,updated_at:o.updated_at}};
+    }
+    if(name==='sales_estimate_replace'||name==='sales_estimate_append'){
+      if(!canEdit) return {error:'영업 화면의 수정 권한이 없습니다.',code:'PT403',status:403};
+      const pid=a.p_pipeline_id; if(!S.t.sales_pipeline.some(r=>r.pipeline_id===pid)) return {error:'사업기회를 찾지 못했습니다: '+pid};
+      if(name==='sales_estimate_replace'){
+        const mine=S.t.sales_estimate.filter(r=>r.pipeline_id===pid).sort((x,y)=>x.updated_at<y.updated_at?1:-1), cur=mine[0]?mine[0].updated_at:null;
+        if((cur||null)!==(a.p_expected||null)) return {error:`다른 사용자가 먼저 저장했습니다. (변경자: ${mine[0]?mine[0].updated_by:'확인하지 못했습니다'}, 일시: ${cur?kst(cur):'삭제됨'}) 새로 고침한 뒤 다시 저장해 주세요.`,code:'PT409',status:409};
+      }
+      let n=last('sales_estimate','estimate_id'); const add=(a.p_rows||[]).map(e=>{ n++; return touch(conv('S12',{...e,estimate_id:fmt('EST',n),pipeline_id:pid,created_at:e.created_at||today})); });
+      if(name==='sales_estimate_replace') S.t.sales_estimate=S.t.sales_estimate.filter(r=>r.pipeline_id!==pid);
+      S.t.sales_estimate.push(...add);
+      if(name==='sales_estimate_append') return {data:add.map(r=>r.estimate_id)};
+      addHist(a.p_hist); return {data:{pipeline_id:pid,rows:add.length,updated_at:add.length?add[add.length-1].updated_at:null}};
+    }
+    if(name==='sales_grade_rate_save'){
+      if(!admin) return {error:'관리자만 실행할 수 있습니다.',code:'PT403',status:403};
+      if(!Array.isArray(a.p_rows)||!a.p_rows.length) return {error:'저장할 단가표가 없습니다.'};
+      const rows=a.p_rows.map((e,i)=>({...conv('S11',e),sort:i+1})); if(new Set(rows.map(r=>r.set_id+'|'+r.grade)).size!==rows.length) return {error:'같은 세트에 같은 등급이 두 번 들어 있습니다.'};
+      S.t.sales_grade_rate=rows; return {data:rows.length};
+    }
+    if(name==='sales_change_apply'){
+      if(!admin) return {error:'관리자만 실행할 수 있습니다.',code:'PT403',status:403};
+      const pid=a.p_pipeline_id; if(!S.t.sales_pipeline.some(r=>r.pipeline_id===pid)) return {error:'사업기회를 찾지 못했습니다: '+pid};
+      let n=0, h=0;
+      if(a.p_estimates){ if(a.p_estimates.some(e=>!e.estimate_id)) return {error:'번호가 없는 견적 행이 있습니다.'}; if(a.p_estimates.some(e=>e.pipeline_id!==pid)) return {error:'다른 사업기회의 견적 행이 들어 있습니다'};
+        const add=a.p_estimates.map(e=>touch(conv('S12',e))); S.t.sales_estimate=S.t.sales_estimate.filter(r=>r.pipeline_id!==pid).concat(add); n=add.length; }
+      if(a.p_pipeline){ const o=touch(conv('S01',a.p_pipeline)); const i=S.t.sales_pipeline.findIndex(r=>r.pipeline_id===o.pipeline_id); S.t.sales_pipeline[i]=o; }
+      if(a.p_project){ const o=touch(conv('S03',a.p_project)); const i=S.t.sales_project.findIndex(r=>r.project_id===o.project_id); if(i<0) return {error:'프로젝트를 찾지 못했습니다: '+o.project_id}; S.t.sales_project[i]=o; }
+      if(a.p_hist) h=addHist(a.p_hist);
+      return {data:{estimates:n,history:h}};
+    }
+    if(name==='sales_followup_done'){
+      if(!admin) return {error:'관리자만 실행할 수 있습니다.',code:'PT403',status:403};
+      const f=S.t.sales_followup.find(x=>String(x.followup_id)===String(a.p_id)); if(!f) return {error:'대기 건을 찾지 못했습니다: '+a.p_id};
+      if(f.status==='완료') return {error:'이미 완료 처리된 건입니다. (처리자: '+f.done_by+')'};
+      Object.assign(f,{status:'완료',done_by:who.user_name,done_at:new Date().toISOString(),memo:a.p_memo||''}); return {data:{followup_id:f.followup_id,done_by:who.user_name}};
+    }
+    if(name==='sales_cutover'){
+      if(!admin) return {error:'관리자만 실행할 수 있습니다.'};
+      const src=set('sales_source'), parse=k=>{ try{ return JSON.parse(set(k).setting_value||'null'); }catch(e){ return null; } };
+      if(a.p_on){
+        if(src.setting_value==='db') return {error:'이미 전환이 확정되어 있습니다.'};
+        const lastM=parse('sales_migrate_last'), cmp=parse('sales_compare_last');
+        if(!lastM) return {error:'이전을 실행한 기록이 없습니다. 「이전 실행」을 먼저 실행해 주세요.'};
+        if(!cmp||cmp.ok!==true) return {error:'마지막 대조 결과가 전부 일치가 아닙니다. 「대조」를 다시 실행해 주세요.'};
+        if(new Date(cmp.at)<new Date(lastM.at)) return {error:'대조한 뒤에 이전을 다시 실행했습니다. 「대조」를 다시 실행해 주세요.'};
+        for(const k of ['S01','S03','S11','S12','S14']){ if(S.t[MG.MG_TABS[k].table].length!==((cmp.tabs[k]||{}).dbN)) return {error:'대조한 뒤에 DB 의 내용이 바뀌었습니다. 「대조」를 다시 실행해 주세요.'}; }
+        Object.keys(a.p_calc||{}).forEach(k=>{ const x=set('calc.'+k); if(x) x.setting_value=String(a.p_calc[k]??''); });
+        src.setting_value='db'; S.t.app_screen.filter(x=>['pipeline','estimate','project'].includes(x.screen_code)).forEach(x=>{ x.data_source='db'; });
+      }else{
+        if(src.setting_value!=='db') return {error:'전환이 확정된 상태가 아닙니다.'};
+        src.setting_value='sheet'; S.t.app_screen.filter(x=>['pipeline','estimate','project'].includes(x.screen_code)).forEach(x=>{ x.data_source='sheet'; });
+      }
+      const res={at:new Date().toISOString(),by:who.user_name,on:!!a.p_on}; set('sales_cutover_last').setting_value=JSON.stringify(res);
+      audit(a.p_on?'영업 데이터 전환 확정':'영업 데이터 전환 해제',a.p_on?'시트':'DB',a.p_on?'DB':'시트'); return {data:res};
+    }
+  }catch(e){ return {error:e.message||String(e),code:'22P02'}; }
+  return {error:'모의에 없는 함수 '+name};
+}
+const MG_STATUS=['기회','확정','수주','계약','종료','포기','실주'];
+// 시험 준비: 「전환 확정」이 끝난 상태로 만든다 — 시트 모의 자료(sheets)를 실제 이전 도구의 점검 함수(mgCheck · mgRefs)로 바꿔 DB 모의에 넣는다.
+// 기존 화면 시험이 같은 자료를 DB 경로로 읽게 되므로, 그 시험들이 통과하면 전환 전후의 수치가 같다는 뜻이다(AT-MG-05).
+function cutoverFromSheets(S,sheets,calc){
+  const SCH=require('vm'); const ctx={console,module:{exports:{}}}; SCH.createContext(ctx);
+  SCH.runInContext(fs.readFileSync(path.join(ROOT,'js/schema.js'),'utf8')+'\n'+fs.readFileSync(path.join(ROOT,'js/migrate.js'),'utf8').replace("require('./schema.js').SALES_TABS",'SALES_TABS')+'\nthis.__x={mgCheck,mgRefs,R,MG_ORDER};',ctx);
+  const X=ctx.__x, checked={}; X.MG_ORDER.forEach(k=>{ checked[k]=X.mgCheck(k,(sheets||{})[X.R[k][0]]||[JSON.parse(JSON.stringify(ctx.HEADERS?ctx.HEADERS[k]:[]))]); });
+  const ref=X.mgRefs(checked), data={}; X.MG_ORDER.forEach(k=>{ data[k]=JSON.parse(JSON.stringify(ref.keep[k]||checked[k].rows)); });
+  const who={user_id:UID.admin,user_name:'대표'}; const r=mgLoadMock(S,data,who); if(r.error) throw new Error('시험 준비(전환) 실패: '+r.error);
+  S.t.app_setting.find(x=>x.setting_key==='sales_source').setting_value='db';
+  S.t.app_screen.filter(x=>['pipeline','estimate','project'].includes(x.screen_code)).forEach(x=>{ x.data_source='db'; });
+  Object.keys(calc||{}).forEach(k=>{ const x=S.t.app_setting.find(y=>y.setting_key==='calc.'+k); if(x) x.setting_value=String(calc[k]); });
+  return data;
+}
+// js/perm.js permLoad 와 같은 계산(저장된 로그인 정보에 넣을 화면별 권한)
+function permsOf(S,rc){
+  if(rc==='ADMIN') return null;
+  const g={}; S.t.app_role_perm.filter(x=>x.role_code===rc).forEach(x=>{ g[x.group_code]=x.perm_level; });
+  const o={}; S.t.app_screen.forEach(x=>{ const grp=g[x.group_code]||'N'; o[x.screen_code]={lv:x.data_source==='db'?grp:'N',src:x.data_source,grp}; });
+  return o;
 }
 // 로그인된 상태로 시작하기 위한 주입 스크립트(관리자 기본). who: 'admin'|'sales'|...|null(로그아웃 상태)
 function initScript(S,who){
-  if(!who) return `try{sessionStorage.removeItem('hfc_me');sessionStorage.removeItem('hfc_sb');}catch(e){}`;
+  if(!who) return `try{if(!sessionStorage.getItem('hfc_test_init')){sessionStorage.setItem('hfc_test_init','1');sessionStorage.removeItem('hfc_me');sessionStorage.removeItem('hfc_sb');}}catch(e){}`;   // 탭에서 한 번만(로그인 후 화면 이동 때 다시 지우지 않게)
   const a=S.auth.find(x=>x.id===UID[who]), r=S.t.app_user.find(x=>x.user_id===a.id), rn=(S.t.app_role.find(x=>x.role_code===r.role_code)||{}).role_name;
-  const me={user_id:r.user_id,login_id:r.login_id,user_name:r.user_name,role_code:r.role_code,is_active:r.is_active,must_change_pw:r.must_change_pw,role_name:rn,lock_minutes:10};
+  const me={user_id:r.user_id,login_id:r.login_id,user_name:r.user_name,role_code:r.role_code,is_active:r.is_active,must_change_pw:r.must_change_pw,role_name:rn,lock_minutes:10,perms:permsOf(S,r.role_code)};
   return `try{if(!sessionStorage.getItem('hfc_test_init')){sessionStorage.setItem('hfc_test_init','1');sessionStorage.setItem('hfc_me',${JSON.stringify(JSON.stringify(me))});sessionStorage.setItem('hfc_sb',${JSON.stringify(JSON.stringify(session(a)))});}}catch(e){}`;
 }
-module.exports={SB_TEST_URL,UID,newState,handleRoute,initScript,umdPath,fakeAdmin,fnHandle};
+module.exports={SB_TEST_URL,UID,newState,handleRoute,initScript,umdPath,fakeAdmin,fnHandle,permsOf,bkDeps,cutoverFromSheets,salesRpc};
