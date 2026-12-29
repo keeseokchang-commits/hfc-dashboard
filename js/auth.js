@@ -1,15 +1,15 @@
-// HFC auth.js v4.0.0 — 자체 로그인 관문 · 세션 · 자동 잠금 (설계서 auth-permission-phase1-design v0.1 §5, 사용자 승인 2026-12-28)
+// HFC auth.js v4.1.0 — 자체 로그인 관문 · 세션 · 자동 잠금 (설계서 auth-permission-phase1-design v0.1 §5, 사용자 승인 2026-12-28)
 // 원칙: ① 직원 ID·비밀번호 로그인이 첫 관문이다. ② 구글 로그인은 시트 연결 용도로만 남고, 관리자가 시트 기반 화면을 열 때만 요청한다(Phase 5에서 제거).
 //       ③ 마지막 입력 후 N분(기본 10, 설정 화면에서 지정)이 지나면 화면을 가리고 세션과 구글 열쇠를 폐기한다. ④ 잠금 해제 = 비밀번호 재입력(4자리 번호 폐지, D3).
-// 의존: sb.js(sb·sbMeLoad·sbFn·sbEmail·sbPwCheck), common.js(SHEETS_ID·CLIENT_ID) — 모두 호출 시점에만 사용한다.
+// 의존: sb.js(sb·sbMeLoad·sbFn·sbEmail·sbPwCheck), perm.js(permLevel·permHome·permWhy), common.js(SHEETS_ID·CLIENT_ID) — 모두 호출 시점에만 사용한다.
+// v4.1.0(1-B): 화면 관문을 권한표 기준으로 교체(설계서 §8). 권한 없는 화면은 이용할 수 있는 첫 화면으로 이동하고 사유를 표시한다.
 // 이전 판(v2.11.0): 구글 로그인 + 4자리 번호(security-login-design v0.1). §3.4·§3.5는 Phase 1 설계서 D3으로 대체.
 const API_KEY='';   // 과거 호환용 빈 값 — 읽기용 키는 쓰지 않는다(authFetch가 URL의 key= 를 제거)
 const DRIVE_SCOPE='https://www.googleapis.com/auth/drive';
 const SCOPES='https://www.googleapis.com/auth/spreadsheets '+DRIVE_SCOPE+' openid email';
 const SHEETS_BASE=`https://sheets.googleapis.com/v4/spreadsheets/${SHEETS_ID}`;
-const AUTH_OPEN_PAGES=['guide'];   // 1-A: 관리자가 아닌 사용자가 이용하는 화면(업무 데이터가 시트에 있는 동안). 1-B에서 권한표 기준으로 교체
 let accessToken=null,tokenClient=null;
-let ME=null;   // 로그인 사용자 {user_id,login_id,user_name,role_code,role_name,is_active,must_change_pw,lock_minutes}
+let ME=null;   // 로그인 사용자 {user_id,login_id,user_name,role_code,role_name,is_active,must_change_pw,lock_minutes,perms}
 const AUTH={scope:'',grantCb:null,exp:0,email:'',waiters:[],sbWaiters:[],idleMin:10,warned:false,locked:false,lastAct:Date.now(),timer:null,refreshing:false,silentCb:null,triedSilent:false,stage:'',busy:false};
 const _ss=(k,v)=>{ try{ if(v===undefined) return sessionStorage.getItem(k); if(v===null) sessionStorage.removeItem(k); else sessionStorage.setItem(k,v); }catch(e){} return null; };
 const _ls=(k,v)=>{ try{ if(v===undefined) return localStorage.getItem(k); if(v===null) localStorage.removeItem(k); else localStorage.setItem(k,v); }catch(e){} return null; };
@@ -129,7 +129,7 @@ function authSbDone(me){
   ME=me; _ss('hfc_me',JSON.stringify(me)); _ls('hfc_lock',null);
   AUTH.locked=false; AUTH.triedSilent=false; AUTH.lastAct=Date.now(); _ls('hfc_act',String(AUTH.lastAct));
   AUTH.idleMin=me.lock_minutes||10; _ls('hfc_idle',String(AUTH.idleMin));
-  if(authPageGate()) return;
+  if(authPageGate(true)) return;   // 로그인 직후: 이 화면을 볼 수 없으면 이용할 수 있는 첫 화면으로(사유 표시 없음, 설계서 §5.1)
   authPaintWho();
   const w=AUTH.sbWaiters; AUTH.sbWaiters=[]; w.forEach(r=>r(true));
   if(AUTH.waiters.length) authShow(); else authHide();   // 시트 화면이면 이어서 구글 로그인
@@ -138,13 +138,22 @@ function authPaintWho(){
   document.querySelectorAll('.hfc-who').forEach(e=>{ e.textContent=authWho(); });
   try{ if(typeof renderNav==='function'&&document.body&&document.body.dataset.page) renderNav(document.body.dataset.page); }catch(e){}
 }
-// 화면 관문(1-A): 관리자가 아니면 AUTH_OPEN_PAGES 밖의 화면을 열 수 없다. 이동했으면 true.
-function authPageGate(){
+// 화면 관문(v4.1.0): 이 화면의 권한이 「비표시」이면 이용할 수 있는 첫 화면으로 이동한다. 이동을 시작했으면 true.
+// quiet=true 는 로그인 직후(첫 화면 결정) — 사유를 표시하지 않는다. 주소를 직접 입력한 경우에는 사유를 표시한다(AT-PM-02).
+function authPageGate(quiet){
   if(!ME||ME.role_code==='ADMIN'||!document.body) return false;
+  if(permPending()) return false;   // 권한 정보를 아직 읽지 못함 — authVerify 가 읽은 뒤 다시 판정한다
   const p=document.body.dataset.page||'';
-  if(AUTH_OPEN_PAGES.includes(p)) return false;
-  _ss('hfc_notice','이용 권한이 없는 화면이어서 업무 안내로 이동했습니다. 업무 화면은 데이터 이전이 끝나는 순서대로 열립니다.');
-  location.replace('guide.html');
+  if(!p||permCanView(p)) return false;
+  const why=permWhy(p);
+  document.documentElement.classList.add('hfc-lock');   // 이동할 때까지 화면을 가린다
+  const go=()=>{
+    const to=permHome(), here=location.pathname.split('/').pop()||'index.html';
+    if(to===here){ document.documentElement.classList.remove('hfc-lock'); return; }   // 갈 곳이 지금 화면뿐이면 머문다(반복 이동 방지)
+    if(!quiet) _ss('hfc_notice',why+' 이용할 수 있는 화면으로 이동했습니다.');
+    location.replace(to);
+  };
+  if(typeof NAV_ITEMS==='undefined') document.addEventListener('DOMContentLoaded',go); else go();   // 메뉴 정의(nav.js)를 읽은 뒤에 이동 대상을 정한다
   return true;
 }
 // 저장된 정보로 화면을 먼저 열고, 실제 세션·계정 상태를 다시 확인한다(중지·역할 변경 반영).
@@ -152,7 +161,7 @@ async function authVerify(){
   const r=await sbMeLoad();
   if(r.ok){
     if(r.me.must_change_pw){ ME=r.me; _ss('hfc_me',null); return authRender('setpw'); }
-    const changed=!ME||ME.role_code!==r.me.role_code||ME.user_name!==r.me.user_name||ME.role_name!==r.me.role_name;
+    const changed=!ME||ME.role_code!==r.me.role_code||ME.user_name!==r.me.user_name||ME.role_name!==r.me.role_name||JSON.stringify(ME.perms||null)!==JSON.stringify(r.me.perms||null);   // 권한표가 바뀌면 메뉴를 다시 그린다
     ME=r.me; _ss('hfc_me',JSON.stringify(r.me)); AUTH.idleMin=r.me.lock_minutes||10; _ls('hfc_idle',String(AUTH.idleMin));
     if(authPageGate()) return;
     if(changed) authPaintWho();

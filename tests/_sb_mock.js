@@ -10,7 +10,16 @@ function umdPath(){
   throw new Error('@supabase/supabase-js UMD 파일을 찾지 못했습니다(SB_UMD 또는 NODE_PATH 지정)');
 }
 const UID={admin:'00000000-0000-4000-8000-00000000000a',sales:'00000000-0000-4000-8000-00000000000b',hr:'00000000-0000-4000-8000-00000000000c',off:'00000000-0000-4000-8000-00000000000d',fresh:'00000000-0000-4000-8000-00000000000e'};
+// 화면 묶음·화면·역할별 권한의 초기 값은 db/*.sql 에서 읽는다(시험용 값을 따로 적지 않는다 — SQL 이 바뀌면 시험도 따라간다).
+function seedFromSql(){
+  const sql=fs.readdirSync(path.join(ROOT,'db')).filter(f=>f.endsWith('.sql')).sort().map(f=>fs.readFileSync(path.join(ROOT,'db',f),'utf8')).join('\n');
+  const groups=[...sql.matchAll(/\('(G-[A-Z]+)','([^']*)',(true|false),(\d+)\)/g)].map(m=>({group_code:m[1],group_name:m[2],is_fixed:m[3]==='true',sort:+m[4]}));
+  const screens=[...sql.matchAll(/\('([a-z_]+)','([^']*)','(G-[A-Z]+)','(sheet|db)'\)/g)].map(m=>({screen_code:m[1],screen_name:m[2],group_code:m[3],data_source:m[4]}));
+  const perms=[...sql.matchAll(/\('([A-Z]+)','(G-[A-Z]+)','([NVE])','초기 값'\)/g)].map(m=>({role_code:m[1],group_code:m[2],perm_level:m[3],updated_at:'2026-12-01T00:00:00Z',updated_by:'초기 값'}));
+  return {groups,screens,perms};
+}
 function newState(){
+  const seed=seedFromSql();
   const u=(id,login,name,role,o={})=>({user_id:id,login_id:login,user_name:name,role_code:role,is_active:true,must_change_pw:false,memo:'',created_at:'2026-12-01T00:00:00Z',updated_at:'2026-12-01T00:00:00Z',deactivated_at:null,...o});
   return {
     auth:[{id:UID.admin,email:'ceo01@hfc.internal',password:'adminpass2026',banned:false},{id:UID.sales,email:'hong01@hfc.internal',password:'salespass2026',banned:false},
@@ -19,6 +28,7 @@ function newState(){
     t:{app_user:[u(UID.admin,'ceo01','대표','ADMIN'),u(UID.sales,'hong01','홍길동','SALES'),u(UID.hr,'kim02','김영희','HR'),u(UID.off,'lee03','이철수','MGMT',{is_active:false}),u(UID.fresh,'new04','신입','SALES',{must_change_pw:true})],
        app_role:[{role_code:'ADMIN',role_name:'관리자',is_system:true,is_active:true,sort:1},{role_code:'SALES',role_name:'영업',is_system:false,is_active:true,sort:2},{role_code:'HR',role_name:'인사',is_system:false,is_active:true,sort:3},{role_code:'MGMT',role_name:'경영지원',is_system:false,is_active:true,sort:4}],
        app_setting:[{setting_key:'lock_minutes',setting_value:'10',updated_at:''}],
+       app_screen_group:seed.groups,app_screen:seed.screens,app_role_perm:seed.perms,
        app_audit_log:[]},
     calls:[],sessionsEnded:[],seq:0};
 }
@@ -71,7 +81,26 @@ async function handleRoute(route,S){
     const table=p.slice(9); let rows=(S.t[table]||[]).map(r=>({...r}));
     // 접근 규칙 간이 모의(db/001 과 같은 뜻): app_user = 본인 또는 관리자, app_audit_log = 관리자, 그 밖 = 역할이 있는 사용자
     if(!me) rows=[]; else if(table==='app_user') rows=rows.filter(r=>r.user_id===me.id||role==='ADMIN'); else if(table==='app_audit_log') rows=role==='ADMIN'?rows:[]; else if(!role) rows=[];
-    for(const [k,v] of url.searchParams){ if(['select','order','limit'].includes(k)) continue; if(v.startsWith('eq.')) rows=rows.filter(r=>String(r[k])===v.slice(3)); }
+    for(const [k,v] of url.searchParams){ if(['select','order','limit'].includes(k)) continue; if(v.startsWith('eq.')) rows=rows.filter(r=>String(r[k])===v.slice(3)); else if(v.startsWith('in.(')){ const set=v.slice(4,-1).split(',').map(x=>x.replace(/^"|"$/g,'')); rows=rows.filter(r=>set.includes(String(r[k]))); } }
+    // v4.1.0 권한표·역할 이름 변경(db/001 접근 규칙과 기록 트리거, db/003 역할 이름 기록과 같은 뜻)
+    if(m==='PATCH'&&(table==='app_role_perm'||table==='app_role')){
+      const log=(action,target,b,a)=>S.t.app_audit_log.push({log_id:++S.seq,logged_at:new Date().toISOString(),actor_id:me.id,actor_name:row.user_name,action,target,before_value:b,after_value:a});
+      const allowed=Object.keys(body||{}).every(k=>k===(table==='app_role_perm'?'perm_level':'role_name'));
+      if(!allowed){ await J(route,403,{message:'permission denied for table '+table}); return true; }
+      const out=[];
+      if(role==='ADMIN') rows.forEach(r=>{
+        if(table==='app_role_perm'){
+          if(r.role_code==='ADMIN'||(S.t.app_screen_group.find(g=>g.group_code===r.group_code)||{}).is_fixed) return;
+          if(!['N','V','E'].includes(body.perm_level)) return;
+          const o=S.t.app_role_perm.find(x=>x.role_code===r.role_code&&x.group_code===r.group_code);
+          if(o.perm_level!==body.perm_level){ log('권한 변경',o.role_code+' · '+o.group_code,o.perm_level,body.perm_level); o.perm_level=body.perm_level; o.updated_by=row.user_name; }
+          out.push({...o});
+        }else{
+          const o=S.t.app_role.find(x=>x.role_code===r.role_code);
+          if(o.role_name!==body.role_name){ log('역할 이름 변경',o.role_code,o.role_name,body.role_name); o.role_name=body.role_name; }
+          out.push({...o});
+        }});
+      await J(route,200,out); return true; }
     if(m==='PATCH'){ if(table==='app_setting'&&role==='ADMIN'){ rows.forEach(r=>{ const o=S.t[table].find(x=>x.setting_key===r.setting_key); Object.assign(o,body); Object.assign(r,body); }); } else rows=[]; await J(route,200,rows); return true; }
     if(m!=='GET'){ await J(route,403,{message:'permission denied for table '+table}); return true; }
     const ord=url.searchParams.get('order'); if(ord){ const [c,d]=ord.split('.'); rows.sort((a,b)=>(a[c]>b[c]?1:a[c]<b[c]?-1:0)*(d==='desc'?-1:1)); }
@@ -83,11 +112,18 @@ async function handleRoute(route,S){
     await route.fulfill({status:res.status,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:await res.text()}); return true; }
   await J(route,404,{message:'모의에 없는 경로 '+p}); return true;
 }
+// js/perm.js permLoad 와 같은 계산(저장된 로그인 정보에 넣을 화면별 권한)
+function permsOf(S,rc){
+  if(rc==='ADMIN') return null;
+  const g={}; S.t.app_role_perm.filter(x=>x.role_code===rc).forEach(x=>{ g[x.group_code]=x.perm_level; });
+  const o={}; S.t.app_screen.forEach(x=>{ const grp=g[x.group_code]||'N'; o[x.screen_code]={lv:x.data_source==='db'?grp:'N',src:x.data_source,grp}; });
+  return o;
+}
 // 로그인된 상태로 시작하기 위한 주입 스크립트(관리자 기본). who: 'admin'|'sales'|...|null(로그아웃 상태)
 function initScript(S,who){
-  if(!who) return `try{sessionStorage.removeItem('hfc_me');sessionStorage.removeItem('hfc_sb');}catch(e){}`;
+  if(!who) return `try{if(!sessionStorage.getItem('hfc_test_init')){sessionStorage.setItem('hfc_test_init','1');sessionStorage.removeItem('hfc_me');sessionStorage.removeItem('hfc_sb');}}catch(e){}`;   // 탭에서 한 번만(로그인 후 화면 이동 때 다시 지우지 않게)
   const a=S.auth.find(x=>x.id===UID[who]), r=S.t.app_user.find(x=>x.user_id===a.id), rn=(S.t.app_role.find(x=>x.role_code===r.role_code)||{}).role_name;
-  const me={user_id:r.user_id,login_id:r.login_id,user_name:r.user_name,role_code:r.role_code,is_active:r.is_active,must_change_pw:r.must_change_pw,role_name:rn,lock_minutes:10};
+  const me={user_id:r.user_id,login_id:r.login_id,user_name:r.user_name,role_code:r.role_code,is_active:r.is_active,must_change_pw:r.must_change_pw,role_name:rn,lock_minutes:10,perms:permsOf(S,r.role_code)};
   return `try{if(!sessionStorage.getItem('hfc_test_init')){sessionStorage.setItem('hfc_test_init','1');sessionStorage.setItem('hfc_me',${JSON.stringify(JSON.stringify(me))});sessionStorage.setItem('hfc_sb',${JSON.stringify(JSON.stringify(session(a)))});}}catch(e){}`;
 }
-module.exports={SB_TEST_URL,UID,newState,handleRoute,initScript,umdPath,fakeAdmin,fnHandle};
+module.exports={SB_TEST_URL,UID,newState,handleRoute,initScript,umdPath,fakeAdmin,fnHandle,permsOf};

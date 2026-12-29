@@ -1,7 +1,7 @@
 // HFC nav.js v2.0 — 사이드바·탭바 단일 렌더(메뉴 변경은 이 파일만 수정)
 // v2.9.28: 배포 버전 표시 — 실제 실행 중인 배포가 어느 버전인지 화면에서 바로 구분할 수 있게(사용자 요청).
 // 새 버전 배포 시 이 상수 하나만 갱신하면 전 화면(사이드바+모바일 탭바)에 자동 반영된다.
-const HFC_VERSION = 'v4.0.0';
+const HFC_VERSION = 'v4.1.0';
 const NAV_ITEMS=[
   ['dash','🏠','대시보드','index.html',true],
   ['pipeline','📋','사업기회','pipeline.html',true],
@@ -22,14 +22,14 @@ const NAV_ITEMS=[
   ['sep'],
   ['guide','📖','업무 안내','guide.html',false],   // v3.17.3 업무 안내(설계서 guide-manual-design v0.1)
   ['users','👤','사용자 관리','users.html',false],   // v4.0.0 사용자 관리(Phase 1 설계서 §6, 관리자 전용)
+  ['perms','🔐','권한관리','perms.html',false],   // v4.1.0 권한관리(Phase 1 설계서 §7, 관리자 전용)
   ['settings','⚙️','설정','settings.html',false],
 ];
 // 구분선은 사이드바에서만 그리고, 모바일 탭바·더보기에서는 건너뛴다. 의뢰 상세는 인력 의뢰 메뉴를 활성으로 둔다(page 이름 별칭).
 const NAV_ALIAS={stf_req_detail:'stf_req',stf_cand_detail:'candidate',stf_intake:'candidate',stf_cand_add:'stf_req'};
-// v4.0.0(1-A): 관리자는 전 메뉴, 그 외 사용자는 업무 안내만 표시한다(업무 데이터가 시트에 있는 동안). 1-B에서 권한표 기준으로 교체.
+// v4.1.0(1-B): 권한표 기준 메뉴(Phase 1 설계서 §8) — 권한이 「보기」 이상인 화면만 표시한다. 판정은 js/perm.js permCanView 한 곳.
 // 화면 표시 제어는 편의 기능이며 실제 차단은 DB 접근 규칙과 시트 공유 설정이 담당한다.
-const NAV_OPEN=['guide'];
-function navCan(k){ if(k==='sep') return true; if(typeof authIsAdmin==='function'&&authIsAdmin()) return true; return NAV_OPEN.includes(k); }
+function navCan(k){ if(k==='sep') return true; return typeof permCanView==='function'&&permCanView(k); }
 function navVisible(){   // 볼 수 있는 메뉴만 남기고, 맨 앞·맨 뒤·연속 구분선은 뺀다
   const out=[]; NAV_ITEMS.filter(x=>navCan(x[0])).forEach(x=>{ if(x[0]==='sep'&&(!out.length||out[out.length-1][0]==='sep')) return; out.push(x); });
   while(out.length&&out[out.length-1][0]==='sep') out.pop();
@@ -118,3 +118,6 @@ async function navAcctSave(){
   if(!r.ok) return msg(r.msg);
   g('navAcct').remove(); if(typeof toast==='function') toast(r.msg);
 }
+
+// v4.1.0: 권한 없는 화면에서 이동해 온 경우 사유를 한 번 표시한다(js/auth.js authPageGate). 이동 대상이 어느 화면이든 표시되도록 공통 모듈에 둔다.
+window.addEventListener('load',()=>{ try{ const n=sessionStorage.getItem('hfc_notice'); if(n&&typeof toast==='function'){ sessionStorage.removeItem('hfc_notice'); setTimeout(()=>toast(n),300); } }catch(e){} });

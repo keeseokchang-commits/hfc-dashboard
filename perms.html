@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>HFC 권한관리</title>
+<link rel="stylesheet" href="css/common.css?v=4.1.0">
+<style>
+  :root{--bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;--border:#E2E8F0;--text:#1A202C;--text2:#4A5568;--text3:#A0AEC0;--blue:#2563EB;--blue-lt:#EBF4FF;--green:#059669;--green-lt:#ECFDF5;--amber:#D97706;--amber-lt:#FFFBEB;--red:#DC2626;--red-lt:#FEF2F2;--nav-h:56px;--radius:12px;--shadow:0 1px 4px rgba(0,0,0,.08)}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);min-height:100dvh}
+  .app-header{position:sticky;top:0;z-index:100;background:var(--surface);border-bottom:1px solid var(--border);height:52px;display:flex;align-items:center;padding:0 16px;gap:10px}
+  .app-logo{font-weight:700;font-size:15px;color:var(--blue);flex:1}
+  .app-logo span{color:var(--text3);font-weight:400;font-size:13px;margin-left:4px}
+  .btn-icon{width:36px;height:36px;border-radius:8px;border:none;background:var(--surface2);cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:16px;color:var(--text2)}
+  .tab-nav{display:flex;background:var(--surface);border-bottom:1px solid var(--border);overflow-x:auto;scrollbar-width:none}
+  .tab-nav::-webkit-scrollbar{display:none}
+  .tab-btn{flex-shrink:0;padding:12px 18px;font-size:13px;font-weight:500;color:var(--text3);border:none;background:none;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap}
+  .tab-btn.active{color:var(--blue);border-bottom-color:var(--blue)}
+  .main{padding:14px 14px 80px}
+  .form-card,.list-card{background:var(--surface);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow);border:1px solid var(--border);margin-bottom:12px}
+  .card-title{font-size:13px;font-weight:600;color:var(--text2);margin-bottom:14px;display:flex;align-items:center;justify-content:space-between}
+  .form-group{margin-bottom:12px}
+  .form-label{font-size:12px;font-weight:500;color:var(--text2);margin-bottom:5px;display:block}
+  .form-label .req{color:var(--red);font-size:11px}
+  .form-input{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:14px;outline:none;background:var(--surface)}
+  .form-input:focus{border-color:var(--blue)}
+  .form-input[readonly]{background:var(--surface2);color:var(--text2)}
+  select.form-input{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%234A5568' d='M6 8L1 3h10z'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center}
+  .form-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .vat-box{background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:12px}
+  .vat-row{display:flex;justify-content:space-between;align-items:center;padding:5px 0;font-size:13px}
+  .vat-row .vl{color:var(--text2)}.vat-row .vv{font-weight:600}
+  .vat-row.total .vv{color:var(--blue);font-size:15px}
+  .vat-note{font-size:11px;color:var(--text3);margin-top:4px}
+  .btn-row{display:flex;gap:8px;margin-top:14px}
+  .btn{padding:11px 20px;border-radius:8px;font-size:14px;font-weight:500;cursor:pointer;border:none;flex:1}
+  .btn-primary{background:var(--blue);color:#fff}.btn-primary:disabled{background:var(--text3)}
+  .btn-secondary{background:var(--surface2);color:var(--text2);border:1px solid var(--border)}
+  .list-item{padding:10px 0;border-bottom:1px solid var(--border)}
+  .list-item:last-child{border-bottom:none}
+  .li-r1{display:flex;align-items:center;gap:6px;margin-bottom:3px}
+  .li-name{font-size:13px;font-weight:600;flex:1;word-break:keep-all}
+  .li-meta{font-size:11px;color:var(--text3)}
+  .li-amt{font-size:12px;font-weight:600;color:var(--blue)}
+  .badge{font-size:10px;font-weight:600;padding:2px 7px;border-radius:4px}
+  .badge-on{background:var(--blue-lt);color:var(--blue)}.badge-hold{background:var(--amber-lt);color:var(--amber)}
+  .btn-edit{font-size:11px;color:var(--blue);border:1px solid var(--blue-lt);background:var(--blue-lt);border-radius:6px;padding:3px 8px;cursor:pointer}
+  .tab-content{display:none}.tab-content.active{display:block}
+  .toast{position:fixed;bottom:70px;left:50%;transform:translateX(-50%) translateY(20px);background:#1A202C;color:#fff;padding:10px 20px;border-radius:20px;font-size:13px;opacity:0;transition:all .25s;pointer-events:none;z-index:500;white-space:nowrap}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  .loading-wrap{display:flex;align-items:center;justify-content:center;gap:10px;padding:24px;color:var(--text3);font-size:13px}
+  .spinner{width:24px;height:24px;border:3px solid var(--border);border-top-color:var(--blue);border-radius:50%;animation:spin .7s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .info-note{background:var(--blue-lt);border:1px solid #BFDBFE;border-radius:8px;padding:10px 12px;font-size:12px;color:#1E40AF;margin-bottom:12px;line-height:1.5}
+  .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:300;display:none;align-items:flex-end}
+  .modal-overlay.open{display:flex}
+  .modal{background:var(--surface);border-radius:16px 16px 0 0;width:100%;max-height:90dvh;overflow-y:auto;padding:20px 16px 32px}
+  .gen-table{width:100%;border-collapse:collapse;font-size:12px}
+  .gen-table th{font-size:11px;color:var(--text3);padding:6px 4px;border-bottom:2px solid var(--border);text-align:left;white-space:nowrap}
+  .gen-table td{padding:5px 3px;border-bottom:1px solid var(--border);vertical-align:middle}
+  .gen-table input{width:100%;padding:6px 7px;border:1px solid var(--border);border-radius:6px;font-size:12px;outline:none;background:var(--surface)}
+  .ms-row{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:6px;margin-bottom:6px;align-items:center;font-size:12px}
+  .ms-row input{padding:7px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;outline:none;width:100%}
+  .tab-bar{position:fixed;bottom:0;left:0;right:0;height:var(--nav-h);background:var(--surface);border-top:1px solid var(--border);display:flex;z-index:100}
+  .tab-item{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10px;color:var(--text3);cursor:pointer;border:none;background:none;padding:4px 0}
+  .tab-item.active{color:var(--blue)}.tab-item .tab-icon{font-size:20px}
+  @media(min-width:768px){
+    body{display:grid;grid-template-columns:220px 1fr}
+    .app-header{grid-column:1/-1}
+    .side-nav{background:var(--surface);border-right:1px solid var(--border);padding:20px 12px;display:flex;flex-direction:column;gap:4px;height:calc(100dvh - 52px);position:sticky;top:52px}
+    .side-nav-item{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;cursor:pointer;font-size:14px;color:var(--text2);border:none;background:none;width:100%;text-align:left}
+    .side-nav-item.active{background:var(--blue-lt);color:var(--blue);font-weight:600}
+    .side-nav-item .sn-icon{font-size:18px}
+    .tab-bar{display:none}
+    .main{max-width:680px;padding:20px 24px 24px}
+  }
+  @media(max-width:767px){.side-nav{display:none}}
+  /* v3.17.3 손익 표: 제목 가운데, 금액 오른쪽, 구분 왼쪽, 비고(짧은 값) 가운데 */
+  .pl-t{width:100%;border-collapse:collapse;font-size:12px}
+  .pl-t.dtable th{text-align:center;white-space:nowrap}
+  .pl-t td.l{text-align:left}.pl-t td.l.sub{color:var(--text2);padding-left:14px}
+  .pl-t td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .pl-t td.c{text-align:center;color:var(--text3);white-space:nowrap}
+  .pl-t tr.pl-sum td{font-weight:700;border-top:2px solid var(--border)}
+
+  /* v3.17.3 업무 안내 */
+  .gd-tabs{margin:-14px -14px 12px;position:sticky;top:52px;z-index:5}
+  @media(min-width:768px){.gd-tabs{margin:-20px -24px 14px}}
+  .gd-tabs .tab-btn{padding:13px 16px}
+  .gd-sec{display:none}.gd-sec.on{display:block}
+  .gd-sec{margin-bottom:6px;scroll-margin-top:110px}
+  .gd-sec h2{font-size:15px;margin:14px 0 4px}
+  .gd-intro{font-size:12px;color:var(--text3);margin-bottom:10px}
+  .gd-item{display:flex;gap:12px}
+  .gd-no{flex:none;width:34px;height:34px;border-radius:50%;background:var(--blue-lt);color:var(--blue);font-weight:700;font-size:12px;display:flex;align-items:center;justify-content:center}
+  .gd-body{flex:1;min-width:0}
+  .gd-t{font-size:14px;font-weight:700;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .gd-when{font-size:11px;font-weight:500;color:var(--text3);background:var(--surface2);border-radius:10px;padding:2px 8px}
+  .gd-what{font-size:13px;line-height:1.65;color:var(--text);margin:6px 0}
+  .gd-go{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+  .gd-go a{padding:6px 12px;border-radius:8px;border:1px solid var(--blue);color:var(--blue);font-size:12px;text-decoration:none;background:var(--surface)}
+  .gd-meta{font-size:12px;color:var(--text2);line-height:1.6}
+  .gd-meta b{color:var(--text3);font-weight:600;margin-right:4px}
+</style>
+<style>
+  .card{background:var(--surface);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow);border:1px solid var(--border);margin-bottom:12px}
+  .chip-bar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+  .chip{padding:6px 13px;border-radius:16px;border:1px solid var(--border);background:var(--surface);font-size:12px;color:var(--text2);cursor:pointer}
+  .chip.on{background:var(--blue);color:#fff;border-color:var(--blue)}
+  .prj-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:10px;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .prj-card:active{transform:scale(.995)}
+  .gauge{height:7px;background:var(--border);border-radius:4px;overflow:hidden;margin:8px 0 4px}
+  .gauge>div{height:100%;background:var(--green);border-radius:4px}
+  .dtable{width:100%;border-collapse:collapse;font-size:12px}
+  .dtable th{font-size:11px;color:var(--text3);padding:7px 6px;border-bottom:2px solid var(--border);text-align:left;white-space:nowrap}
+  .dtable td{padding:7px 6px;border-bottom:1px solid var(--border);white-space:nowrap}
+  .kv{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .kv .box{background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+  .kv .box .l{font-size:11px;color:var(--text3)}
+  .kv .box .v{font-size:15px;font-weight:700;margin-top:3px}
+  .link-btn{padding:9px 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface);font-size:12px;color:var(--text2);cursor:pointer;flex:1}
+  .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:300;display:none;align-items:flex-end}
+  .modal-overlay.open{display:flex}
+  .modal{background:var(--surface);border-radius:16px 16px 0 0;width:100%;max-height:90dvh;overflow-y:auto;padding:20px 16px 32px}
+</style>
+<style>
+  /* 권한관리(v4.1.0): 표는 열 폭 고정 — 제목·짧은 값(권한 선택) 가운데, 문장(화면 묶음·소속 화면) 왼쪽. 모바일은 묶음별 카드 */
+  .main{max-width:980px}
+  .ucard{background:var(--surface);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow);border:1px solid var(--border);margin-bottom:12px}
+  .ucard .card-title{margin-bottom:10px}
+  .btn-gen{height:32px;padding:0 14px;border-radius:8px;border:none;background:var(--blue);color:#fff;font-size:12px;font-weight:600;cursor:pointer}
+  .btn-gen:disabled{opacity:.5;cursor:default}
+  .tb-reset{height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface);font-size:12px;color:var(--text2);cursor:pointer}
+  .tb-reset:disabled{opacity:.5;cursor:default}
+  .uwhy{font-size:11px;color:var(--text3)}
+  .ptbl-wrap{overflow-x:auto}
+  .ptbl{width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed}
+  .ptbl th{font-size:12px;color:var(--text2);font-weight:600;padding:9px 6px;border-bottom:2px solid var(--border);text-align:center;white-space:nowrap}
+  .ptbl td{padding:10px 6px;border-bottom:1px solid var(--border);text-align:center;vertical-align:middle}
+  .ptbl td.l{text-align:left}
+  .pg-name{font-size:13px;font-weight:700}
+  .pg-scr{font-size:12px;color:var(--text2);line-height:1.6;margin-top:3px;word-break:keep-all}
+  .pg-note{font-size:11px;color:var(--amber);margin-top:3px;line-height:1.5}
+  .psel{width:100%;max-width:120px;height:34px;padding:0 8px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--surface);color:var(--text)}
+  .psel.chg{border-color:var(--amber);background:var(--amber-lt);font-weight:600}
+  .pchg{font-size:11px;color:var(--amber);margin-top:3px;white-space:nowrap}
+  .pfix{font-size:13px;color:var(--text2)}
+  .pfoot{display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap;margin-top:14px}
+  .pfoot .uwhy{margin-right:auto}
+  .pcards{display:none}
+  .prole{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--border);font-size:13px}
+  .prole:last-child{border-bottom:none}
+  .prole .nm{flex:1;min-width:0}
+  .prole .code{font-size:11px;color:var(--text3);margin-left:6px}
+  .prole button{height:28px;padding:0 10px;border-radius:7px;border:1px solid var(--border);background:var(--surface);font-size:12px;color:var(--text2);cursor:pointer}
+  .psum{font-size:13px;line-height:1.9;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin:10px 0}
+  .um-label{display:block;font-size:12px;font-weight:600;color:var(--text2);margin-bottom:4px}
+  .um-input{width:100%;height:40px;padding:0 10px;border:1px solid var(--border);border-radius:8px;font-size:14px;background:var(--surface);color:var(--text);margin-bottom:4px}
+  .um-help{font-size:11px;color:var(--text3);margin-bottom:12px;line-height:1.5}
+  .um-msg{min-height:18px;font-size:12px;color:#DC2626;margin:4px 0 8px;line-height:1.5}
+  .um-btn{width:100%;height:40px;border:none;border-radius:8px;background:var(--blue);color:#fff;font-size:14px;font-weight:600;cursor:pointer}
+  .um-btn.sec{background:var(--surface2);color:var(--text2);border:1px solid var(--border)}
+  .um-btn:disabled{opacity:.6;cursor:default}
+  .um-row{display:flex;gap:8px}
+  @media(max-width:767px){
+    .ptbl-wrap{display:none}
+    .pcards{display:block}
+    .pcard{border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:8px}
+    .pcard .r{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--border);font-size:13px}
+    .pcard .r:first-of-type{margin-top:8px}
+    .pcard .r .psel{width:130px;max-width:130px}
+    .pcard .r .v{text-align:right}
+  }
+</style>
+</head>
+<body data-page="perms">
+<header class="app-header"><div class="app-logo">🔐 권한관리<span id="hdrRight">역할별 화면 권한</span></div></header>
+<nav class="side-nav"></nav>
+
+<main class="main">
+  <div class="info-note" id="pNote">역할마다 화면 묶음을 어떻게 이용할지 정합니다. 「비표시」는 메뉴에 보이지 않고, 「보기」는 조회만, 「보기·수정」은 입력과 저장까지 할 수 있습니다.<br>업무 데이터가 아직 구글 시트에 있는 화면은 이 표의 값과 관계없이 관리자만 이용합니다. 데이터 이전이 끝난 화면부터 이 표가 적용됩니다.</div>
+  <div class="ucard">
+    <div class="card-title"><span>역할별 화면 권한</span></div>
+    <div class="ptbl-wrap"><table class="ptbl">
+      <colgroup id="pCols"></colgroup>
+      <thead id="pHead"></thead>
+      <tbody id="pBody"></tbody>
+    </table></div>
+    <div class="pcards" id="pCards"></div>
+    <div class="pfoot"><span class="uwhy" id="pWhy"></span><button class="tb-reset" id="pUndo" onclick="pUndo()">변경 취소</button><button class="btn-gen" id="pSave" onclick="pAskSave()">저장</button></div>
+  </div>
+  <div class="ucard">
+    <div class="card-title"><span>역할 이름</span></div>
+    <div id="pRoles"></div>
+    <div class="uwhy" style="margin-top:8px">역할은 추가하거나 삭제할 수 없고 이름만 바꿀 수 있습니다. 직원의 역할은 「사용자 관리」에서 지정합니다.</div>
+  </div>
+  <div class="ucard">
+    <div class="card-title"><span>최근 권한 변경 기록</span></div>
+    <div id="pLog" style="font-size:12px;color:var(--text2);line-height:1.8"></div>
+  </div>
+</main>
+
+<div class="modal-overlay" id="uModal"><div class="modal" role="dialog" aria-modal="true"><div class="modal-title"><span id="umTitle"></span><button class="btn-icon" onclick="pClose()" aria-label="닫기">✕</button></div><div id="umBody"></div></div></div>
+
+<nav class="tab-bar"></nav>
+<div class="toast" id="toast"></div>
+
+<script src="js/schema.js?v=4.1.0"></script>
+<script src="js/common.js?v=4.1.0"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
+<script src="js/sb.js?v=4.1.0"></script>
+<script src="js/perm.js?v=4.1.0"></script>
+<script src="js/auth.js?v=4.1.0"></script>
+<script src="js/nav.js?v=4.1.0"></script>
+<script>
+// 권한관리(v4.1.0) — Phase 1 설계서 §7(BR-PM-01~05). 조회·변경 모두 DB 직접(관리자만 변경 가능, 접근 규칙이 강제). 변경 기록은 DB 가 자동으로 남긴다.
+const esc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let ROLES=[], GROUPS=[], SCREENS=[], ORIG={}, CUR={}, LOADED=false;
+const key=(r,g)=>r+'|'+g;
+const LV=['N','V','E'];
+const lvName=v=>PERM_LABEL[v]||v||'─';
+const roleName=c=>(ROLES.find(r=>r.role_code===c)||{}).role_name||c;
+const groupName=c=>(GROUPS.find(g=>g.group_code===c)||{}).group_name||c;
+const editRoles=()=>ROLES.filter(r=>r.role_code!=='ADMIN');
+async function pLoad(){
+  await authSbReady();
+  try{
+    const [r,g,s,p,l]=await Promise.all([
+      sb().from('app_role').select('role_code,role_name,is_system,is_active,sort').order('sort'),
+      sb().from('app_screen_group').select('group_code,group_name,is_fixed,sort').order('sort'),
+      sb().from('app_screen').select('screen_code,screen_name,group_code,data_source'),
+      sb().from('app_role_perm').select('role_code,group_code,perm_level'),
+      sb().from('app_audit_log').select('logged_at,actor_name,action,target,before_value,after_value').in('action',['권한 변경','역할 이름 변경']).order('log_id',{ascending:false}).limit(10)]);
+    for(const x of [r,g,s,p]) if(x.error) throw new Error(x.error.message);
+    ROLES=(r.data||[]).filter(x=>x.is_active); GROUPS=g.data||[]; SCREENS=s.data||[];
+    ORIG={}; (p.data||[]).forEach(x=>{ ORIG[key(x.role_code,x.group_code)]=x.perm_level; }); CUR={...ORIG}; LOADED=true;
+    pRender(); pRenderRoles(); pRenderLog(l);
+  }catch(e){ LOADED=false; pFoot(); toast('권한표를 읽지 못했습니다. ('+e.message+')',true); }
+}
+// 묶음에 속한 화면 이름. 상세·등록처럼 메뉴에 없는 화면도 함께 적어, 선택 결과로 무엇이 열리는지 알 수 있게 한다.
+function pScreens(gc){
+  const L=SCREENS.filter(x=>x.group_code===gc);
+  const sheet=L.filter(x=>x.data_source!=='db');
+  let note='';
+  if(L.length&&sheet.length===L.length) note='데이터 이전 전 — 지금은 관리자만 이용합니다';
+  else if(sheet.length) note='데이터 이전 전(관리자만 이용): '+sheet.map(x=>x.screen_name).join(', ');
+  return {names:L.map(x=>x.screen_name).join(' · ')||'등록된 화면 없음',note};
+}
+// 고정 칸의 사유(BR-PM-02·03): 관리자 열, 「공통」·「관리」처럼 고정된 묶음.
+function pFixedWhy(rc,g){ if(rc==='ADMIN') return '관리자 고정'; if(g.is_fixed) return '고정 묶음'; return ''; }
+function pCell(rc,g){
+  const k=key(rc,g.group_code), cur=CUR[k], why=pFixedWhy(rc,g);
+  if(why) return `<span class="pfix">${esc(lvName(ORIG[k]))}</span><div class="uwhy">${esc(why)}</div>`;
+  if(!ORIG[k]) return `<span class="pfix">─</span><div class="uwhy">권한 행 없음</div>`;
+  const chg=cur!==ORIG[k];
+  return `<select class="psel${chg?' chg':''}" data-r="${esc(rc)}" data-g="${esc(g.group_code)}" aria-label="${esc(roleName(rc)+' · '+g.group_name)}" onchange="pSet(this.dataset.r,this.dataset.g,this.value)">${LV.map(v=>`<option value="${v}"${v===cur?' selected':''}>${lvName(v)}</option>`).join('')}</select>${chg?`<div class="pchg">${esc(lvName(ORIG[k]))} → ${esc(lvName(cur))}</div>`:''}`;
+}
+function pRender(){
+  const w=Math.floor(60/Math.max(ROLES.length,1));
+  document.getElementById('pCols').innerHTML=`<col style="width:${100-w*ROLES.length}%">`+ROLES.map(()=>`<col style="width:${w}%">`).join('');
+  document.getElementById('pHead').innerHTML='<tr><th>화면 묶음</th>'+ROLES.map(r=>`<th>${esc(r.role_name)}</th>`).join('')+'</tr>';
+  document.getElementById('pBody').innerHTML=GROUPS.map(g=>{ const sc=pScreens(g.group_code);
+    return `<tr data-g="${esc(g.group_code)}"><td class="l"><div class="pg-name">${esc(g.group_name)}</div><div class="pg-scr">${esc(sc.names)}</div>${sc.note?`<div class="pg-note">${esc(sc.note)}</div>`:''}</td>${ROLES.map(r=>`<td>${pCell(r.role_code,g)}</td>`).join('')}</tr>`; }).join('');
+  document.getElementById('pCards').innerHTML=GROUPS.map(g=>{ const sc=pScreens(g.group_code);
+    return `<div class="pcard" data-g="${esc(g.group_code)}"><div class="pg-name">${esc(g.group_name)}</div><div class="pg-scr">${esc(sc.names)}</div>${sc.note?`<div class="pg-note">${esc(sc.note)}</div>`:''}${ROLES.map(r=>`<div class="r"><span>${esc(r.role_name)}</span><span class="v">${pCell(r.role_code,g)}</span></div>`).join('')}</div>`; }).join('');
+  pFoot();
+}
+function pChanges(){ return Object.keys(CUR).filter(k=>CUR[k]!==ORIG[k]).map(k=>{ const [r,g]=k.split('|'); return {r,g,from:ORIG[k],to:CUR[k]}; })
+  .sort((a,b)=>GROUPS.findIndex(x=>x.group_code===a.g)-GROUPS.findIndex(x=>x.group_code===b.g)||ROLES.findIndex(x=>x.role_code===a.r)-ROLES.findIndex(x=>x.role_code===b.r)); }
+// 꺼진 버튼의 사유는 버튼 바로 옆에 적는다.
+function pFoot(){
+  const n=LOADED?pChanges().length:0;
+  document.getElementById('pSave').disabled=!n; document.getElementById('pUndo').disabled=!n;
+  document.getElementById('pWhy').textContent=!LOADED?'권한표를 읽지 못해 저장할 수 없습니다. 새로 고침해 주세요.':(n?`변경한 칸 ${n}개 — 「저장」을 눌러야 적용됩니다.`:'변경한 칸이 없어 「저장」이 꺼져 있습니다. 칸의 값을 바꾸면 켜집니다.');
+}
+function pSet(r,g,v){ if(!LV.includes(v)) return; CUR[key(r,g)]=v; pRender(); }
+function pUndo(){ CUR={...ORIG}; pRender(); }
+const chgLine=c=>`${roleName(c.r)} · ${groupName(c.g)} 묶음: ${lvName(c.from)} → ${lvName(c.to)}`;
+function pModal(title,html){ document.getElementById('umTitle').textContent=title; document.getElementById('umBody').innerHTML=html; document.getElementById('uModal').classList.add('open'); }
+function pClose(){ document.getElementById('uModal').classList.remove('open'); document.getElementById('umBody').innerHTML=''; }
+const pMsg=t=>{ const m=document.getElementById('umMsg'); if(m) m.textContent=t||''; };
+// 저장 전 확인: 변경 전후를 요약해 보여 준다(설계서 §7).
+function pAskSave(){
+  const C=pChanges(); if(!C.length) return;
+  pModal('권한 변경 확인',`<div style="font-size:13px;color:var(--text2);line-height:1.6">아래 ${C.length}건을 저장합니다.</div>
+    <div class="psum" id="pSum">${C.map(c=>`<div>「${esc(chgLine(c))}」</div>`).join('')}</div>
+    <div class="um-help">저장하는 즉시 데이터 접근에 적용됩니다. 메뉴는 해당 역할 직원이 다음 화면으로 이동할 때부터 바뀝니다.</div>
+    <div class="um-msg" id="umMsg" role="alert"></div>
+    <div class="um-row"><button class="um-btn sec" onclick="pClose()">취소</button><button class="um-btn" id="pDo" onclick="pDoSave()">저장</button></div>`);
+}
+async function pDoSave(){
+  const C=pChanges(), btn=document.getElementById('pDo'); if(!C.length||btn.disabled) return;
+  btn.disabled=true; const fails=[]; let ok=0;
+  for(let i=0;i<C.length;i++){
+    const c=C[i]; btn.textContent=`저장 중… ${i+1} / ${C.length}`;
+    try{
+      const r=await sb().from('app_role_perm').update({perm_level:c.to}).eq('role_code',c.r).eq('group_code',c.g).select('role_code');
+      if(r.error) fails.push(chgLine(c)+' — '+r.error.message);
+      else if(!r.data||!r.data.length) fails.push(chgLine(c)+' — 변경되지 않았습니다(변경 권한이 없거나 고정된 칸입니다)');
+      else ok++;
+    }catch(e){ fails.push(chgLine(c)+' — '+(e.message||String(e))); }
+  }
+  await pLoad();   // 저장된 값으로 다시 읽는다(실패한 칸은 원래 값으로 돌아간다)
+  if(fails.length){
+    pModal('저장 결과',`<div style="font-size:13px;line-height:1.6">${ok}건 저장, ${fails.length}건은 저장하지 못했습니다.</div><div class="psum">${fails.map(f=>`<div>${esc(f)}</div>`).join('')}</div><button class="um-btn" onclick="pClose()">확인</button>`);
+  }else{ pClose(); toast(`권한 ${ok}건을 저장했습니다`); }
+}
+// 역할 이름
+function pRenderRoles(){
+  document.getElementById('pRoles').innerHTML=ROLES.map(r=>`<div class="prole" data-r="${esc(r.role_code)}"><span class="nm"><b>${esc(r.role_name)}</b><span class="code">${esc(r.role_code)}</span></span><button onclick="pOpenRole(this.parentElement.dataset.r)">이름 변경</button></div>`).join('');
+}
+function pOpenRole(rc){
+  const r=ROLES.find(x=>x.role_code===rc); if(!r) return;
+  pModal('역할 이름 변경',`<form onsubmit="pSaveRole('${esc(rc)}');return false"><div style="font-size:13px;margin-bottom:12px">역할 코드 <b>${esc(rc)}</b> · 현재 이름 ${esc(r.role_name)}</div>
+    <label class="um-label" for="rnName">새 이름</label><input class="um-input" id="rnName" maxlength="20" value="${esc(r.role_name)}">
+    <div class="um-help">20자 이내. 이름만 바뀌고 권한과 직원 배정은 그대로입니다. 메뉴 하단의 「이름 (역할)」 표시는 각 직원의 다음 화면 이동부터 바뀝니다.</div>
+    <div class="um-msg" id="umMsg" role="alert"></div>
+    <button class="um-btn" id="rnBtn" type="submit">저장</button></form>`);
+  setTimeout(()=>{ const f=document.getElementById('rnName'); if(f){ f.focus(); f.select(); } },50);
+}
+async function pSaveRole(rc){
+  const r=ROLES.find(x=>x.role_code===rc), name=document.getElementById('rnName').value.trim(), btn=document.getElementById('rnBtn');
+  if(!name) return pMsg('이름을 입력해 주세요.');
+  if(name===r.role_name) return pMsg('현재 이름과 같습니다.');
+  if(ROLES.some(x=>x.role_code!==rc&&x.role_name===name)) return pMsg('다른 역할이 이미 쓰는 이름입니다.');
+  btn.disabled=true; btn.textContent='저장 중…'; pMsg('');
+  let res; try{ res=await sb().from('app_role').update({role_name:name}).eq('role_code',rc).select('role_code'); }catch(e){ res={error:{message:e.message||String(e)}}; }
+  if(btn.isConnected){ btn.disabled=false; btn.textContent='저장'; }
+  if(res.error) return pMsg('저장하지 못했습니다. ('+res.error.message+')');
+  if(!res.data||!res.data.length) return pMsg('저장하지 못했습니다. (변경 권한이 없습니다)');
+  const keep={...CUR};   // 저장하지 않은 권한 선택은 그대로 둔다
+  await pLoad(); Object.keys(keep).forEach(k=>{ if(k in CUR) CUR[k]=keep[k]; }); pRender();
+  pClose(); toast('역할 이름을 변경했습니다');
+}
+// 기록: 대상(역할 코드 · 묶음 코드)과 값을 화면의 이름으로 바꿔 보여 준다.
+function pRenderLog(l){
+  const el=document.getElementById('pLog');
+  if(l.error){ el.textContent='변경 기록을 읽지 못했습니다. ('+l.error.message+')'; return; }
+  el.innerHTML=(l.data||[]).map(x=>{
+    let what;
+    if(x.action==='권한 변경'){ const [r,g]=String(x.target||'').split(' · '); what=`${roleName(r)} · ${groupName(g)} 묶음 (${lvName(x.before_value)} → ${lvName(x.after_value)})`; }
+    else what=`${x.target} (${x.before_value||'─'} → ${x.after_value||'─'})`;
+    return `<div>${esc(sbKst(x.logged_at))} · ${esc(x.actor_name)} · ${esc(x.action)} · ${esc(what)}</div>`; }).join('')||'기록이 없습니다.';
+}
+window.addEventListener('load',pLoad);
+</script>
+</body>
+</html>

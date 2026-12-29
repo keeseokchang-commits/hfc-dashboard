@@ -1,4 +1,4 @@
-// HFC sb.js v4.0.0 — Supabase 연결 · 로그인 사용자 정보 (설계서 auth-permission-phase1-design v0.1 §5, 사용자 승인 2026-12-28)
+// HFC sb.js v4.1.0 — Supabase 연결 · 로그인 사용자 정보 (설계서 auth-permission-phase1-design v0.1 §5, 사용자 승인 2026-12-28)
 // 원칙: ① 이 파일에 넣는 값은 Supabase 주소와 공개용 키뿐이다(서버용 키·비밀 값 금지). ② 세션은 이 탭(sessionStorage)에만 둔다.
 //       ③ 실제 차단은 DB 접근 규칙이 한다. 화면의 표시 제어는 편의 기능이다.
 // 의존: 외부 라이브러리 @supabase/supabase-js(버전 고정, 각 html 에서 이 파일보다 먼저 읽는다).
@@ -41,6 +41,10 @@ async function sbMeLoad(){
       if(r.data&&r.data.role_name) me.role_name=r.data.role_name;
       const s=await sb().from('app_setting').select('setting_value').eq('setting_key','lock_minutes').maybeSingle();
       const m=parseInt(s.data&&s.data.setting_value,10); if(m>=1&&m<=120) me.lock_minutes=m;
+      // v4.1.0: 화면별 권한(js/perm.js). 읽지 못하면 로그인 사용자 정보를 확정하지 않는다(권한 없이 화면을 열지 않는다).
+      const pm=await permLoad(me.role_code);
+      if(!pm.ok) return {ok:false,why:'error',msg:'권한 정보를 읽지 못했습니다: '+pm.msg};
+      me.perms=pm.perms;
     }
     return {ok:true,me};
   }catch(e){ return {ok:false,why:'error',msg:e.message||String(e)}; }
@@ -58,3 +62,5 @@ async function sbFn(name,body){
     return {ok:true,data:data||{}};
   }catch(e){ return {ok:false,msg:e.message||String(e)}; }
 }
+// DB 의 일시(UTC)를 한국시간 'YYYY-MM-DD HH:mm' 으로 바꾼다. 읽을 수 없는 값은 그대로 돌려준다. (v4.1.0 — 관리 기록·등록일이 9시간 이르게 보이던 문제)
+function sbKst(ts){ const d=new Date(ts); if(!ts||isNaN(d)) return String(ts||''); return new Date(d.getTime()+9*3600*1000).toISOString().slice(0,16).replace('T',' '); }
