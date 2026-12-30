@@ -1,5 +1,5 @@
-// HFC migrate-fin.js v4.7.1 — 자금 데이터 이전 도구: 자금 시트 10개 + 설정 시트(S10)의 남은 항목 → DB
-// (설계서 phase4-fin-db-migration-design v0.1 §6, 사용자 승인 2026-12-30, 4-A. 전환 확정은 4-B)
+// HFC migrate-fin.js v4.8.0 — 자금 데이터 이전 도구: 자금 시트 10개 + 설정 시트(S10)의 남은 항목 → DB
+// (설계서 phase4-fin-db-migration-design v0.1 §6, 사용자 승인 2026-12-30, 4-A. v4.8.0: 4-B — 전환 확정 · 전환 해제 §6.4)
 // 구성: ① 점검·대조 계산(순수 함수 — DOM·통신 없음, tests/calc_migrate_fin.js 와 tests/db_fin.mjs 가 단독 실행) ② 설정 화면 「자금 데이터 이전」 카드의 동작.
 // 원칙: ① 도구는 값을 임의로 바꾸지 않는다. 숫자의 쉼표 제거만 적용하고, 빈 값은 빈 값 그대로 옮긴다(0 으로 채우지 않는다). 형식에 맞지 않는 값은 목록으로 보여 준다.
 //       ② 미리보기와 대조는 DB 를 바꾸지 않는다. DB 를 바꾸는 것은 「이전 실행」(DB 함수 fin_migrate_begin → fin_migrate_put → fin_migrate_end)뿐이다.
@@ -182,7 +182,15 @@ if(typeof module!=='undefined'&&module.exports) module.exports={FM_KEYS,FM_SHEET
 // ── ② 설정 화면 「자금 데이터 이전」 카드 ───────────────────────────
 const FM={source:'sheet',last:null,cmp:null,pv:null,dbN:null,busy:false,loadErr:'',runErr:'',open:{},cmpDetail:null};
 const FM_CHUNK=400;   // 한 번에 보내는 행 수
-const FM_NEXT='다음 배포(4-B, v4.8.0)에서 제공합니다. 그때까지 자금 화면은 구글 시트를 이용합니다.';
+// 「전환 확정」을 쓸 수 있는가(v4.8.0). last: 마지막 이전 결과, cmp: 마지막 대조 결과.
+function fmCanFix(source,last,cmp){
+  if(source==='db') return {ok:false,why:'전환이 확정되어 있습니다.'};
+  if(!last) return {ok:false,why:'「이전 실행」을 먼저 실행해 주세요.'};
+  if(!cmp) return {ok:false,why:'「대조」를 먼저 실행해 주세요.'};
+  if(new Date(cmp.at)<new Date(last.at)) return {ok:false,why:'대조한 뒤에 이전을 다시 실행했습니다. 「대조」를 다시 실행해 주세요.'};
+  if(!cmp.ok) return {ok:false,why:'대조 결과에 차이가 있습니다. 차이를 해소한 뒤 다시 대조해 주세요.'};
+  return {ok:true,why:''};
+}
 const fmSheetsApi=()=>`https://sheets.googleapis.com/v4/spreadsheets/${SHEETS_ID}`;
 async function fmBusy(btn,label,fn){
   if(FM.busy) return; FM.busy=true;
@@ -255,11 +263,12 @@ async function fmLoad(){
   if(!mgEl('fmCard')) return;
   await authSbReady();
   try{
-    const s=await sb().from('app_setting').select('setting_key,setting_value').in('setting_key',['fin_source','fin_migrate_last','fin_compare_last']);
+    const s=await sb().from('app_setting').select('setting_key,setting_value').in('setting_key',['fin_source','fin_migrate_last','fin_compare_last','fin_cutover_last']);
     if(s.error) throw new Error(s.error.message||String(s.error));
     const m={}; (s.data||[]).forEach(x=>{ m[x.setting_key]=x.setting_value; });
     if(m.fin_source===undefined) throw new Error('DB 준비가 끝나지 않았습니다. 준비 안내서의 SQL(db/010_fin.sql)을 실행한 뒤 새로 고침해 주세요.');
-    FM.source=m.fin_source||'sheet'; FM.last=mgJson(m.fin_migrate_last); FM.cmp=mgJson(m.fin_compare_last); FM.loadErr='';
+    if(m.fin_cutover_last===undefined) throw new Error('DB 준비가 끝나지 않았습니다. 준비 안내서의 SQL(db/011_fin_cutover.sql)을 실행한 뒤 새로 고침해 주세요.');
+    FM.source=m.fin_source||'sheet'; FM.last=mgJson(m.fin_migrate_last); FM.cmp=mgJson(m.fin_compare_last); FM.cut=mgJson(m.fin_cutover_last); FM.loadErr='';
     FM.dbN=FM.last&&FM.last.counts?FM.last.counts:null;
   }catch(e){ FM.loadErr=e.message||String(e); }
   fmRender();
@@ -330,7 +339,8 @@ function fmSteps(){
   else if(!cmpFresh) s3={state:'다음 할 일',cls:'next'};
   else if(cmp.ok) s3={state:'전부 일치',cls:'done'};
   else s3={state:'차이 있음',cls:'warn'};
-  return [{no:1,name:'미리보기',...s1},{no:2,name:'이전 실행',...s2},{no:3,name:'대조',...s3},{no:4,name:'전환 확정',state:'다음 배포(4-B)',cls:'wait'}];
+  const s4=FM.source==='db'?{state:'완료'+(FM.cut&&FM.cut.at?' · '+sbKst(FM.cut.at).slice(5):''),cls:'done'}:fmCanFix(FM.source,last,cmp).ok?{state:'다음 할 일',cls:'next'}:{state:'대기',cls:'wait'};
+  return [{no:1,name:'미리보기',...s1},{no:2,name:'이전 실행',...s2},{no:3,name:'대조',...s3},{no:4,name:'전환 확정',...s4}];
 }
 function fmIssueText(o){
   const p=[]; if(o.issues.header) p.push('열 이름 줄 확인 필요'); if(o.issues.format) p.push('형식 불일치 '+o.issues.format+'건'); if(o.issues.dup) p.push('번호 중복 '+o.issues.dup+'건');
@@ -352,12 +362,11 @@ function fmKeepHtml(keep){
 function fmRender(){
   const card=mgEl('fmCard'); if(!card) return;
   const badge=mgEl('fmBadge'), body=mgEl('fmBody');
-  mgEl('fmFix').disabled=true; mgEl('fmFixWhy').textContent=FM_NEXT;
   if(FM.loadErr){ badge.className='mg-badge warn'; badge.textContent='확인 필요'; body.innerHTML='<div class="bk-state bad">'+mgEsc(FM.loadErr)+'</div>';
-    ['fmPrev','fmRun','fmCmp'].forEach(id=>{ mgEl(id).disabled=true; }); mgEl('fmRunWhy').textContent=FM.loadErr; mgEl('fmCmpWhy').textContent=''; return; }
+    ['fmPrev','fmRun','fmCmp','fmFix'].forEach(id=>{ mgEl(id).disabled=true; }); mgEl('fmRunWhy').textContent=FM.loadErr; mgEl('fmCmpWhy').textContent=''; mgEl('fmFixWhy').textContent=''; mgEl('fmUndoRow').style.display='none'; return; }
   const db=FM.source==='db';
-  badge.className='mg-badge '+(db?'done':'warn'); badge.textContent=db?'전환 완료':'전환 전 · 연습 단계';
-  const pv=FM.pv, last=FM.last, cmp=FM.cmp, can=fmCanRun(pv,FM.source), hasPv=!!(pv&&!pv.error);
+  const pv=FM.pv, last=FM.last, cmp=FM.cmp, can=fmCanRun(pv,FM.source), hasPv=!!(pv&&!pv.error), canFix=fmCanFix(FM.source,last,cmp);
+  badge.className='mg-badge '+(db?'done':'warn'); badge.textContent=db?'전환 완료'+(FM.cut&&FM.cut.at?' · '+sbKst(FM.cut.at)+(FM.cut.by?' '+FM.cut.by:''):''):canFix.ok?'전환 전 · 확정 대기':'전환 전 · 연습 단계';
   let h='<div class="mg-steps">'+fmSteps().map(s=>`<div class="mg-step ${s.cls}"><div class="mg-step-st">${s.no}단계 · ${mgEsc(s.state)}</div><div class="mg-step-nm">${mgEsc(s.name)}</div></div>`).join('')+'</div>';
   if(pv&&pv.error) h+='<div class="bk-state bad">시트를 읽지 못했습니다. 사유: '+mgEsc(pv.error)+'</div>';
   if(FM.runErr) h+='<div class="bk-state bad" id="fmErr" style="margin-bottom:10px">실행하지 못했습니다. 사유: '+mgEsc(FM.runErr)+'</div>';
@@ -401,4 +410,46 @@ function fmRender(){
   mgEl('fmRun').disabled=!can.ok; mgEl('fmRunWhy').textContent=can.ok?'시트 내용으로 DB 의 자금 표 '+FM_KEYS.length+'개를 다시 기록합니다. 끝나면 대조를 자동으로 실행합니다.':can.why;
   mgEl('fmRunWhy').classList.toggle('hm-why-bad',!!(pv&&!pv.error&&pv.issues.length));
   const cmpOk=!!last&&!db; mgEl('fmCmp').disabled=!cmpOk; mgEl('fmCmpWhy').textContent=cmpOk?'시트와 DB 를 다시 읽어 비교합니다. DB 는 변경하지 않습니다.':db?'전환이 확정되어 시트와 대조하지 않습니다.':'이전을 실행한 뒤에 사용할 수 있습니다.';
+  // 전환 확정 · 전환 해제(v4.8.0)
+  if(db) mgEl('fmRunWhy').textContent='전환이 확정되어 잠겼습니다.';
+  mgEl('fmFix').disabled=!canFix.ok; mgEl('fmFixWhy').textContent=canFix.ok?'확정하면 자금 화면과 대시보드가 DB 를 이용하고 「이전 실행」은 잠깁니다.':db?'전환이 확정되어 있습니다. 자금 화면 7개와 대시보드가 DB 를 이용합니다.':canFix.why;
+  if(!canFix.ok) mgEl('fmFixBox').style.display='none';
+  mgEl('fmUndoRow').style.display=db?'':'none'; if(!db) mgEl('fmUndoBox').style.display='none';
+}
+// ── 전환 확정 · 해제(v4.8.0, 설계서 §6.4·§7.3) ── 확인 상자는 영업 데이터 이전 카드와 같은 것을 쓴다(js/migrate.js mgConfirmBox).
+function fmOpenFix(){
+  if(mgEl('fmFix').disabled) return;
+  const t=(FM.cmp&&FM.cmp.tabs)||{}, n=keys=>mgNum(keys.reduce((a,k)=>a+((t[k]||{}).dbN||0),0)), g=i=>FIN_DB_GROUPS[i].keys;
+  mgConfirmBox('fmFixBox','전환을 확정합니다',
+    '매출 · 매입 · 마일스톤 '+n(g(0))+' · 지급 스케줄 · 프로젝트 변경 건 '+n(g(1))+' · 고정비 · 부가세 '+n(g(2))+' · 통장 거래 '+n(g(3))+' · 추정 자금수지 · 정합도 '+n(g(4))+' · 자금 코드 · 설정값 '+n(g(5))+'건이 DB 에 있습니다(마지막 대조: 전부 일치).<br>'
+    +'확정하면 자금수지 · 세금계산서 · 고정비 · 지급 스케줄 · 부가세 · 월마감 리포트 · 프로젝트 변경 화면과 대시보드가 DB 를 이용하고, 「이전 실행」은 잠깁니다. 설정의 코드 · 설정값도 DB 가 원본이 됩니다. 구글 시트는 변경하지 않습니다.<br>'
+    +'확정한 뒤에는 자금 화면과 대시보드에서 구글 로그인을 요청하지 않습니다.',
+    MG_FIX_WORD,'fmFixGo','전환 확정 실행',fmFixGo,false);
+}
+async function fmFixGo(){
+  const go=mgEl('fmFixGo'), why=mgEl('fmFixGoWhy'); if(go.disabled) return;
+  go.disabled=true; go.textContent='확정하는 중…'; why.textContent='';
+  try{ await fmRpc('fin_cutover',{p_on:true}); }
+  catch(e){ go.disabled=false; go.textContent='전환 확정 실행'; why.textContent='확정하지 못했습니다. 사유: '+(e.message||e); toast('전환을 확정하지 못했습니다.',true); return; }
+  mgEl('fmFixBox').style.display='none'; FM.pv=null; FM.runErr='';
+  if(typeof DBS!=='undefined') DBS.p=null; if(typeof DBF!=='undefined'){ DBF.snap={}; DBF.stale=false; }
+  const nc=document.getElementById('dbFinNotCut'); if(nc) nc.remove();
+  toast('전환을 확정했습니다. 자금 화면과 대시보드가 DB 를 이용합니다.');
+  await fmLoad();
+  if(typeof loadCodes==='function') try{ await loadCodes(); }catch(e){}
+  if(typeof loadSettings==='function') try{ await loadSettings(); }catch(e){}
+}
+function fmOpenUndo(){
+  mgConfirmBox('fmUndoBox','전환을 해제합니다(되돌리기)',
+    '자금 화면과 대시보드의 전환 상태를 되돌립니다. 전환 뒤 DB 에 입력한 자금 자료(발행 · 대사 · 지급 기록 등)는 시트에 없으므로 다시 입력해야 합니다. DB 의 자금 표는 지우지 않습니다.<br>'
+    +'이 버전(v4.8.0)의 자금 화면은 DB 만 이용하므로, 해제한 뒤에는 이전 버전의 소스로 되돌려야 자금 화면을 쓸 수 있습니다(준비 안내서 「되돌리기」).',
+    MG_UNDO_WORD,'fmUndoGo','전환 해제',fmUndoGo,true);
+}
+async function fmUndoGo(){
+  const go=mgEl('fmUndoGo'), why=mgEl('fmUndoGoWhy'); if(go.disabled) return;
+  go.disabled=true; go.textContent='해제하는 중…'; why.textContent='';
+  try{ await fmRpc('fin_cutover',{p_on:false}); }
+  catch(e){ go.disabled=false; go.textContent='전환 해제'; why.textContent='해제하지 못했습니다. 사유: '+(e.message||e); toast('전환을 해제하지 못했습니다.',true); return; }
+  mgEl('fmUndoBox').style.display='none'; if(typeof DBS!=='undefined') DBS.p=null; if(typeof DBF!=='undefined'){ DBF.snap={}; DBF.stale=false; }
+  toast('전환을 해제했습니다.'); await fmLoad();
 }

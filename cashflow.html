@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 자금수지</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-<link rel="stylesheet" href="css/common.css?v=4.7.1">
+<link rel="stylesheet" href="css/common.css?v=4.8.0">
 <style>
   :root {
     --bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;
@@ -376,16 +376,16 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=4.7.1"></script>
-<script src="js/common.js?v=4.7.1"></script>
+<script src="js/schema.js?v=4.8.0"></script>
+<script src="js/common.js?v=4.8.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=4.7.1"></script>
-<script src="js/perm.js?v=4.7.1"></script>
-<script src="js/auth.js?v=4.7.1"></script>
-<script src="js/db.js?v=4.7.1"></script>
-<script src="js/calc.js?v=4.7.1"></script>
-<script src="js/payout.js?v=4.7.1"></script>
-<script src="js/nav.js?v=4.7.1"></script>
+<script src="js/sb.js?v=4.8.0"></script>
+<script src="js/perm.js?v=4.8.0"></script>
+<script src="js/auth.js?v=4.8.0"></script>
+<script src="js/db.js?v=4.8.0"></script>
+<script src="js/calc.js?v=4.8.0"></script>
+<script src="js/payout.js?v=4.8.0"></script>
+<script src="js/nav.js?v=4.8.0"></script>
 <script>
 let estData = [], actData = [], dashData = [], settings = {};
 let parsedTxns = [], parsedMonthly = {};
@@ -404,12 +404,7 @@ function gaugePct(acc){ return acc===null?0:Math.max(0,Math.min(100,acc)); }
 
 // ── Sheets 읽기 ───────────────────────────────────────────────
 // ── Sheets 쓰기 ───────────────────────────────────────────────
-async function appendRows(sheet,rows){
-  if(!accessToken){ await signIn(); if(!accessToken) return false; }
-  const url=`https://sheets.googleapis.com/v4/spreadsheets/${SHEETS_ID}/values/${encodeURIComponent(sheet+'!A:Z')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`;
-  const r=await fetch(url,{method:'POST',headers:{'Authorization':'Bearer '+accessToken,'Content-Type':'application/json'},body:JSON.stringify({values:rows})});
-  return r.ok;
-}
+// v4.8.0: 시트에 행을 더하던 appendRows 는 쓰는 곳이 없어 삭제했다(자금 자료는 DB 에 저장한다 — js/db.js dbFinSave).
 // ── OAuth ─────────────────────────────────────────────────────
 let pendingAuth=null;
 // ── CSV/XLSX 파싱 ─────────────────────────────────────────────
@@ -2090,8 +2085,8 @@ async function recalcEstimate(){
 async function handleRecalcParam(){
   if(new URLSearchParams(location.search).get('recalc')!=='1') return;
   history.replaceState(null,'',location.pathname);
-  if(accessToken){ toast('부가세 반영분 추정 재계산 실행 중…'); await recalcEstimate(); }
-  else toast('부가세 반영분을 적용하려면 [추정 재계산 실행]을 눌러주세요 (로그인 필요)',true);
+  if(permCanEdit('cashflow')){ toast('부가세 반영분 추정 재계산 실행 중…'); await recalcEstimate(); }   // v4.8.0: 구글 로그인 여부가 아니라 화면 권한으로 판정
+  else toast('부가세 반영분은 자금수지 수정 권한이 있는 사용자가 [추정 재계산 실행]으로 적용합니다',true);
 }
 window.addEventListener('load',()=>{ loadSheets(); });
 </script>

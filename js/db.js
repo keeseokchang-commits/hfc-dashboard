@@ -1,4 +1,4 @@
-// HFC db.js v4.6.0 — 영업 · 인력 데이터의 DB 조회 관문 · 저장 호출 · 계산 설정 · 인력 설정값
+// HFC db.js v4.8.0 — 영업 · 인력 · 자금 데이터의 DB 조회 관문 · 저장 호출 · 계산 설정 · 인력 설정값
 // (설계서 phase2-sales-db-migration-design v0.1 §4.4·§5, 2-B / phase3-hr-db-migration-design v0.1 §4.4·§5.1, 사용자 승인 2026-12-29, 3-B)
 // 구성: ① 값 변환(순수 함수 — tests/calc_db.js 가 단독 실행) ② 전환 상태와 계산 설정 조회 ③ 조회 관문(시트 조회 함수 fetchSheet 가 부른다)
 //       ④ 저장(DB 함수 호출과 거절 사유 구분) ⑤ 포기 · 실주의 청구 일정 정리(관리자, 시트)
@@ -100,8 +100,8 @@ function dbErrText(e){ const i=e&&e.kind?e:dbErrInfo(e); return i.kind==='net'?'
 // 포기 · 실주 전환 때 지울 청구 일정: 그 사업기회의 프로젝트에 속한 미발행 매출 · 미수취 매입만. 발행 · 수취 · 입금 · 지급 완료 건은 남긴다.
 function dbCleanupPlan(plId,prjs,revs,costs){
   const set=new Set((prjs||[]).filter(p=>p.pipeline_id===plId).map(p=>p.project_id));
-  const delR=(revs||[]).filter(r=>r.revenue_id&&set.has(r.project_id)&&!r.invoice_date&&r.is_received!=='Y');
-  const delC=(costs||[]).filter(c=>c.cost_id&&set.has(c.project_id)&&!c.invoice_date&&!c.pay_actual_date);
+  const delR=(revs||[]).filter(r=>r.revenue_id&&set.has(r.project_id)&&!r.invoice_date&&r.is_received!=='Y'&&!r.matched_txn_id);   // v4.8.0: 대사 연결된 건도 남긴다(DB 의 삭제 거절 기준과 같다)
+  const delC=(costs||[]).filter(c=>c.cost_id&&set.has(c.project_id)&&!c.invoice_date&&!c.pay_actual_date&&!c.matched_txn_id);
   return {projects:[...set],delR,delC};
 }
 
@@ -114,14 +114,14 @@ function dbState(force){
   DBS.p=(async()=>{
     await authSbReady();
     const HK=typeof HR_SETTING_KEYS!=='undefined'?HR_SETTING_KEYS:[];
-    const keys=['sales_source','hr_source'].concat(CALC_SETTING_KEYS.map(k=>'calc.'+k),HK.map(k=>'hr.'+k));
+    const keys=['sales_source','hr_source','fin_source'].concat(CALC_SETTING_KEYS.map(k=>'calc.'+k),HK.map(k=>'hr.'+k));
     const r=await sb().from('app_setting').select('setting_key,setting_value').in('setting_key',keys);
     if(r.error) throw new Error('전환 상태를 확인하지 못했습니다: '+(r.error.message||r.error));
     const m={}; (r.data||[]).forEach(x=>{ m[x.setting_key]=x.setting_value; });
     if(m.sales_source===undefined) throw new Error('DB 준비가 끝나지 않았습니다. 준비 안내서의 SQL(db/006, db/007)을 실행해 주세요.');
     const calc={}; CALC_SETTING_KEYS.forEach(k=>{ calc[k]=m['calc.'+k]??''; });
     const hr={}; HK.forEach(k=>{ hr[k]=m['hr.'+k]??''; });
-    return {source:m.sales_source==='db'?'db':'sheet',calc,hrSource:m.hr_source==='db'?'db':'sheet',hr};
+    return {source:m.sales_source==='db'?'db':'sheet',calc,hrSource:m.hr_source==='db'?'db':'sheet',hr,finSource:m.fin_source==='db'?'db':'sheet'};   // v4.8.0 finSource = 자금 데이터의 전환 상태
   })();
   DBS.p.catch(()=>{ DBS.p=null; });   // 실패한 조회는 보관하지 않는다(다음 호출에서 다시 시도)
   return DBS.p;
@@ -207,7 +207,27 @@ function dbShowNotCutMsg(text,id){
   const host=document.querySelector('main')||document.body; host.insertBefore(d,host.firstChild);
 }
 // 시트 조회 함수(common.js fetchSheet)가 먼저 부른다. 이전 대상 시트가 아니면 null(시트에서 읽는다). 이전 대상이면 DB 에서 읽은 값을 돌려준다.
-async function dbGate(sheet){
+async function dbGate(sheet,range){
+  const fk=dbFinKey(sheet);
+  if(fk){   // v4.8.0: 자금 시트 10개 — DB 에서 읽어 시트와 같은 모양으로. 읽은 내용은 저장할 때 「변경된 행」을 가리는 기준으로 보관한다(DBF.snap).
+    const fs=await dbState();
+    if(fs.finSource!=='db'){ dbShowNotCutMsg(DB_FIN_NOT_CUT,'dbFinNotCut'); throw new Error(DB_FIN_NOT_CUT); }
+    const rows=await dbFinAll(fk); dbFinRemember(fk,rows);
+    return {values:dbRangeCols(dbFinToSheet(fk,rows),range)};   // 일부 열만 읽는 조회(예: 대시보드의 통장 거래 일시 열 'B1:B2000')는 그 열만 돌려준다
+  }
+  if(sheet===DB_S08_SHEET()){ const fs=await dbState(); if(fs.finSource==='db') return {values:[]}; }   // 월 실적(S08)은 이전하지 않았다 — 조회하는 화면이 없다(설계서 phase4 §2.2 F6)
+  if(typeof R!=='undefined'&&R.S10&&sheet===R.S10[0]){   // 설정 시트: 자금 전환 뒤에는 전부 DB 에서 만든다(자금 코드 · 설정값 + 인력 코드 · 인력 설정값 + 계산 설정). 구글 시트를 읽지 않는다.
+    const fs=await dbState();
+    if(fs.finSource==='db'){
+      const set=await dbFinAll('SET'); dbFinRemember('SET',set);
+      let out=dbFinSetToSheet(set);
+      if(fs.hrSource==='db') out=dbOverlayHr(out,await dbHrCodes(),fs.hr);
+      if(fs.source==='db') out=dbOverlayCalc(out,fs.calc);
+      return {values:out};
+    }
+    // 전환 전에 자금 화면 · 대시보드를 열었으면 구글 로그인을 요청하지 않고 사유를 바로 알린다(이 버전의 자금 화면은 DB 만 이용한다)
+    if(typeof DB_FIN_RO!=='undefined'&&DB_FIN_RO.fns[dbFinRoPage()]){ dbShowNotCutMsg(DB_FIN_NOT_CUT,'dbFinNotCut'); throw new Error(DB_FIN_NOT_CUT); }
+  }
   const hk=dbHrKey(sheet);
   if(hk){   // v4.6.0: 인력 시트 18개 — 전환 뒤에는 DB 에서 읽어 시트와 같은 모양으로(코드 열은 코드 번호 그대로). 설정 화면의 데이터 점검 · 코드 사용 건수가 이 길로 읽는다.
     const hs=await dbState();
@@ -219,6 +239,12 @@ async function dbGate(sheet){
   const st=await dbState();
   if(st.source!=='db'){ dbShowNotCut(); throw new Error(DB_NOT_CUT); }
   return {values:dbToSheet(key,await dbAll(key))};
+}
+// 조회 범위('B1:B2000' · 'A1:K300')의 열 구간만 남긴다. A 열부터 읽는 범위는 그대로 둔다(끝 열은 자르지 않는다 — 시트에 나중에 더한 열을 읽기 범위가 따라오지 못한 경우가 있어도 화면은 열 이름으로 찾는다).
+function dbRangeCols(values,range){
+  const m=String(range||'').match(/^([A-Z]+)\d*(?::([A-Z]+)\d*)?$/); if(!m) return values;
+  const no=s=>{ let n=0; for(const ch of s) n=n*26+(ch.charCodeAt(0)-64); return n; }, a=no(m[1]); if(a<=1) return values;
+  const b=m[2]?no(m[2]):a; return (values||[]).map(r=>r.slice(a-1,b));
 }
 // 설정 시트(S10)를 읽은 뒤에 부른다: 전환 뒤에는 계산 설정을 DB 값으로 덮는다(원본은 DB 한 곳).
 async function dbAfterRead(sheet,values){
@@ -270,11 +296,206 @@ async function dbCleanupSchedules(plId,status,ask){
   if(!plan.delR.length&&!plan.delC.length) return {ok:true,delR:0,delC:0,skipped:'none'};
   if(ask!==false&&!confirm(`${status} 전환: 계획 스케줄을 삭제합니다.\n· 미발행 매출 ${plan.delR.length}건 / 미수취 매입 ${plan.delC.length}건\n(발행·수취·입금·지급 완료 건은 보존됩니다)`)) return {ok:true,delR:0,delC:0,skipped:'cancel',planR:plan.delR.length,planC:plan.delC.length};
   const dR=new Set(plan.delR.map(r=>r.revenue_id)), dC=new Set(plan.delC.map(c=>c.cost_id)), HR=HEADERS.S04, HC=HEADERS.S05;
-  const ok1=await clearAndWrite(...W.S04,[HR,...rowsFor(HR,rv.filter(r=>!dR.has(r.revenue_id)))]);
-  const ok2=await clearAndWrite(...W.S05,[HC,...rowsFor(HC,cs.filter(c=>!dC.has(c.cost_id)))]);
-  if(!(ok1&&ok2)) return {ok:false,delR:ok1?plan.delR.length:0,delC:ok2?plan.delC.length:0,msg:`스케줄 삭제 ${ok1?'':'매출 실패 '}${ok2?'':'매입 실패'} — 시트 상태를 확인하세요`};
-  try{ await dbAddHistory([{pl:plId,target:'청구 스케줄',old:`매출 ${plan.delR.length}·매입 ${plan.delC.length}건`,newv:'삭제',reason:status+' 전환 자동 정리',source:'pipeline'}]); }catch(e){}
+  // v4.8.0: 매출 · 매입을 한 번에 기록한다(둘 다 성공하거나 둘 다 취소 — 설계서 phase4 §5.2)
+  const ok=await dbFinBatch(async()=>(await clearAndWrite(...W.S04,[HR,...rowsFor(HR,rv.filter(r=>!dR.has(r.revenue_id)))]))&&(await clearAndWrite(...W.S05,[HC,...rowsFor(HC,cs.filter(c=>!dC.has(c.cost_id)))])));
+  if(!ok) return {ok:false,delR:0,delC:0,msg:'청구 일정을 정리하지 못했습니다. 화면 위쪽의 사유를 확인해 주세요.'};
+  // 이력은 프로젝트 변경과 같은 함수로 남긴다 — 자금 담당(영업 수정 권한 없음)이 실행해도 기록된다(db/011)
+  try{ await dbRpc('sales_change_apply',{p_pipeline_id:plId,p_estimates:null,p_pipeline:null,p_project:null,p_hist:[{pl:plId,target:'청구 스케줄',old:`매출 ${plan.delR.length}·매입 ${plan.delC.length}건`,newv:'삭제',reason:status+' 전환 자동 정리',source:'pipeline'}]}); }catch(e){}
   return {ok:true,delR:plan.delR.length,delC:plan.delC.length};
 }
 
 if(typeof module!=='undefined'&&module.exports) module.exports={dbHrKey,dbHrCell,dbHrRows,dbS10Hr,dbOverlayHr,dbSalesKey,dbCell,dbTailNo,dbSortRows,dbToSheet,dbOverlayCalc,dbErrInfo,dbErrText,dbCleanupPlan,dbRowFor,dbWriteBlock};
+
+// ═══ v4.8.0 자금 데이터(Phase 4 설계서 phase4-fin-db-migration-design v0.1 §5, 4-B) ═══════════════════════
+// 조회: 자금 시트 10개와 설정 시트를 DB 에서 읽어 시트와 같은 모양으로 돌려준다(dbGate). 화면의 조회 코드는 바꾸지 않는다.
+// 저장: 화면은 종전처럼 「시트 전체」를 넘긴다(clearAndWrite). 여기서 읽은 내용과 비교해 추가 · 수정 · 삭제된 행만 DB 함수(fin_tx) 한 번으로 기록한다
+//       — 전부 성공 또는 전부 취소. 수정 · 삭제하려는 행을 다른 사용자가 먼저 바꿨으면 DB 가 거절한다(PT409).
+const DB_FIN_NOT_CUT='자금 데이터 전환이 확정되지 않았습니다. 관리자가 설정 → 「자금 데이터 이전」에서 전환을 확정해야 합니다.';
+const DB_FIN_NOCHECK=['S02','S09'];   // 계산 결과를 통째로 다시 적는 표(추정 자금수지 · 정합도) — 동시 수정 판정 없이 마지막 계산으로 맞춘다(설계서 §2.2 F7)
+const DBF={snap:{},batch:null,stale:false};
+function DB_S08_SHEET(){ return typeof R!=='undefined'&&R.S08?R.S08[0]:'\u0000'; }
+// 시트 이름 → 자금 표의 키(S04 …). 설정 시트는 'SET'. 자금 표가 아니면 ''.
+function dbFinKey(sheet){ if(typeof R==='undefined'||typeof FIN_DB==='undefined') return ''; return Object.keys(FIN_DB).find(k=>R[k]&&R[k][0]===sheet)||''; }
+function dbFinTable(key){ return key==='SET'?FIN_SET_DB.table:FIN_DB[key].table; }
+function dbFinPk(key){ return key==='SET'?'sid':FIN_DB[key].pk; }
+function dbFinCols(key){ return key==='SET'?FIN_SET_DB.cols:HEADERS[key]; }
+function dbFinType(key,col){ if(key==='SET') return col==='sort'?'int':'text'; return FIN_DB[key].types[col]||'text'; }
+function dbFinName(key){ return key==='SET'?FIN_SET_DB.name:FIN_DB[key].name; }
+// 비교 · 저장에 쓰는 값: 빈 값은 null, 정수 · 숫자는 숫자(쉼표 제거, 정수는 소수점 아래를 버린다 — 화면의 num() 과 같다), 날짜는 앞 10자, 그 밖은 글자 그대로.
+function dbFinCanon(type,v){
+  if(v===null||v===undefined) return null; const s=String(v); if(s.trim()==='') return null;
+  if(type==='int'||type==='num'){ const n=Number(s.replace(/,/g,'').trim()); if(!Number.isFinite(n)) return s; return type==='int'?Math.trunc(n):n; }
+  if(type==='date'){ const t=s.trim(); return /^\d{4}-\d{2}-\d{2}/.test(t)?t.slice(0,10):t; }
+  return s;
+}
+const dbFinEq=(a,b)=>a===b||(a!==null&&b!==null&&typeof a==='number'&&typeof b==='number'&&a===b);
+// 시트의 행 순서를 대신하는 정렬: 통장 거래는 일시 → 번호, 그 밖은 번호(숫자는 크기대로).
+function dbFinSort(key,rows){
+  const pk=dbFinPk(key), nat=(a,b)=>String(a[pk]).localeCompare(String(b[pk]),'en',{numeric:true});
+  if(key==='SET') return rows.slice().sort((a,b)=>(Number(a.sort)||0)-(Number(b.sort)||0)||nat(a,b));
+  if(key==='S08_DETAIL') return rows.slice().sort((a,b)=>String(a.txn_date??'').localeCompare(String(b.txn_date??''))||String(a.txn_id).localeCompare(String(b.txn_id)));
+  return rows.slice().sort(nat);
+}
+function dbFinCell(type,v){ if(v===null||v===undefined) return ''; if(type==='num') return String(Number(v)); if(type==='date') return String(v).slice(0,10); return String(v); }
+// DB 행 목록 → 시트와 같은 모양 [[열 이름…],[값…],…]
+function dbFinToSheet(key,rows){ const H=HEADERS[key]; return [H.slice()].concat(dbFinSort(key,rows||[]).map(r=>H.map(h=>dbFinCell(dbFinType(key,h),r[h])))); }
+// 자금 코드 · 설정값(fin_setting) → 설정 시트(S10)와 같은 모양. 순서는 sort.
+function dbFinSetToSheet(rows){ const H=HEADERS.S10; return [H.slice()].concat(dbFinSort('SET',rows||[]).map(r=>H.map(h=>r[h]===null||r[h]===undefined?'':String(r[h])))); }
+// 설정 시트의 한 줄이 fin_setting 에 속하는가 — 인력 코드 4종 · 계산 설정 · 인력 설정값은 다른 표가 원본이다(설계서 §4.4, 이전 도구 fmSetMoved 와 같은 기준).
+function dbFinSetMoved(cat,key){
+  cat=String(cat??'').trim(); key=String(key??'').trim();
+  if(typeof HR_CODE_DB!=='undefined'&&HR_CODE_DB.cats.includes(cat)) return true;
+  const hc=typeof S10_HR_SETTING_CAT!=='undefined'?S10_HR_SETTING_CAT:'hr_setting';
+  if(cat===hc&&((typeof CALC_SETTING_KEYS!=='undefined'&&CALC_SETTING_KEYS.includes(key))||(typeof HR_SETTING_KEYS!=='undefined'&&HR_SETTING_KEYS.includes(key)))) return true;
+  return false;
+}
+async function dbFinAll(key){
+  const tbl=dbFinTable(key), pk=dbFinPk(key), name=dbFinName(key); let out=[], total=null;
+  for(let guard=0;guard<200;guard++){
+    const r=await sb().from(tbl).select('*',{count:'exact'}).order(pk).range(out.length,out.length+DB_PAGE-1);
+    if(r.error) throw new Error(name+' 읽기 오류 — '+(r.error.message||r.error));
+    const got=r.data||[]; out=out.concat(got); if(typeof r.count==='number') total=r.count;
+    if(!got.length) break;
+    if(total!==null){ if(out.length>=total) break; }
+    else if(got.length<DB_PAGE) break;
+  }
+  if(total!==null&&out.length<total) throw new Error(name+' 자료를 끝까지 읽지 못했습니다('+out.length+' / '+total+').');
+  return out;
+}
+// 읽은 내용을 보관한다: {번호 → {c:{열: 비교 값}, t: 최종 변경 일시}}
+function dbFinRemember(key,rows){
+  const pk=dbFinPk(key), cols=dbFinCols(key), m=new Map();
+  (rows||[]).forEach(r=>{ const c={}; cols.forEach(h=>{ c[h]=dbFinCanon(dbFinType(key,h),r[h]); }); m.set(String(r[pk]),{c,t:r.touched_at??null}); });
+  DBF.snap[key]=m; return m;
+}
+// 화면이 넘긴 「시트 전체」(values[0] = 열 이름)와 보관한 내용을 비교해 작업 목록을 만든다(순수 함수). check=false 면 읽은 시점을 붙이지 않는다.
+// 반환 {ops, next} — next: 저장이 성공했을 때의 새 보관 내용(최종 변경 일시는 DB 가 돌려준 값으로 채운다).
+function dbFinDiff(key,values,snap,check){
+  const pk=dbFinPk(key), cols=dbFinCols(key), head=(values[0]||[]).map(x=>String(x??'').trim()), use=head.map(h=>cols.includes(h)?h:null);
+  if(!use.includes(pk)) throw new Error(dbFinName(key)+' 저장 내용에 번호 열('+pk+')이 없습니다.');
+  const now=new Map();
+  for(let i=1;i<values.length;i++){ const r=values[i]||[], o={}; use.forEach((h,j)=>{ if(h) o[h]=dbFinCanon(dbFinType(key,h),r[j]); }); if(o[pk]===null||o[pk]===undefined) continue; o[pk]=String(o[pk]); now.set(o[pk],o); }
+  const ops=[];
+  now.forEach((o,id)=>{ const old=snap.get(id);
+    if(!old){ const row={}; Object.keys(o).forEach(h=>{ if(o[h]!==null) row[h]=o[h]; }); ops.push({t:'a',k:key,row}); return; }
+    const ch={}; Object.keys(o).forEach(h=>{ if(h!==pk&&!dbFinEq(old.c[h]??null,o[h])) ch[h]=o[h]; });
+    if(Object.keys(ch).length){ const op={t:'u',k:key,id,ch}; if(check) op.base=old.t; ops.push(op); } });
+  snap.forEach((old,id)=>{ if(!now.has(id)){ const op={t:'d',k:key,id}; if(check) op.base=old.t; ops.push(op); } });
+  return {ops,now};
+}
+// 설정 시트 전체 → fin_setting 줄 목록(values 모양, 열 = FIN_SET_DB.cols). 인력 코드 · 계산 설정 · 인력 설정값 줄과 항목 키가 빈 줄은 뺀다.
+// 순서(sort): 이미 있는 줄은 순서가 앞줄보다 뒤이면 그대로 두고, 새 줄이나 순서가 바뀐 줄만 앞줄 + 1 로 정한다(끝에 한 줄을 더하는 저장이 다른 줄을 건드리지 않게).
+function dbFinSetRows(values,snap){
+  const head=(values[0]||[]).map(x=>String(x??'').trim()), ix=h=>head.indexOf(h), out=[FIN_SET_DB.cols.slice()], seen=new Set(); let cur=0;
+  for(let i=1;i<values.length;i++){
+    const r=values[i]||[], get=h=>ix(h)<0?'':String(r[ix(h)]??''), cat=get('category').trim(), key=get('setting_key').trim();
+    if(key===''||dbFinSetMoved(cat,key)) continue;
+    const sid=cat+'/'+key; if(seen.has(sid)) throw new Error('설정에 같은 분류 · 같은 항목이 두 줄 있습니다: '+sid); seen.add(sid);
+    const old=snap.get(sid), os=old?Number(old.c.sort)||0:0, sort=old&&os>cur?os:cur+1; cur=sort;
+    out.push([sid,key,get('setting_value'),get('description'),cat,get('updated_at'),get('code_id'),get('is_active'),sort]);
+  }
+  return out;
+}
+// 저장 실패 사유를 화면 위쪽에 적는다(호출한 화면은 곧바로 「저장 실패」만 알리므로 사유를 따로 남긴다). 동시 수정이면 「최신 내용 보기」 전까지 저장을 막는다.
+function dbFinNotice(text,stale){
+  if(typeof document==='undefined') return;
+  // 저장은 입력 창(모달) 안에서 누르는 경우가 많다 — 창에 가려지지 않도록 화면 맨 위에 고정해 창보다 앞에 띄운다.
+  let d=document.getElementById('dbFinMsg');
+  if(!d){ d=document.createElement('div'); d.id='dbFinMsg'; d.setAttribute('role','alert');
+    d.style.cssText='position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:100000;width:min(720px,calc(100vw - 24px));box-sizing:border-box;padding:12px 14px;border:1px solid #FCA5A5;background:#FEF2F2;color:#B91C1C;border-radius:10px;font-size:13px;line-height:1.5;display:flex;gap:10px;align-items:center;flex-wrap:wrap;box-shadow:0 8px 24px rgba(15,23,42,.18)';
+    document.body.appendChild(d); }
+  d.textContent=''; const sp=document.createElement('span'); sp.style.cssText='flex:1 1 240px;min-width:0'; sp.textContent=text; d.appendChild(sp);
+  const b=document.createElement('button'); b.type='button'; b.id=stale?'dbFinReload':'dbFinMsgClose'; b.textContent=stale?'최신 내용 보기':'닫기';
+  b.style.cssText='flex:0 0 auto;padding:6px 12px;border:1px solid #B91C1C;background:#fff;color:#B91C1C;border-radius:8px;font-size:12px;cursor:pointer';
+  b.onclick=stale?()=>location.reload():()=>d.remove(); d.appendChild(b);
+}
+function dbFinFail(e){
+  const i=e&&e.kind?e:dbErrInfo(e);
+  if(i.kind==='conflict'){ DBF.stale=true; dbFinNotice('다른 사용자가 먼저 수정했습니다. 입력한 값은 저장되지 않았습니다. 「최신 내용 보기」로 화면을 다시 연 뒤 저장해 주세요.',true); }
+  else dbFinNotice(dbErrText(i),false);
+  console.error('자금 저장 실패',i.kind,i.msg);
+}
+// 작업 목록을 DB 에 한 번에 기록하고, 성공하면 보관 내용을 새 값으로 바꾼다. parts: [{key, ops, now}]
+async function dbFinCommit(parts){
+  const ops=[].concat(...parts.map(p=>p.ops)); if(!ops.length) return true;
+  let res; try{ res=await dbRpc('fin_tx',{p_ops:ops}); }catch(e){ dbFinFail(e); return false; }
+  let i=0;
+  parts.forEach(p=>{ const snap=DBF.snap[p.key]||(DBF.snap[p.key]=new Map());
+    p.ops.forEach(op=>{ const r=(res||[])[i++]||{}, id=op.t==='a'?String(op.row[dbFinPk(p.key)]):String(op.id);
+      if(op.t==='d'){ snap.delete(id); return; }
+      const c={}; dbFinCols(p.key).forEach(h=>{ c[h]=null; }); Object.assign(c,op.t==='u'?(snap.get(id)||{c:{}}).c:{},p.now.get(id)||{});
+      snap.set(id,{c,t:r.t??null}); }); });
+  return true;
+}
+// 시트 전체 저장(clearAndWrite)이 자금 시트면 여기로 온다. 처리했으면 true/false, 자금 시트가 아니면 null.
+async function dbFinSave(sheet,values){
+  if(typeof R==='undefined'||typeof FIN_DB==='undefined') return null;
+  const isS10=!!R.S10&&sheet===R.S10[0], isS08=!!R.S08&&sheet===R.S08[0], key=isS10?'SET':dbFinKey(sheet);
+  if(!key&&!isS08) return null;
+  let st; try{ st=await dbState(); }catch(e){ dbFinNotice(e.message||String(e),false); return false; }
+  if(st.finSource!=='db'){ if(isS10) return null; dbFinNotice(DB_FIN_NOT_CUT,false); return false; }   // 설정 시트는 전환 전에는 종전대로 시트에 쓴다(설정 화면)
+  if(isS08) return true;   // 월 실적은 기록하지 않는다(통장 거래에서 매번 계산한다 — 설계서 §2.2 F6)
+  if(DBF.stale){ if(typeof toast==='function') toast('최신 내용을 확인한 뒤 저장할 수 있습니다. 화면 위쪽의 「최신 내용 보기」를 선택해 주세요.',true); return false; }
+  try{
+    const check=!DB_FIN_NOCHECK.includes(key);
+    let snap=DBF.snap[key];
+    if(DBF.batch){ const pend=DBF.batch.find(p=>p.key===key); if(pend) throw new Error(dbFinName(key)+' 을 한 번의 저장에서 두 번 기록하려 했습니다.'); }
+    if(!snap||!check) snap=dbFinRemember(key,await dbFinAll(key));   // 읽은 적이 없는 표와 계산 결과 표는 지금 내용을 읽어 비교한다
+    const part=Object.assign({key},dbFinDiff(key,isS10?dbFinSetRows(values,snap):values,snap,check));
+    if(DBF.batch){ DBF.batch.push(part); return true; }
+    return await dbFinCommit([part]);
+  }catch(e){ dbFinFail(e); return false; }
+}
+// 여러 시트를 함께 기록하는 저장을 한 번으로 묶는다(설계서 §5.2). fn 안의 clearAndWrite 는 모아 두었다가 fn 이 끝난 뒤 DB 함수 한 번으로 기록한다.
+// fn 이 false 를 돌려주거나 오류를 던지면 아무것도 기록하지 않는다. 반환: fn 의 결과(기록에 실패하면 false). 전환 전 · 자금 시트가 아닌 저장에는 영향이 없다.
+async function dbFinBatch(fn){
+  if(DBF.batch) return fn();
+  DBF.batch=[]; let out;
+  try{ out=await fn(); }catch(e){ DBF.batch=null; throw e; }
+  const parts=DBF.batch; DBF.batch=null;
+  if(out===false) return false;
+  return (await dbFinCommit(parts))?out:false;
+}
+// ── 보기 전용 표시(설계서 §5.3) ── 자금 화면 · 대시보드를 「보기」 권한으로 열면 저장 · 등록 · 삭제 버튼과 입력을 끄고 사유를 적는다.
+// 여기서 하는 것은 표시이며 실제 차단은 DB 접근 규칙이 한다. 화면이 내용을 다시 그릴 때마다 다시 적용한다.
+const DB_FIN_RO_WHY='보기 권한 — 수정은 관리자에게 요청';
+const DB_FIN_RO={timer:0,fns:{
+  cashflow:['fixDupMatches','fixOrphans','handleFileSelect','kwAutoFix','manualMatch','manualMatchCost','manualMatchFix','quickPick','recalcEstimate','saveReclass','saveUnclassified','sumConfirm'],
+  fixed:['bulkDelFx','bulkEditFx','completeFxPay','delFx','editFx','openFxModal','saveFx','unmatchFxPay'],
+  payout:['applyInsBulk','delRow','editAmt','editDate','editPaidDate','editStatus','markDuePaid','markPaid','recalcRate','saveSchedule','toggleIns','unpay'],
+  vat:['reflectCashflow','saveDecl','savePayment'],
+  report:['clearSkips','saveBase','skipAllOverdue','toggleSkip'],
+  input:['cancelInvoice','cancelReceipt','markCostInvoiced','markInvoiced','openGenModal','saveGen','saveRevEdit','saveCostEdit','saveFix','unmarkPay','unmarkRecv','dateAskOk','openRevEdit','openCostEdit','editFix'],
+  change:['applyChange','resumeChange','addRow'],
+  dash:[]}};   // 대시보드의 「자금 후속 처리 대기」는 대시보드 권한이 아니라 자금 묶음의 수정 권한으로 판정한다(결정 D3) — 여기서 끄지 않는다
+function dbFinRoPage(){ return (typeof document!=='undefined'&&document.body&&document.body.dataset.page)||''; }
+function dbFinRoView(){ const p=dbFinRoPage(); if(!DB_FIN_RO.fns[p]||!DB_FIN_RO.fns[p].length||typeof permLevel!=='function'||(typeof permPending==='function'&&permPending())) return false; return permLevel(p)==='V'; }
+function dbFinRoApply(){
+  if(typeof document==='undefined'||!dbFinRoView()) return;
+  const fns=DB_FIN_RO.fns[dbFinRoPage()], host=document.querySelector('main')||document.body;
+  const isEdit=el=>{ if(el.dataset.perm==='view') return false; if(el.dataset.perm==='edit') return true;
+    return ['onclick','onchange','oninput'].some(a=>{ const m=(el.getAttribute(a)||'').match(/^\s*(?:return\s+)?([A-Za-z_$][\w$]*)/); return !!m&&fns.includes(m[1]); }); };
+  document.querySelectorAll('button,input,select,textarea,a[onclick]').forEach(el=>{
+    if(el.dataset.roOff){ if('disabled' in el&&!el.disabled) el.disabled=true; return; }
+    if(!isEdit(el)) return;
+    el.dataset.roOff='view'; el.title=DB_FIN_RO_WHY;
+    if('disabled' in el) el.disabled=true; else{ el.setAttribute('aria-disabled','true'); el.style.pointerEvents='none'; }
+    if(el.tagName==='BUTTON'||el.tagName==='A'){ el.style.opacity='.45'; el.style.cursor='not-allowed'; }   // 화면마다 버튼 모양이 달라 꺼진 표시를 직접 준다
+    // 표 안의 줄 버튼에는 사유를 되풀이해 적지 않는다(화면 위쪽 안내와 버튼 설명으로 알린다). 그 밖의 버튼은 묶음의 마지막 버튼 옆에 한 번 적는다.
+    if(el.tagName==='BUTTON'&&!el.closest('td,th')){ const nx=el.nextElementSibling; if(!(nx&&nx.classList&&nx.classList.contains('perm-why'))){ const w=document.createElement('span'); w.className='perm-why'; w.style.cssText='font-size:11px;color:var(--text3,#94A3B8);margin-left:6px;line-height:1.4'; w.textContent=DB_FIN_RO_WHY; el.insertAdjacentElement('afterend',w); } }
+  });
+  // 버튼 여러 개가 이어지면 사유는 마지막 버튼 옆의 하나만 남긴다
+  document.querySelectorAll('span.perm-why').forEach(w=>{ const nx=w.nextElementSibling; if(nx&&nx.dataset&&nx.dataset.roOff&&nx.tagName==='BUTTON') w.remove(); });
+  if(!document.getElementById('dbFinRoBar')){ const d=document.createElement('div'); d.id='dbFinRoBar';
+    d.style.cssText='margin:0 0 12px;padding:10px 14px;border:1px solid #CBD5E1;background:#F8FAFC;color:#475569;border-radius:10px;font-size:13px;line-height:1.5';
+    d.textContent='보기 권한으로 열었습니다. 조회와 출력만 할 수 있으며 저장 · 등록 · 삭제는 할 수 없습니다. 수정이 필요하면 관리자에게 요청해 주세요.'; host.insertBefore(d,host.firstChild); }
+}
+function dbFinRoSchedule(){ if(DB_FIN_RO.timer) return; DB_FIN_RO.timer=setTimeout(()=>{ DB_FIN_RO.timer=0; dbFinRoApply(); },30); }
+if(typeof window!=='undefined'&&typeof MutationObserver!=='undefined'){
+  window.addEventListener('load',()=>{
+    if(!DB_FIN_RO.fns[dbFinRoPage()]) return;
+    new MutationObserver(dbFinRoSchedule).observe(document.body,{childList:true,subtree:true});
+    dbFinRoApply(); setTimeout(dbFinRoApply,1500);   // 권한 정보를 늦게 읽는 경우를 위해 한 번 더
+  });
+}
+if(typeof module!=='undefined'&&module.exports) module.exports=Object.assign(module.exports||{},{dbFinCanon,dbFinDiff,dbFinSetRows,dbFinSetMoved,dbFinSort,dbFinToSheet,dbFinSetToSheet,dbFinRemember,DBF});

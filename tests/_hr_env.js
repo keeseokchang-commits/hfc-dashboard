@@ -75,6 +75,7 @@ async function open(env,file,opts={}){
   const ctx=await br.newContext({viewport:opts.viewport||{width:1300,height:1000}});
   try{ await ctx.grantPermissions(['clipboard-read','clipboard-write']); }catch(e){}
   if(env.mode==='sheet') await ctx.addInitScript(()=>{ try{ sessionStorage.setItem('hfc_tok',JSON.stringify({t:'x',exp:Date.now()+3e11,email:'t@t.com',sc:'https://www.googleapis.com/auth/drive'})); localStorage.removeItem('hfc_lock'); }catch(e){} });
+  await ctx.addInitScript(()=>{ window.Chart=function(){ return {destroy(){},update(){}}; }; window.Chart.register=()=>{}; window.Chart.defaults={font:{},plugins:{legend:{labels:{}}}}; });   // v4.8.0: 대시보드 · 자금수지의 그래프 도구(외부 파일)를 대신한다
   await ctx.addInitScript(env.SBM.initScript(env.sb,opts.who===undefined?'admin':opts.who));
   const page=await ctx.newPage(); const errs=[]; page.on('pageerror',e=>{ errs.push(e.message); env.pageErrors.push(file+': '+e.message); });
   page.on('dialog',d=>d.accept().catch(()=>{}));

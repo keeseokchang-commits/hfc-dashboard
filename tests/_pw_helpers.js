@@ -18,7 +18,17 @@ async function open(file,sheets,opts={}){
     if(iK>=0&&iV>=0) S10.slice(1).forEach(r=>{ if(['mm_round_digit','mm_mode','cut_unit','cut_mode','lab_ins_ei_rate','lab_ins_ia_rate','lab_ins_expense','lab_ins_min'].includes(r[iK])&&String(r[iV]??'')!=='') calc[r[iK]]=r[iV]; });
     SBM.cutoverFromSheets(sbState,sheets,calc); }
   // v4.6.0: opts.hrCutover=true 이면 「인력 데이터 전환 확정」이 끝난 상태(시트 모의의 인력 자료를 DB 모의로 옮긴다). 기본은 전환 전 — 이전 도구 시험(pw_migrate_hr)이 전환 전 상태에서 시작한다.
-  if(opts.hrCutover) SBM.hrCutoverFromSheets(sbState,sheets);
+  // v4.8.0: 「자금 데이터 전환 확정」이 끝난 상태가 기본이다(관리자로 여는 시험, 설정 화면 제외 — 이전 도구 시험은 전환 전 상태에서 시작한다). opts.finCutover 로 지정할 수 있다.
+  //   자금 전환은 인력 전환 뒤에만 있으므로 인력 자료도 함께 DB 모의로 옮긴다. 시트 모의의 자금 탭 10개와 설정 탭이 DB 모의로 간다.
+  //   화면이 DB 에 저장하면(fin_tx) 그 표의 전체 내용을 시트와 같은 모양으로 writes[탭 이름] 에 넣는다 — 전환 전에 쓰던 「시트에 기록한 값」 확인을 그대로 쓴다.
+  const finCut=opts.finCutover===undefined?((opts.who===undefined||opts.who==='admin')&&!/^settings\.html/.test(file)&&opts.hrCutover!==false):opts.finCutover;
+  const srcOf=k=>(sbState.t.app_setting.find(x=>x.setting_key===k)||{}).setting_value;   // 시험이 이미 전환해 둔 상태(sbState)는 다시 옮기지 않는다
+  if((opts.hrCutover||finCut)&&srcOf('hr_source')!=='db') SBM.hrCutoverFromSheets(sbState,sheets);
+  if(finCut&&srcOf('fin_source')!=='db') SBM.finCutoverFromSheets(sbState,sheets);
+  const SCH=require('../js/schema.js'), FMM=require('../js/migrate-fin.js');
+  const finSheet=k=>{ const cols=FMM.fmCols(k), t=sbState.t[FMM.fmTable(k)]||[];
+    if(k==='SET'){ const H=SCH.HEADERS.S10; return [H.slice()].concat(t.slice().sort((x,y)=>(x.sort||0)-(y.sort||0)).map(r=>H.map(h=>r[h]===null||r[h]===undefined?'':r[h]))); }
+    return [SCH.HEADERS[k].slice()].concat(t.map(r=>cols.map(c=>r[c.name]===null||r[c.name]===undefined?'':r[c.name]))); };
   await ctx.addInitScript(SBM.initScript(sbState,opts.who===undefined?'admin':opts.who));
   const writes={};const page=await ctx.newPage();
   const errs=[];page.on('pageerror',e=>errs.push(e.message));
@@ -26,6 +36,9 @@ async function open(file,sheets,opts={}){
   await ctx.route('**/*',async route=>{const u=route.request().url();
     if(u.startsWith('http://localhost')||u.startsWith('http://127.0.0.1')) return route.continue();
     if(u.includes('@supabase/supabase-js')) return route.fulfill({status:200,contentType:'text/javascript',body:fs.readFileSync(SBM.umdPath())});
+    if(u.includes('/rest/v1/rpc/fin_tx')){ const before={}; FMM.FM_KEYS.forEach(k=>{ before[k]=JSON.stringify(sbState.t[FMM.fmTable(k)]); });
+      await SBM.handleRoute(route,sbState);
+      FMM.FM_KEYS.forEach(k=>{ if(JSON.stringify(sbState.t[FMM.fmTable(k)])!==before[k]) { const tab=k==='SET'?SCH.R.S10[0]:SCH.R[k][0]; writes[tab]=finSheet(k); if(opts.liveSheets) sheets[tab]=writes[tab]; } }); return; }   /* opts.liveSheets: 시험이 「시트에 남은 내용」으로 보는 값도 DB 모의의 내용으로 맞춘다 */
     if(await SBM.handleRoute(route,sbState)) return;
     if(u.includes('sheets.googleapis.com')){const d=decodeURIComponent(u);const m=route.request().method();
       const key=Object.keys(sheets).find(k=>d.includes('/'+k+'!')||d.includes('/'+k+'?')||d.includes(k+'!'));

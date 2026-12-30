@@ -82,6 +82,14 @@ function run() {
     s.check(call('dbWriteBlock', 'S20_PERSON') !== '' && call('dbWriteBlock', 'S39_PERSON_PRIVATE') !== '' && call('dbWriteBlock', 'S10_SETTINGS') === '', '인력 시트에 대한 시트 기록도 막는다(설정 시트는 막지 않는다)');
   }
   const htmls = fs.readdirSync(ROOT).filter(f => f.endsWith('.html'));
+  // v4.8.0(AT-FD-09): 구글 시트를 직접 부르는 코드는 공통 조회 · 로그인 · 이전 도구에만 있다 — 자금 화면이 관문을 거치지 않고 시트를 읽거나 쓰지 않는다
+  { const allow = ['js/common.js', 'js/auth.js', 'js/migrate.js', 'js/migrate-hr.js', 'js/migrate-fin.js'];
+    const direct = htmls.concat(fs.readdirSync(path.join(ROOT, 'js')).map(f => 'js/' + f)).filter(f => !allow.includes(f) && fs.readFileSync(path.join(ROOT, f), 'utf8').includes('sheets.googleapis.com'));
+    s.check(direct.length === 0, 'AT-FD-09 구글 시트 직접 호출은 공통 조회 · 로그인 · 이전 도구에만 있다' + (direct.length ? ' — ' + direct.join(',') : ''));
+    const cm = fs.readFileSync(path.join(ROOT, 'js/common.js'), 'utf8');
+    s.check(/async function clearAndWrite[\s\S]{0,400}dbFinSave\(sheet,rows\)/.test(cm) && /async function fetchSheet[\s\S]{0,200}dbGate\(sheet,range\)/.test(cm), '시트 전체 저장(clearAndWrite)과 조회(fetchSheet)는 자금 자료를 DB 로 보낸다(js/db.js dbFinSave · dbGate)');
+    const dbs = fs.readFileSync(path.join(ROOT, 'js/db.js'), 'utf8');
+    s.check(Object.keys(require(path.join(ROOT, 'js/schema.js')).FIN_DB).length === 10 && /if\(isS08\) return true;/.test(dbs), '자금 시트 10개가 DB 대상이고, 월 실적(S08)은 기록하지 않는다'); }
   const noDb = htmls.filter(f => { const t = fs.readFileSync(path.join(ROOT, f), 'utf8'); return /js\/common\.js/.test(t) && !/js\/auth\.js[^\n]*\n<script src="js\/db\.js/.test(t); });
   s.check(noDb.length === 0, '시트 조회 함수를 쓰는 모든 화면이 DB 관문(js/db.js)을 로그인 모듈 다음에 읽는다' + (noDb.length ? ' — ' + noDb.join(',') : ''));
   const ver = new Set(); htmls.forEach(f => { (fs.readFileSync(path.join(ROOT, f), 'utf8').match(/\?v=[\d.]+/g) || []).forEach(v => ver.add(v)); });

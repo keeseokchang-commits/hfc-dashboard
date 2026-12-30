@@ -79,7 +79,7 @@ const card=(p,id)=>p.locator('.opp-card',{hasText:id});
   st=newState(); t=await open('pipeline.html',sheets(),{sbState:st,cutover:true,wait:3000}); p=t.page; dlg=[];
   let ans=['2','경쟁 실패']; p.on('dialog',async d=>{ dlg.push(d.message()); if(d.type()==='prompt') await d.accept(ans.shift()||''); else await d.accept(); });
   await card(p,'PL-2026-001').getByText('포기/실주').click(); await wait(p,()=>[...document.querySelectorAll('.opp-card')].some(c=>c.textContent.includes('PL-2026-001')&&c.textContent.includes('실주')));
-  await p.waitForTimeout(1200);
+  await p.waitForTimeout(3000);   // v4.8.0: 청구 일정을 DB 에서 읽어 정리한다
   chk(st.t.sales_pipeline.find(x=>x.pipeline_id==='PL-2026-001').status==='실주'&&st.t.sales_project.find(x=>x.project_id==='PRJ-2026-001').status==='실주','관리자 실주 전환: 사업기회 · 연결 프로젝트 상태 동기화');
   chk(st.t.sales_history.some(x=>x.target==='연결 프로젝트 상태'&&x.new_value==='실주')&&st.t.sales_history.some(x=>x.target==='상태'&&x.old_value==='수주'&&x.new_value==='실주'&&x.reason==='경쟁 실패'),'실주 전환: 상태 · 연결 프로젝트 상태 이력');
   chk(dlg.some(m=>m.includes('미발행 매출 1건')&&m.includes('미수취 매입 1건')),'관리자: 미발행 매출 · 미수취 매입 건수를 확인 창으로 안내');
@@ -99,7 +99,7 @@ const card=(p,id)=>p.locator('.opp-card',{hasText:id});
   await card(p,'PL-2026-001').getByText('포기/실주').click(); await wait(p,()=>document.getElementById('plNotice').style.display==='block');
   const fu=st.t.sales_followup;
   chk(fu.length===1&&fu[0].pipeline_id==='PL-2026-001'&&fu[0].to_status==='실주'&&fu[0].status==='대기'&&fu[0].requested_by==='홍길동','AT-SD-07 직원 실주 전환: 대기 목록 1건 등록(요청자 · 전환 상태)');
-  chk((await txt(p,'#plNotice')).includes('실주(으)로 전환했습니다')&&(await txt(p,'#plNotice')).includes('대표 확인 후 처리'),'AT-SD-07 직원 화면: 청구 일정 정리는 대표 확인 후 처리된다는 안내');
+  chk((await txt(p,'#plNotice')).includes('실주(으)로 전환했습니다')&&(await txt(p,'#plNotice')).includes('대표 또는 자금 담당이 확인한 뒤 처리'),'AT-SD-07 직원 화면: 청구 일정 정리는 대표 또는 자금 담당이 확인한 뒤 처리된다는 안내(v4.8.0 결정 D3)');
   chk(t.sheetCalls.length===0&&Object.keys(t.writes).length===0&&!dlg.some(m=>m.includes('계획 스케줄을 삭제')),'AT-SD-07 직원은 구글 시트를 읽거나 쓰지 않음(청구 일정 그대로)');
   chk(st.t.sales_project.find(x=>x.project_id==='PRJ-2026-001').status==='실주','직원 전환: 연결 프로젝트 상태 동기화');
   // 수주 전환: 청구 스케줄 안내를 띄우지 않는다
@@ -174,7 +174,7 @@ const card=(p,id)=>p.locator('.opp-card',{hasText:id});
   // ── 8. 프로젝트: 손익 표시 범위(결정 D1) ──
   st=newState(); t=await open('project.html',sheets(),{sbState:st,who:'sales',cutover:true,noTok:true,wait:3000}); p=t.page;
   chk(await p.locator('.prj-card').count()===1&&(await txt(p,'#prjList')).includes('견적 기준')&&!(await txt(p,'#prjList')).includes('수금률'),'영업: 프로젝트 목록에 계약금액 · 견적 기준 금액(수금률 비표시)');
-  chk((await txt(p,'#finBar')).includes('관리자에게만 표시')&&await p.locator('#btnFin').count()===0,'영업: 손익은 관리자에게만 표시된다는 안내, 「손익 보기」 버튼 없음');
+  chk((await txt(p,'#finBar')).includes('대표와 자금 담당에게 표시')&&await p.locator('#btnFin').count()===0,'영업: 손익은 대표와 자금 담당에게 표시된다는 안내, 「손익 보기」 버튼 없음(v4.8.0 결정 D2)');
   await p.click('.prj-card');
   const bs=await txt(p,'#dBasic');
   chk(bs.includes('56,000,000원')&&bs.includes('견적 매출 합계')&&bs.includes('56,500,000원')&&await p.locator('#dProfit').isHidden()&&await p.locator('#dRevBody').isHidden(),'D1 영업: 계약 정보와 견적 기준 금액만 표시(손익 · 청구 · 수금 영역 비표시)');
@@ -182,9 +182,9 @@ const card=(p,id)=>p.locator('.opp-card',{hasText:id});
   chk(t.sheetCalls.length===0,'영업: 구글 시트(청구 · 지급 자료)를 읽지 않음');
   await p.screenshot({path:'/tmp/prj_sales.png',fullPage:true});
   chk(await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'AT-UI-01 프로젝트(직원): 가로 스크롤 없음'); await t.close();
-  // 관리자, 구글 연결 전: 「손익 보기」
+  // v4.8.0(결정 D2): 관리자는 구글 연결 없이 손익을 바로 본다(「손익 보기」 버튼과 구글 연결 절차 없음)
   st=newState(); t=await open('project.html',sheets(),{sbState:st,cutover:true,noTok:true,wait:3000}); p=t.page;
-  chk(await p.locator('#btnFin').isVisible()&&(await txt(p,'#finBar')).includes('구글 연결 후')&&t.sheetCalls.length===0&&await p.locator('#hfcAuth').count()===0,'관리자(구글 연결 전): 구글 로그인 창 없이 열리고 「손익 보기」와 사유 표시');
+  chk(await p.locator('#btnFin').count()===0&&await p.locator('#finBar').isHidden()&&(await txt(p,'#prjList')).includes('수금률')&&t.sheetCalls.length===0&&await p.locator('#hfcAuth').count()===0,'관리자(구글 연결 없음): 구글 로그인 창 없이 열리고 손익(수금률)을 바로 표시, 구글 시트 호출 0건');
   await p.screenshot({path:'/tmp/prj_admin_pre.png',fullPage:true}); await t.close();
   // 관리자, 구글 연결됨: 손익 바로 표시
   st=newState(); t=await open('project.html?pid=PRJ-2026-001',sheets(),{sbState:st,cutover:true,wait:3500}); p=t.page;

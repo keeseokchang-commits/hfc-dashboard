@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 경영관리</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-<link rel="stylesheet" href="css/common.css?v=4.7.1">
+<link rel="stylesheet" href="css/common.css?v=4.8.0">
 <style>
   :root {
     --bg:        #F2F4F7;
@@ -282,16 +282,16 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=4.7.1"></script>
-<script src="js/common.js?v=4.7.1"></script>
+<script src="js/schema.js?v=4.8.0"></script>
+<script src="js/common.js?v=4.8.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=4.7.1"></script>
-<script src="js/perm.js?v=4.7.1"></script>
-<script src="js/auth.js?v=4.7.1"></script>
-<script src="js/db.js?v=4.7.1"></script>
-<script src="js/cmn-drive.js?v=4.7.1"></script>
-<script src="js/calc.js?v=4.7.1"></script>
-<script src="js/nav.js?v=4.7.1"></script>
+<script src="js/sb.js?v=4.8.0"></script>
+<script src="js/perm.js?v=4.8.0"></script>
+<script src="js/auth.js?v=4.8.0"></script>
+<script src="js/db.js?v=4.8.0"></script>
+<script src="js/cmn-drive.js?v=4.8.0"></script>
+<script src="js/calc.js?v=4.8.0"></script>
+<script src="js/nav.js?v=4.8.0"></script>
 <script>
 // ── 설정 ──────────────────────────────────────────────────────
 
@@ -614,7 +614,7 @@ async function render() {
     //   대표가 여기서 확인한 뒤 실행한다. 대기 중에는 미발행 매출·미수취 매입이 자금수지 추정에 남아 있다.
     let followHtml='';
     try{
-      if(authIsAdmin()){
+      if(authIsAdmin()||permFin()==='E'){   // v4.8.0(결정 D3): 대표와 자금 수정 권한자가 처리한다
         const fr=await sb().from('sales_followup').select('followup_id,pipeline_id,to_status,requested_by,requested_at').eq('status','대기').order('followup_id');
         if(fr.error) addAlert('amber','자금 후속 처리 대기 확인 실패','대기 목록을 읽지 못했습니다. ('+fr.error.message+')','fu|readfail|'+kstToday);
         else{

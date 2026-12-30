@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>HFC 프로젝트 조회</title>
-<link rel="stylesheet" href="css/common.css?v=4.7.1">
+<link rel="stylesheet" href="css/common.css?v=4.8.0">
 <style>
   :root{--bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;--border:#E2E8F0;--text:#1A202C;--text2:#4A5568;--text3:#A0AEC0;--blue:#2563EB;--blue-lt:#EBF4FF;--green:#059669;--green-lt:#ECFDF5;--amber:#D97706;--amber-lt:#FFFBEB;--red:#DC2626;--red-lt:#FEF2F2;--nav-h:56px;--radius:12px;--shadow:0 1px 4px rgba(0,0,0,.08)}
   *{box-sizing:border-box;margin:0;padding:0}
@@ -155,16 +155,16 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=4.7.1"></script>
-<script src="js/common.js?v=4.7.1"></script>
+<script src="js/schema.js?v=4.8.0"></script>
+<script src="js/common.js?v=4.8.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=4.7.1"></script>
-<script src="js/perm.js?v=4.7.1"></script>
-<script src="js/auth.js?v=4.7.1"></script>
-<script src="js/db.js?v=4.7.1"></script>
-<script src="js/calc.js?v=4.7.1"></script>
-<script src="js/payout.js?v=4.7.1"></script>
-<script src="js/nav.js?v=4.7.1"></script>
+<script src="js/sb.js?v=4.8.0"></script>
+<script src="js/perm.js?v=4.8.0"></script>
+<script src="js/auth.js?v=4.8.0"></script>
+<script src="js/db.js?v=4.8.0"></script>
+<script src="js/calc.js?v=4.8.0"></script>
+<script src="js/payout.js?v=4.8.0"></script>
+<script src="js/nav.js?v=4.8.0"></script>
 <script>
 function wf(n){return comma(n)+'원';}
 const SC={'수주':['#ECFDF5','#059669'],'계약':['#F0FDFA','#0D9488'],'종료':['#F1F5F9','#64748B']};
@@ -174,13 +174,14 @@ let pipelines=[],prjs=[],s04=[],s05=[],s15=[],est=[],curFilter='전체',curPrj=n
 // 손익(매출 · 원가 · 이익)과 청구 · 수금 내역은 자금 자료(구글 시트 S04 · S05 · S15)에 있으므로 관리자에게만 보이고, 구글 연결이 된 뒤에 읽는다.
 // 직원에게는 계약 정보와 견적 기준 금액만 보인다.
 let finOn=false;
+function finCan(){ return authIsAdmin()||permFin()!=='N'; }
 function finBar(){
   const el=document.getElementById('finBar');
   if(finOn){ el.style.display='none'; return; }
+  // v4.8.0(Phase 4 결정 D2): 손익은 대표와 자금 묶음 「보기」 이상 역할에 표시한다. 구글 연결 절차는 없다(청구 · 지급 자료가 DB 에 있다).
+  if(finCan()){ el.style.display='none'; return; }   // 읽는 중이거나 읽지 못한 경우 — 사유는 알림으로 표시한다
   el.style.display='flex';
-  el.innerHTML=authIsAdmin()
-    ?'<button class="btn btn-primary" id="btnFin" onclick="loadFin()">손익 보기</button><span class="why">구글 연결 후 표시합니다(청구 · 지급 자료가 구글 시트에 있는 동안).</span>'
-    :'<span>계약 정보와 견적 기준 금액을 표시합니다.</span><span class="why">손익과 청구 · 수금 내역은 관리자에게만 표시됩니다.</span>';
+  el.innerHTML='<span>계약 정보와 견적 기준 금액을 표시합니다.</span><span class="why">손익과 청구 · 수금 내역은 대표와 자금 담당에게 표시됩니다.</span>';
 }
 async function loadFin(){
   const b=document.getElementById('btnFin'); if(b){ b.disabled=true; b.textContent='불러오는 중…'; }
@@ -209,8 +210,7 @@ async function loadAll(){
     const t=prjs.find(p=>p.project_id===q||p.pipeline_id===q);
     if(t) openDetail(t.project_id); else { toast('해당 프로젝트('+q+')를 찾을 수 없습니다',true); renderList(); }
   } else renderList();
-  // 관리자가 이미 구글에 연결되어 있으면 손익을 바로 읽는다(연결 창을 새로 띄우지 않는다)
-  if(authIsAdmin()&&typeof gOk==='function'&&gOk()) await loadFin();
+  if(finCan()) await loadFin();   // v4.8.0: 대표와 자금 담당에게는 손익을 바로 표시한다
  }catch(e){
   document.getElementById('prjList').innerHTML=`<div style="text-align:center;color:var(--red);padding:30px 0;font-size:13px">프로젝트를 읽지 못했습니다<br><span style="font-size:11px">${String(e.message||e).replace(/</g,'&lt;')}</span></div>`;
  }
@@ -282,7 +282,7 @@ function openDetail(pid){
         <div class="box"><div class="l">견적 매입 합계</div><div class="v">${e.has?wf(e.buy):'─'}</div></div>
         <div class="box"><div class="l">기간</div><div class="v" style="font-size:13px">${curPrj.start_date||'─'} ~ ${curPrj.end_date||'─'}</div></div>
       </div>
-      <div style="font-size:11px;color:var(--text3);margin-top:8px">${e.has?`견적 ${e.n}개 항목 기준입니다. `:''}${authIsAdmin()?'손익은 위의 「손익 보기」를 선택하면 표시됩니다.':'손익(매출 · 원가 · 이익)과 청구 · 수금 내역은 관리자에게만 표시됩니다.'}</div>`;
+      <div style="font-size:11px;color:var(--text3);margin-top:8px">${e.has?`견적 ${e.n}개 항목 기준입니다. `:''}${finCan()?'손익 자료를 읽지 못했습니다. 화면을 다시 열어 주세요.':'손익(매출 · 원가 · 이익)과 청구 · 수금 내역은 대표와 자금 담당에게 표시됩니다.'}</div>`;
     return;
   }
   basic.style.display='none';

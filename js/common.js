@@ -8,7 +8,7 @@ function kstNow16(){ return new Date(Date.now()+9*3600*1000).toISOString().slice
 // v4.4.0 조회 관문(설계서 phase2 §5.1): 이전된 시트 5개(사업기회 · 프로젝트 · 견적 · 변경 이력 · 등급 단가표)는 DB 에서 읽어 시트와 같은 모양으로 돌려준다(js/db.js dbGate).
 // 그 밖의 시트는 종전대로 구글 시트에서 읽는다. 설정 시트(S10)는 읽은 뒤 계산 설정만 DB 값으로 덮는다(dbAfterRead). 시트를 직접 읽어야 하는 이전 도구는 fetchSheetRaw 를 쓴다.
 async function fetchSheet(sheet,range){
-  if(typeof dbGate==='function'){ const g=await dbGate(sheet); if(g) return g.values; }
+  if(typeof dbGate==='function'){ const g=await dbGate(sheet,range); if(g) return g.values; }
   const values=await fetchSheetRaw(sheet,range);
   return typeof dbAfterRead==='function'?dbAfterRead(sheet,values):values;
 }
@@ -31,6 +31,7 @@ async function fetchSheetSafe(sheet,range){
   catch(e){ if(String(e.message).includes('오류 400')) return null; throw e; }
 }
 async function ensureSheet(sheet,header){
+  if(typeof dbFinKey==='function'&&dbFinKey(sheet)) return true;   // v4.8.0: 자금 자료는 DB 표다 — 만들 탭이 없다
   if(!accessToken){ await signIn(); if(!accessToken) return false; }
   try{
     const r=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SHEETS_ID}:batchUpdate`,{
@@ -59,6 +60,8 @@ async function writeGuard(sheet){
   }catch(e){ return {ok:false,msg:`${sheet} 의 행 수를 확인하지 못해 저장을 중단했습니다.`}; }
 }
 async function clearAndWrite(sheet,range,rows){
+  // v4.8.0: 자금 시트 10개와 설정 시트는 DB 에 기록한다 — 읽은 내용과 비교해 변경된 행만(js/db.js dbFinSave). 구글 시트에는 쓰지 않는다.
+  if(typeof dbFinSave==='function'){ const f=await dbFinSave(sheet,rows); if(f!==null) return f; }
   // v4.4.0: 이전된 시트 5개에는 시트 전체 기록을 하지 않는다(전환에서 빠진 저장 코드는 시트에 쓰지 않고 오류로 드러난다)
   if(typeof dbWriteBlock==='function'){ const b=dbWriteBlock(sheet); if(b){ console.error(b); try{ alert(b); }catch(_){ if(typeof toast==='function') toast(b,true); } return false; } }
   if(!accessToken){ await signIn(); if(!accessToken) return false; }

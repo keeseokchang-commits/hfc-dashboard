@@ -1,4 +1,4 @@
-// HFC perm.js v4.1.0 — 권한 조회 · 메뉴 표시 판정 · 화면 관문 판정 · 보기 전용 표시 (설계서 auth-permission-phase1-design v0.1 §7·§8, 사용자 승인 2026-12-28)
+// HFC perm.js v4.8.0 — 권한 조회 · 메뉴 표시 판정 · 화면 관문 판정 · 보기 전용 표시 (설계서 auth-permission-phase1-design v0.1 §7·§8, 사용자 승인 2026-12-28)
 // 원칙: ① 권한은 역할 × 화면 묶음 단위(BR-PM-01). 화면의 권한 = 그 화면이 속한 묶음의 권한.
 //       ② 관리자는 전 화면 「보기·수정」(BR-PM-02). 등록되지 않은 화면(app_screen 에 없음)은 관리자만 이용한다.
 //       ③ 데이터가 아직 구글 시트에 있는 화면(data_source='sheet')은 권한 값과 무관하게 관리자만 이용한다(BR-PM-05).
@@ -31,6 +31,15 @@ function permLevel(code){
   const x=me.perms&&me.perms[code];
   return x?x.lv:'N';
 }
+// v4.8.0: 그 화면이 속한 묶음의 권한 값(N/V/E) — 화면의 자료 위치(시트/DB)와 무관하다. 다른 화면에서 「자금 묶음 권한이 있는가」를 볼 때 쓴다(예: permGroupLevel('cashflow')).
+function permGroupLevel(code){
+  const me=_permMe(); if(!me) return 'N';
+  if(me.role_code==='ADMIN') return 'E';
+  const x=me.perms&&me.perms[code];
+  return x?x.grp:'N';
+}
+// 자금 묶음의 권한(프로젝트 손익 표시 · 포기 · 실주 일정 정리 · 대기 건 처리의 판정 — Phase 4 결정 D2 · D3)
+function permFin(){ return permGroupLevel('cashflow'); }
 function permCanView(code){ return permLevel(code)!=='N'; }
 function permCanEdit(code){ return permLevel(code)==='E'; }
 // 이용할 수 없는 사유(화면에 그대로 표시). 알 수 없는 것은 단정하지 않는다.

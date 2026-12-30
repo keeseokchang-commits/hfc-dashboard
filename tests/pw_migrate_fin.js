@@ -3,7 +3,7 @@
 // DB 함수 fin_migrate_* 는 간이 모의다(tests/_sb_mock.js). 실제 SQL 과 형식 변환은 tests/db_fin.mjs 가 PostgreSQL 엔진에서 확인한다.
 // 구글 시트 모의는 실제 응답을 흉내 낸다(tests/_pw_helpers.js): 여러 범위 읽기, 시트 크기, 시트 크기 밖 조회 거절.
 const {open}=require('./_pw_helpers'); const {newState}=require('./_sb_mock'); const F=require('./_fin_fixture'); const S=require('../js/schema.js');
-let fail=0; const chk=(c,m)=>{ console.log((c?'ok   ':'FAIL ')+m); if(!c) fail++; };
+let fail=0; const chk=(c,m,x)=>{ console.log((c?'ok   ':'FAIL ')+m+(c||x===undefined?'':' — '+String(x).slice(0,400))); if(!c) fail++; };
 const txt=(p,sel)=>p.locator(sel).textContent();
 const idx=(k,h)=>S.HEADERS[k].indexOf(h);
 const setCell=(d,k,rowNo,h,v)=>{ const r=d[k][rowNo-1]; while(r.length<=idx(k,h)) r.push(''); r[idx(k,h)]=v; };
@@ -23,9 +23,9 @@ const FIN_TABLES=['fin_revenue','fin_cost','fin_milestone','fin_payout','fin_pro
   let sh=F.byTab(d), st=state(); let t=await open('settings.html',sh,{sbState:st,wait:3000}); let p=t.page;
   let confirms=[]; p.on('dialog',x=>{ confirms.push(x.message()); x.accept(); });
   chk((await txt(p,'#fmBadge'))==='전환 전 · 연습 단계','상태 표시: 전환 전 · 연습 단계');
-  let s=await steps(p); chk(s[0]==='next:1단계 · 다음 할 일'&&s[1]==='wait:2단계 · 대기'&&s[2]==='wait:3단계 · 대기'&&s[3]==='wait:4단계 · 다음 배포(4-B)','단계 줄: 다음 할 일 = 미리보기, 4단계는 다음 배포(4-B)');
+  let s=await steps(p); chk(s[0]==='next:1단계 · 다음 할 일'&&s[1]==='wait:2단계 · 대기'&&s[2]==='wait:3단계 · 대기'&&s[3]==='wait:4단계 · 대기','단계 줄: 다음 할 일 = 미리보기, 4단계는 대기');
   chk(!(await p.locator('#fmPrev').isDisabled())&&await p.locator('#fmRun').isDisabled()&&await p.locator('#fmCmp').isDisabled()&&await p.locator('#fmFix').isDisabled(),'미리보기만 켜짐');
-  chk((await txt(p,'#fmRunWhy')).includes('미리보기를 먼저')&&(await txt(p,'#fmCmpWhy')).includes('이전을 실행한 뒤')&&(await txt(p,'#fmFixWhy')).includes('다음 배포(4-B, v4.8.0)에서 제공'),'꺼진 버튼의 사유를 버튼 옆에 표시');
+  chk((await txt(p,'#fmRunWhy')).includes('미리보기를 먼저')&&(await txt(p,'#fmCmpWhy')).includes('이전을 실행한 뒤')&&(await txt(p,'#fmFixWhy')).includes('「이전 실행」을 먼저'),'꺼진 버튼의 사유를 버튼 옆에 표시');
   chk(await near(p,'fmRun','fmRunWhy')&&await near(p,'fmCmp','fmCmpWhy')&&await near(p,'fmFix','fmFixWhy'),'사유가 각 버튼과 같은 줄, 버튼 오른쪽에 있음');
   chk((await grp(p,0)).join('|')==='▸ 매출 · 매입 · 마일스톤 (3)|-|-|-|-'&&await p.locator('#fmBody tr.hm-grp').count()===6,'묶음 6줄, 미리보기 전에는 값 없음');
   chk((await p.locator('#fmBody tr.hm-grp').evaluateAll(e=>e.map(x=>x.children[0].textContent.trim().replace(/^▸ /,'')))).join('|')==='매출 · 매입 · 마일스톤 (3)|지급 스케줄 · 프로젝트 변경 건 (2)|고정비 · 부가세 (2)|통장 거래 (1)|추정 자금수지 · 정합도 (2)|자금 코드 · 설정값 (1)','묶음 이름 6개(승인된 그림과 같음)');
@@ -64,10 +64,10 @@ const FIN_TABLES=['fin_revenue','fin_cost','fin_milestone','fin_payout','fin_pro
   chk(JSON.stringify(FIN_TABLES.map(x=>st.t[x].length))===JSON.stringify([4,3,1,4,1,4,2,4,3,2,17]),'AT-FM-02 이전 실행: DB 표 11개에 시트의 행 수만큼 기록');
   { const c=finCalls(st); chk(c[0]==='fin_migrate_begin'&&c[c.length-1]==='fin_migrate_end'&&c.filter(x=>x==='fin_migrate_put').length===11,'DB 함수 호출 순서: 시작 → 표별 기록 11회 → 끝'); }
   chk(st.t.fin_dash.find(x=>x.year_month==='2026-12').act_balance===null&&st.t.fin_revenue.find(x=>x.revenue_id==='REV-2026-001').tax_invoice_amt===11000000,'빈 금액은 null, 쉼표가 든 금액은 숫자로 기록');
-  s=await steps(p); chk(s[1].startsWith('done:2단계 · 완료')&&s[2]==='done:3단계 · 전부 일치'&&s[3]==='wait:4단계 · 다음 배포(4-B)','단계 줄: 이전 완료, 대조 전부 일치, 4단계는 다음 배포');
+  s=await steps(p); chk(s[1].startsWith('done:2단계 · 완료')&&s[2]==='done:3단계 · 전부 일치'&&s[3]==='next:4단계 · 다음 할 일','단계 줄: 이전 완료, 대조 전부 일치, 다음 할 일 = 전환 확정');
   { const b=await txt(p,'#fmCmpBox'); chk((b.match(/일치/g)||[]).length>=3&&!b.includes('차이')&&b.includes('업무 합계(매출 · 매입 · 고정비 · 통장 거래 · 지급 스케줄 · 부가세)')&&b.includes('대표'),'AT-FM-02 대조 결과: 행 수 · 모든 행의 모든 열 · 업무 합계 전부 일치, 실행자 표시'); }
   chk((await grp(p,0)).join('|')==='▾ 매출 · 매입 · 마일스톤 (3)|8|8|8|정상'&&(await grp(p,5))[3]==='17'&&(await sub(p,'S04'))[3]==='4','이전 뒤: DB 행 수를 이전 대상과 나란히 표시');
-  chk(await p.locator('#fmFix').isDisabled()&&(await txt(p,'#fmFixWhy')).includes('다음 배포(4-B')&&(await txt(p,'#fmBadge'))==='전환 전 · 연습 단계','대조가 전부 일치해도 「전환 확정」은 꺼져 있음(4-B 에서 제공), 상태는 연습 단계');
+  chk(!(await p.locator('#fmFix').isDisabled())&&(await txt(p,'#fmFixWhy')).includes('「이전 실행」은 잠깁니다')&&(await txt(p,'#fmBadge'))==='전환 전 · 확정 대기','대조가 전부 일치하면 「전환 확정」 켜짐, 상태는 확정 대기(v4.8.0)');
   chk(set2(st,'fin_source')==='sheet'&&JSON.parse(set2(st,'fin_compare_last')).ok===true&&JSON.parse(set2(st,'fin_migrate_last')).counts.S04===4,'전환 상태는 sheet 그대로, 이전 · 대조 결과를 저장');
   chk(st.t.app_audit_log.some(x=>x.action==='자금 데이터 이전')&&Object.keys(t.writes).length===0,'이전 실행을 관리 기록에 남김, 시트는 변경하지 않음');
   // 다시 실행해도 같은 결과
@@ -116,6 +116,40 @@ const FIN_TABLES=['fin_revenue','fin_cost','fin_milestone','fin_payout','fin_pro
   t=await open('settings.html',sh,{sbState:st,wait:3000}); p=t.page;
   chk((await txt(p,'#fmBadge'))==='확인 필요'&&(await txt(p,'#fmBody')).includes('db/010_fin.sql')&&await p.locator('#fmPrev').isDisabled()&&(await txt(p,'#fmRunWhy')).includes('db/010_fin.sql'),'DB 준비 전: 실행할 SQL 파일을 알리고 버튼을 끔');
   chk((await txt(p,'#hmBadge'))!=='확인 필요'&&(await txt(p,'#mgBadge'))!=='확인 필요'&&t.errs.length===0,'DB 준비 전에도 다른 카드와 화면은 정상');
+  // ── v4.8.0 전환 확정 · 해제(사용자가 누르는 순서 그대로: 미리보기 → 이전 실행(대조 자동) → 전환 확정) ──
+  await t.close(); d=F.make(); st=state(); t=await open('settings.html',F.byTab(d),{sbState:st,wait:3000}); p=t.page; p.on('dialog',x=>x.accept());
+  await p.click('#fmPrev'); await wait(p,()=>!document.getElementById('fmRun').disabled);
+  await p.click('#fmRun'); await wait(p,()=>!!document.getElementById('fmCmpBox')&&!document.getElementById('fmRun').querySelector('.spinner')&&!document.getElementById('fmFix').disabled);
+  await p.click('#fmFix'); await wait(p,()=>!!document.getElementById('fmFixGo'));
+  { const fb=await txt(p,'#fmFixBox'); chk(fb.includes('전환을 확정합니다')&&fb.includes('「이전 실행」은 잠깁니다')&&fb.includes('구글 시트는 변경하지 않습니다')&&fb.includes('구글 로그인을 요청하지 않습니다')&&fb.includes('통장 거래 4'),'전환 확정 상자: 표별 건수와 바뀌는 내용을 안내',fb.slice(0,200)); }
+  chk(await p.locator('#fmFixGo').isDisabled()&&(await txt(p,'#fmFixGoWhy')).includes('확인 문구를 입력'),'확인 문구를 입력하기 전에는 실행 버튼 꺼짐(사유 표시)');
+  await p.fill('#fmFixGoWord','확정'); chk(await p.locator('#fmFixGo').isDisabled(),'다른 문구로는 실행할 수 없음');
+  await p.screenshot({path:'/tmp/fm_fix_box.png',fullPage:false});
+  await p.fill('#fmFixGoWord','전환'); await p.click('#fmFixGo'); await wait(p,()=>document.getElementById('fmUndoRow').style.display!=='none');
+  chk(set2(st,'fin_source')==='db'&&!!JSON.parse(set2(st,'fin_cutover_last')).at,'AT-FM-03 전환 확정: 전환 상태 = db, 확정 일시 기록');
+  chk(['cashflow','fixed','payout','vat','report','input','change','dash'].every(c=>st.t.app_screen.find(x=>x.screen_code===c).data_source==='db'),'전환 확정: 화면 8개(자금 7개 + 대시보드)의 자료 위치 = db');
+  chk(st.t.app_audit_log.some(x=>x.action==='자금 데이터 전환 확정'),'전환 확정이 관리 기록에 남음');
+  s=await steps(p); chk(s[3].startsWith('done:4단계 · 완료')&&(await txt(p,'#fmBadge')).startsWith('전환 완료'),'단계 줄 · 상태 표시: 전환 완료',s.join(' / '));
+  chk(await p.locator('#fmRun').isDisabled()&&(await txt(p,'#fmRunWhy')).includes('전환이 확정되어 잠겼습니다')&&await p.locator('#fmPrev').isDisabled()&&await p.locator('#fmCmp').isDisabled()&&await p.locator('#fmFix').isDisabled()&&(await txt(p,'#fmFixWhy')).includes('전환이 확정되어 있습니다'),'AT-FM-03 확정 뒤 「이전 실행」 잠김 — 꺼진 버튼마다 사유 표시');
+  chk(t.errs.length===0,'전환 확정 뒤 설정 화면 오류 없음',t.errs.join(' | '));
+  // 전환 뒤 설정 화면: 코드 · 설정값을 DB 에서 읽고 DB 에 저장한다
+  { const calls0=t.sheetCalls.length; await p.reload(); await p.waitForTimeout(3500);
+    const vals=await p.evaluate(()=>[...document.querySelectorAll('main input')].map(i=>i.value)); const s10Calls=t.sheetCalls.slice(calls0).filter(u=>decodeURIComponent(u).includes('S10_SETTINGS'));
+    chk(vals.includes('매출입금')&&vals.includes('임대료')&&s10Calls.length===0,'전환 뒤 설정 화면: 거래 유형 · 고정비 항목 코드를 DB 에서 읽어 표시(설정 시트를 읽지 않음)',s10Calls.join(' | ')||vals.slice(0,20).join());
+    // 코드 이름을 바꿔 「코드 전체 저장」 → DB(fin_setting)에 저장되고 구글 시트에는 쓰지 않는다
+    const w0=Object.keys(t.writes).length, inp=p.locator('main input').filter({hasText:''}); const idx=vals.indexOf('임대료');
+    await p.locator('main input').nth(idx).fill('임차료'); await p.locator('main input').nth(idx).dispatchEvent('change'); await p.locator('main input').nth(idx).dispatchEvent('input');
+    const btn=p.locator('button',{hasText:'코드 전체 저장'}).first(); if(await btn.count()){ await btn.click(); await p.waitForTimeout(2500); }
+    const row=st.t.fin_setting.find(x=>x.code_id==='FX-001');
+    chk(!!row&&row.setting_key==='임차료'&&row.sid==='fixed_item/임차료','전환 뒤 코드 저장: 바꾼 이름이 DB(fin_setting)에 저장',JSON.stringify(row)+' / '+(await txt(p,'#toast')));
+    chk(t.sheetCalls.slice(calls0).every(u=>!/:clear|valueInputOption/.test(u)),'전환 뒤 코드 저장: 구글 시트에 기록하지 않음');
+    chk(t.errs.length===0,'전환 뒤 설정 화면 오류 없음',t.errs.join(' | '));
+    chk((await txt(p,'#fmBadge')).startsWith('전환 완료'),'전환 뒤 설정 화면을 다시 열어도 전환 완료 표시'); }
+  // 전환 해제
+  await p.click('#fmUndo'); await wait(p,()=>!!document.getElementById('fmUndoGo'));
+  chk((await txt(p,'#fmUndoBox')).includes('다시 입력해야 합니다')&&await p.locator('#fmUndoGo').isDisabled(),'전환 해제 상자: 전환 뒤 입력분이 시트에 없음을 안내, 확인 문구 전에는 꺼짐');
+  await p.fill('#fmUndoGoWord','해제'); await p.click('#fmUndoGo'); await wait(p,()=>document.getElementById('fmUndoRow').style.display==='none');
+  chk(set2(st,'fin_source')==='sheet'&&st.t.app_screen.find(x=>x.screen_code==='cashflow').data_source==='sheet'&&st.t.app_audit_log.some(x=>x.action==='자금 데이터 전환 해제')&&st.t.fin_revenue.length===4,'전환 해제: 전환 상태 · 화면 자료 위치 복귀, DB 의 자금 표는 그대로, 관리 기록');
   await t.close();
 
   // ── 8. 휴대폰 폭 ──

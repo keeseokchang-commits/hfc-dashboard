@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 사업기회 관리</title>
-<link rel="stylesheet" href="css/common.css?v=4.7.1">
+<link rel="stylesheet" href="css/common.css?v=4.8.0">
 <style>
   :root {
     --bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;
@@ -252,15 +252,15 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=4.7.1"></script>
-<script src="js/common.js?v=4.7.1"></script>
+<script src="js/schema.js?v=4.8.0"></script>
+<script src="js/common.js?v=4.8.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=4.7.1"></script>
-<script src="js/perm.js?v=4.7.1"></script>
-<script src="js/auth.js?v=4.7.1"></script>
-<script src="js/db.js?v=4.7.1"></script>
-<script src="js/calc.js?v=4.7.1"></script>
-<script src="js/nav.js?v=4.7.1"></script>
+<script src="js/sb.js?v=4.8.0"></script>
+<script src="js/perm.js?v=4.8.0"></script>
+<script src="js/auth.js?v=4.8.0"></script>
+<script src="js/db.js?v=4.8.0"></script>
+<script src="js/calc.js?v=4.8.0"></script>
+<script src="js/nav.js?v=4.8.0"></script>
 <script>
 let opps=[];
 let currentFilter='전체';
@@ -613,8 +613,8 @@ async function afterSave(res,status,successMsg){
   if(['포기','실주'].includes(status)){
     if(res&&res.followup){
       // 설계서 D2: 직원은 상태만 전환한다. 청구 일정(구글 시트)의 정리는 대기 목록에 올라가 대표가 대시보드 알림에서 확인한 뒤 실행한다
-      plNotice(`${status}(으)로 전환했습니다. 미발행 청구 일정의 정리는 대표 확인 후 처리됩니다(자금 후속 처리 대기 등록).`);
-    }else if(authIsAdmin()){
+      plNotice(`${status}(으)로 전환했습니다. 미발행 청구 일정의 정리는 대표 또는 자금 담당이 확인한 뒤 처리합니다(자금 후속 처리 대기 등록).`);
+    }else if(authIsAdmin()||permFin()==='E'){   // v4.8.0(결정 D3): 대표와 자금 수정 권한자는 바로 정리한다
       try{
         const c=await dbCleanupSchedules(plId,status);
         if(!c.ok) toast(c.msg,true);

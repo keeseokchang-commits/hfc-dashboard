@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 시스템 설정</title>
-<link rel="stylesheet" href="css/common.css?v=4.7.1">
+<link rel="stylesheet" href="css/common.css?v=4.8.0">
 <style>
   :root {
     --bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;
@@ -495,9 +495,15 @@
         <div class="set-help bk-why" id="fmCmpWhy">이전을 실행한 뒤에 사용할 수 있습니다.</div>
       </div>
       <div class="set-row" style="margin-top:10px">
-        <button class="btn btn-primary set-btn" id="fmFix" disabled>전환 확정</button>
-        <div class="set-help bk-why" id="fmFixWhy">다음 배포(4-B, v4.8.0)에서 제공합니다. 그때까지 자금 화면은 구글 시트를 이용합니다.</div>
+        <button class="btn btn-primary set-btn" id="fmFix" onclick="fmOpenFix()" disabled>전환 확정</button>
+        <div class="set-help bk-why" id="fmFixWhy">대조 결과가 전부 일치이면 사용할 수 있습니다.</div>
       </div>
+      <div id="fmFixBox" class="mg-fix" style="display:none"></div>
+      <div class="set-row" id="fmUndoRow" style="margin-top:10px;display:none">
+        <button class="btn btn-secondary set-btn bk-sec" id="fmUndo" onclick="fmOpenUndo()">전환 해제</button>
+        <div class="set-help bk-why" id="fmUndoWhy">되돌릴 때만 사용합니다. 확인 문구를 입력해야 실행되며, 전환 뒤 DB 에 입력한 내용은 시트에 없습니다.</div>
+      </div>
+      <div id="fmUndoBox" class="mg-fix" style="display:none"></div>
     </div>
   </div>
 
@@ -525,20 +531,20 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=4.7.1"></script>
-<script src="js/common.js?v=4.7.1"></script>
+<script src="js/schema.js?v=4.8.0"></script>
+<script src="js/common.js?v=4.8.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=4.7.1"></script>
-<script src="js/perm.js?v=4.7.1"></script>
-<script src="js/auth.js?v=4.7.1"></script>
-<script src="js/db.js?v=4.7.1"></script>
-<script src="js/cmn-sheet.js?v=4.7.1"></script>
-<script src="js/integrity.js?v=4.7.1"></script>
-<script src="js/migrate.js?v=4.7.1"></script>
-<script src="js/migrate-hr.js?v=4.7.1"></script>
-<script src="js/migrate-fin.js?v=4.7.1"></script>
-<script src="js/calc.js?v=4.7.1"></script>
-<script src="js/nav.js?v=4.7.1"></script>
+<script src="js/sb.js?v=4.8.0"></script>
+<script src="js/perm.js?v=4.8.0"></script>
+<script src="js/auth.js?v=4.8.0"></script>
+<script src="js/db.js?v=4.8.0"></script>
+<script src="js/cmn-sheet.js?v=4.8.0"></script>
+<script src="js/integrity.js?v=4.8.0"></script>
+<script src="js/migrate.js?v=4.8.0"></script>
+<script src="js/migrate-hr.js?v=4.8.0"></script>
+<script src="js/migrate-fin.js?v=4.8.0"></script>
+<script src="js/calc.js?v=4.8.0"></script>
+<script src="js/nav.js?v=4.8.0"></script>
 <script>
 let rateRows=[];      // S11 전체 행 (객체 배열)
 let currentSetId=null;
@@ -726,7 +732,8 @@ async function readS10Fresh(){
   try{
     const v=await fetchSheetSafe(...R.S10); if(v===null) return null;
     const limit=parseInt(R.S10[1].split(':')[1].replace(/\D/g,''),10);
-    if(v.length>=limit){ s10ReadMsg=`설정 시트가 읽기 범위(${limit}행)를 채워 저장을 중단했습니다. 행이 잘려 지워질 수 있어 관리자 확인이 필요합니다.`; return null; }
+    const _st=await dbState().catch(()=>null);   // v4.8.0: 자금 전환 뒤에는 설정을 DB 에서 읽는다 — 시트의 읽기 범위 제한이 없다
+    if(!(_st&&_st.finSource==='db')&&v.length>=limit){ s10ReadMsg=`설정 시트가 읽기 범위(${limit}행)를 채워 저장을 중단했습니다. 행이 잘려 지워질 수 있어 관리자 확인이 필요합니다.`; return null; }
     s10ReadMsg=''; return toObj(v);
   }catch(e){ return null; }
 }
@@ -985,8 +992,8 @@ async function saveCodes(){
   // v2.9.45: txn_type은 description 컬럼에 사용자가 지정한 집계 버킷(r[2])을 저장 — 다른 카테고리는 description을 쓰지 않으므로 빈 문자열.
   S10_CODE_CATS.forEach(c=>codeRows[c].filter(r=>r[0]&&String(r[0]).trim()).forEach(r=>rows.push([S10_HR_CODE_CATS.includes(c)?String(r[0]).trim():r[0],r[1]||'',c,c==='txn_type'?(r[2]||''):(TXN_REF_CATS.includes(c)?(r[5]||txnCodeByName(c==='branch_rule'?r[1]:r[0])):''),today,r[3]||'',r[4]==='N'?'N':'Y'])));
   const ok=await clearAndWrite(...W.S10,[H,...rows]);
-  toast(ok?'🗂 코드 저장 완료 ✓':'저장 실패 — 로그인 확인',!ok);
-  if(ok){ const bn=document.getElementById('codeBanner'); if(bn) bn.innerHTML='✅ 코드가 시트에 기록되었습니다.'; renderCodes(); }
+  toast(ok?'🗂 코드 저장 완료 ✓':'저장 실패 — 화면 위쪽의 사유 또는 로그인 상태를 확인해 주세요',!ok);
+  if(ok){ const bn=document.getElementById('codeBanner'); if(bn) bn.innerHTML='✅ 코드를 저장했습니다.'; renderCodes(); }
 }
 // ── v3.5.0 데이터 점검: 읽기만 한다(시트 쓰기 없음). 계산은 js/integrity.js ──
 const INTEG_STATUS={ok:['✅','정상','#15803d'],warn:['⚠️','확인','#b45309'],err:['❌','문제','#b91c1c'],skip:['⏭','건너뜀','#64748b']};

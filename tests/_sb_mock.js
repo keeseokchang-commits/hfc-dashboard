@@ -34,7 +34,7 @@ function newState(){
        app_role:[{role_code:'ADMIN',role_name:'관리자',is_system:true,is_active:true,sort:1},{role_code:'SALES',role_name:'영업',is_system:false,is_active:true,sort:2},{role_code:'HR',role_name:'인사',is_system:false,is_active:true,sort:3},{role_code:'MGMT',role_name:'경영지원',is_system:false,is_active:true,sort:4}],
        app_setting:[{setting_key:'lock_minutes',setting_value:'10',updated_at:''},{setting_key:'backup_last_at',setting_value:'',updated_at:''},{setting_key:'backup_last_result',setting_value:'',updated_at:''},
                     {setting_key:'sales_source',setting_value:'sheet',updated_at:''},{setting_key:'sales_migrate_last',setting_value:'',updated_at:''},{setting_key:'sales_compare_last',setting_value:'',updated_at:''},
-                    {setting_key:'sales_cutover_last',setting_value:'',updated_at:''},{setting_key:'hr_source',setting_value:'sheet',updated_at:''},{setting_key:'hr_migrate_last',setting_value:'',updated_at:''},{setting_key:'hr_compare_last',setting_value:'',updated_at:''},{setting_key:'hr_cutover_last',setting_value:'',updated_at:''},{setting_key:'fin_source',setting_value:'sheet',updated_at:''},{setting_key:'fin_migrate_last',setting_value:'',updated_at:''},{setting_key:'fin_compare_last',setting_value:'',updated_at:''},...SCHM.HR_SETTING_KEYS.map(k=>({setting_key:'hr.'+k,setting_value:'',updated_at:''})),...['mm_round_digit','mm_mode','cut_unit','cut_mode','lab_ins_ei_rate','lab_ins_ia_rate','lab_ins_expense','lab_ins_min'].map(k=>({setting_key:'calc.'+k,setting_value:'',updated_at:''}))],   // v4.4.0 db/007   // v4.3.0 db/006
+                    {setting_key:'sales_cutover_last',setting_value:'',updated_at:''},{setting_key:'hr_source',setting_value:'sheet',updated_at:''},{setting_key:'hr_migrate_last',setting_value:'',updated_at:''},{setting_key:'hr_compare_last',setting_value:'',updated_at:''},{setting_key:'hr_cutover_last',setting_value:'',updated_at:''},{setting_key:'fin_source',setting_value:'sheet',updated_at:''},{setting_key:'fin_migrate_last',setting_value:'',updated_at:''},{setting_key:'fin_compare_last',setting_value:'',updated_at:''},{setting_key:'fin_cutover_last',setting_value:'',updated_at:''},...SCHM.HR_SETTING_KEYS.map(k=>({setting_key:'hr.'+k,setting_value:'',updated_at:''})),...['mm_round_digit','mm_mode','cut_unit','cut_mode','lab_ins_ei_rate','lab_ins_ia_rate','lab_ins_expense','lab_ins_min'].map(k=>({setting_key:'calc.'+k,setting_value:'',updated_at:''}))],   // v4.4.0 db/007   // v4.3.0 db/006
        sales_pipeline:[],sales_project:[],sales_estimate:[],sales_history:[],sales_grade_rate:[],sales_followup:[],
        ...Object.fromEntries(HMM.HM_KEYS.map(k=>[HMM.hmTable(k),[]])),   // v4.5.0 db/008 인력 표 19개
        ...Object.fromEntries(FMM.FM_KEYS.map(k=>[FMM.fmTable(k),[]])),   // v4.7.0 db/010 자금 표 11개
@@ -141,6 +141,9 @@ async function handleRoute(route,S){
     const r=mgLoadMock(S,body&&body.p_data,row); if(r.error) await J(route,400,{code:'P0001',message:r.error.message}); else await J(route,200,r.data); return true; }
   if(p.startsWith('/rest/v1/rpc/fin_migrate_')){   // v4.7.0: 자금 이전 함수(db/010)의 간이 모의 — 실제 SQL 은 tests/db_fin.mjs 가 PostgreSQL 엔진에서 확인한다
     const r=finMigrateRpc(S,p.slice(13),body||{},row,role); if(r.error) await J(route,400,{code:'P0001',message:r.error}); else await J(route,200,r.data); return true; }
+  if(p.startsWith('/rest/v1/rpc/fin_')){   // v4.8.0: 자금 저장 · 전환 함수(db/011)의 간이 모의 — 실제 SQL 은 tests/db_fin_cutover.mjs 가 PostgreSQL 엔진에서 확인한다
+    const r=finRpc(S,p.slice(13),body||{},row,role);
+    if(r.error) await J(route,r.status||400,{code:r.code||'P0001',message:r.error}); else await J(route,200,r.data); return true; }
   if(p.startsWith('/rest/v1/rpc/hr_migrate_')){   // v4.5.0: 인력 이전 함수(db/008)의 간이 모의 — 실제 SQL 은 tests/db_hr.mjs 가 PostgreSQL 엔진에서 확인한다
     const r=hrMigrateRpc(S,p.slice(13),body||{},row,role); if(r.error) await J(route,400,{code:'P0001',message:r.error}); else await J(route,200,r.data); return true; }
   if(p.startsWith('/rest/v1/rpc/hr_')){   // v4.6.0: 인력 저장 · 전환 · 승격 함수(db/008 · db/009)의 간이 모의 — 실제 SQL 은 tests/db_hr.mjs · db_hr_cutover.mjs 가 PostgreSQL 엔진에서 확인한다
@@ -374,6 +377,103 @@ function hrRpc(S,name,a,who,role){
   }catch(e){ if(e&&e.error) return e; return {error:e.message||String(e),code:'XX000'}; }
   return {error:'모의에 없는 함수 '+name};
 }
+// ── 자금 저장 · 전환 함수의 간이 모의(v4.8.0, db/011) ── 값은 DB 가 돌려주는 모양(정수 · 소수 = 숫자, 빈 값 = null, 최종 변경 일시 = 글자).
+// 실제 DB 가 거절하는 것은 같은 뜻으로 거절한다: 권한(접근 규칙), 동시 수정(최종 변경 일시), 같은 번호의 추가, 완료 행의 삭제, 형식(정수 · 날짜 · 연-월 · 일시), 표에 없는 열.
+// 묶음 저장은 전부 성공 또는 전부 취소다(사본에서 실행해 끝까지 성공하면 반영). S.finLog 에 호출마다 작업 목록을 남긴다(시험이 「변경된 행만 보냈는지」를 본다).
+function finRpc(S,name,a,who,role){
+  if(!who||!role) return {error:'permission denied for function '+name,code:'42501',status:403};
+  const admin=role==='ADMIN', lv=g=>admin?'E':((S.t.app_role_perm.find(x=>x.role_code===role&&x.group_code===g)||{}).perm_level||'N');
+  const set=k=>S.t.app_setting.find(x=>x.setting_key===k), E=(error,code)=>({error,code:code||'P0001',status:code==='PT403'||code==='42501'?403:code==='PT409'?409:400});
+  const stamp=()=>new Date(Date.now()+(S.seq++)).toISOString().replace('Z','+00:00');
+  if(S.rpcFail&&S.rpcFail[name]) return {error:S.rpcFail[name]};
+  if(S.rpcHook){ const m=S.rpcHook(name,a); if(m) return typeof m==='string'?{error:m}:m; }
+  const SCREENS=['cashflow','fixed','payout','vat','report','input','change','dash'];
+  try{
+    if(name==='fin_tx'){
+      if(set('fin_source').setting_value!=='db') return E('자금 데이터 전환이 확정되지 않았습니다.');
+      if(!Array.isArray(a.p_ops)) return E('저장할 내용이 없습니다.');
+      (S.finLog=S.finLog||[]).push(JSON.parse(JSON.stringify(a.p_ops)));
+      const T={}; FMM.FM_KEYS.forEach(k=>{ T[k]=S.t[FMM.fmTable(k)].map(r=>({...r})); });
+      const canE=lv('G-FIN')==='E';
+      // 접근 규칙(db/010): 자금 표 = 자금 「보기 · 수정」. fin_setting = 관리자, 분류 report… 는 자금 「보기 · 수정」도 등록 · 수정 · 삭제, 분류 system 은 등록 · 수정
+      const may=(k,row,act)=>{ if(k!=='SET') return canE; if(admin) return true; if(!canE) return false; const c=String(row.category||''); return c.startsWith('report')||(c==='system'&&act!=='d'); };
+      const typed=(k,c,v)=>{ if(v===null||v===undefined||(typeof v==='string'&&v.trim()==='')) return null; const col=FMM.fmCols(k).find(x=>x.name===c); if(!col) throw E(FMM.fmTable(k)+' 표에 없는 열입니다: '+c);
+        const ty=col.type, s=String(v);
+        if(ty==='int'){ if(!/^-?\d+$/.test(s)) throw E('invalid input syntax for type bigint: "'+s+'"','22P02'); return Number(s); }
+        if(ty==='num'){ if(!/^-?\d+(\.\d+)?$/.test(s)) throw E('invalid input syntax for type numeric: "'+s+'"','22P02'); return Number(s); }
+        if(ty==='date'){ if(!/^\d{4}-\d{2}-\d{2}/.test(s)) throw E('invalid input syntax for type date: "'+s+'"','22007'); return s.slice(0,10); }
+        if(ty==='ym'&&!/^\d{4}-(0[1-9]|1[0-2])$/.test(s)) throw E('new row for relation "'+FMM.fmTable(k)+'" violates check constraint "'+FMM.fmTable(k)+'_'+c+'_check"','23514');
+        if(ty==='dtp'&&!/^\d{4}-\d{2}-\d{2}/.test(s)) throw E('new row for relation "'+FMM.fmTable(k)+'" violates check constraint "'+FMM.fmTable(k)+'_'+c+'_check"','23514');
+        return s; };
+      const has=v=>v!==null&&v!==undefined&&String(v)!=='';
+      const done=(k,r)=>k==='S04'?(has(r.invoice_date)||r.is_received==='Y'||has(r.matched_txn_id)):k==='S05'?(has(r.invoice_date)||has(r.pay_actual_date)||has(r.matched_txn_id)):(k==='S06'||k==='S15')?(has(r.pay_actual_date)||has(r.matched_txn_id)):false;
+      const out=[];
+      for(const op of a.p_ops){
+        const k=op.k; if(!FMM.FM_KEYS.includes(k)) throw E('알 수 없는 표입니다: '+(k||'')); const t=T[k], pk=FMM.fmPk(k), names=FMM.fmCols(k).map(c=>c.name), req=k==='SET'?['setting_key']:SCHM.FIN_DB[k].req;
+        if(op.t==='a'){
+          const row={}; names.forEach(c=>{ row[c]=null; });
+          Object.keys(op.row||{}).forEach(c=>{ if(c==='touched_at'||c==='touched_by') return; row[c]=typed(k,c,op.row[c]); });
+          if(!has(row[pk])) throw E('번호가 없는 행은 저장할 수 없습니다('+FMM.fmTable(k)+').');
+          if(!may(k,row,'a')) throw E('new row violates row-level security policy for table "'+FMM.fmTable(k)+'"','42501');
+          if(t.some(x=>x[pk]===row[pk])) throw E('다른 사용자가 먼저 수정했습니다. (같은 번호 '+row[pk]+' 가 이미 등록되어 있습니다)','PT409');
+          req.forEach(c=>{ if(!has(row[c])) throw E('null value in column "'+c+'" of relation "'+FMM.fmTable(k)+'" violates not-null constraint','23502'); });
+          row.touched_at=stamp(); row.touched_by=who.user_name; t.push(row); out.push({id:row[pk],t:row.touched_at});
+        }else if(op.t==='u'||op.t==='d'){
+          const id=op.id; if(!has(id)) throw E('대상 번호가 없습니다.');
+          const cur=t.find(x=>x[pk]===id), hasBase=Object.prototype.hasOwnProperty.call(op,'base');
+          if(cur&&!may(k,cur,op.t)) throw E('자금 자료의 '+(op.t==='u'?'수정':'삭제')+' 권한이 없습니다.','PT403');
+          if(!cur){ if(hasBase) throw E('다른 사용자가 먼저 수정했습니다. (대상 행 '+id+' 가 없습니다)','PT409'); throw E('대상 행을 찾을 수 없습니다. 다시 불러와 주세요.','PT404'); }
+          if(hasBase&&new Date(cur.touched_at).getTime()!==new Date(op.base||0).getTime()) throw E('다른 사용자가 먼저 수정했습니다.','PT409');
+          if(op.t==='u'){
+            const ch=op.ch||{}; let n=0; Object.keys(ch).forEach(c=>{ if(c===pk||c==='touched_at'||c==='touched_by') return; cur[c]=typed(k,c,ch[c]); n++; });
+            if(n){ if(!may(k,cur,'u')) throw E('new row violates row-level security policy for table "'+FMM.fmTable(k)+'"','42501'); cur.touched_at=stamp(); cur.touched_by=who.user_name; }
+            req.forEach(c=>{ if(!has(cur[c])) throw E('null value in column "'+c+'" of relation "'+FMM.fmTable(k)+'" violates not-null constraint','23502'); });
+            out.push({id,t:cur.touched_at});
+          }else{
+            if(done(k,cur)) throw E('발행 · 입금 · 지급 · 대사가 끝난 건은 삭제할 수 없습니다('+id+'). 먼저 해제하거나 취소한 뒤 삭제해 주세요.','PT422');
+            t.splice(t.indexOf(cur),1); out.push({id,t:null});
+          }
+        }else throw E('알 수 없는 작업입니다: '+(op.t||''));
+      }
+      FMM.FM_KEYS.forEach(k=>{ S.t[FMM.fmTable(k)]=T[k]; }); return {data:out};
+    }
+    if(name==='fin_cutover'){
+      if(!admin) return E('관리자만 실행할 수 있습니다.','PT403');
+      const src=set('fin_source'), parse=k=>{ try{ return JSON.parse(set(k).setting_value||'null'); }catch(e){ return null; } };
+      if(a.p_on){
+        if(src.setting_value==='db') return E('이미 전환이 확정되어 있습니다.');
+        const lastM=parse('fin_migrate_last'), cmp=parse('fin_compare_last');
+        if(!lastM) return E('이전을 실행한 기록이 없습니다. 「이전 실행」을 먼저 실행해 주세요.');
+        if(!cmp||cmp.ok!==true) return E('마지막 대조 결과가 전부 일치가 아닙니다. 「대조」를 다시 실행해 주세요.');
+        if(new Date(cmp.at)<new Date(lastM.at)) return E('대조한 뒤에 이전을 다시 실행했습니다. 「대조」를 다시 실행해 주세요.');
+        for(const k of FMM.FM_KEYS){ if(S.t[FMM.fmTable(k)].length!==((cmp.tabs[k]||{}).dbN)) return E('대조한 뒤에 DB 의 내용이 바뀌었습니다. 「대조」를 다시 실행해 주세요.'); }
+        src.setting_value='db'; S.t.app_screen.filter(x=>SCREENS.includes(x.screen_code)).forEach(x=>{ x.data_source='db'; });
+      }else{
+        if(src.setting_value!=='db') return E('전환이 확정된 상태가 아닙니다.');
+        src.setting_value='sheet'; S.t.app_screen.filter(x=>SCREENS.includes(x.screen_code)).forEach(x=>{ x.data_source='sheet'; });
+      }
+      const res={at:new Date().toISOString(),by:who.user_name,on:!!a.p_on}; set('fin_cutover_last').setting_value=JSON.stringify(res);
+      S.t.app_audit_log.push({log_id:++S.seq,logged_at:res.at,actor_id:who.user_id,actor_name:who.user_name,action:a.p_on?'자금 데이터 전환 확정':'자금 데이터 전환 해제',target:'화면의 자금 데이터',before_value:a.p_on?'시트':'DB',after_value:a.p_on?'DB':'시트'});
+      return {data:res};
+    }
+    if(name.startsWith('fin_migrate_')){ const r=finMigrateRpc(S,name,a,who,role); return r.error?{error:r.error}:r; }
+  }catch(e){ if(e&&e.error) return e; return {error:e.message||String(e),code:'XX000'}; }
+  return {error:'모의에 없는 함수 '+name};
+}
+// 시험 준비: 「자금 데이터 전환 확정」이 끝난 상태로 만든다 — 시트 모의 자료(탭 이름 기준)를 실제 이전 도구의 점검 함수(fmCheck · fmSetCheck · fmPayload)로 바꿔 DB 모의에 넣는다.
+// 형식이 맞지 않아 이전 도구가 「수정 필요」로 판정하는 값이 있으면 오류를 던진다(시험 자료가 실제로 이전될 수 있는 자료인지 함께 확인한다).
+function finCutoverFromSheets(S,sheets){
+  const R=SCHM.R, t0=Date.parse('2026-12-30T07:00:00Z'); let i=0;
+  FMM.FM_KEYS.forEach(k=>{ const tab=k==='SET'?R.S10[0]:R[k][0], values=(sheets||{})[tab]||[k==='SET'?SCHM.HEADERS.S10.slice():SCHM.HEADERS[k].slice()];
+    const c=k==='SET'?FMM.fmSetCheck(values):FMM.fmCheck(k,values), cols=FMM.fmCols(k);
+    if(c.issues.length&&c.issues.every(x=>x.type==='header')&&values.length<=1){ S.t[FMM.fmTable(k)]=[]; return; }   // 열 이름 줄만 있는(또는 일부 열만 적은) 빈 탭은 빈 표로 둔다
+    if(c.issues.length) throw new Error('시험 자료('+tab+')에 이전할 수 없는 값이 있습니다: '+JSON.stringify(c.issues.slice(0,3)));
+    S.t[FMM.fmTable(k)]=FMM.fmPayload(k,c.rows).map(r=>{ const o={}; cols.forEach(col=>{ const v=r[col.name]; o[col.name]=v===null||v===undefined?null:(col.type==='int'||col.type==='num')?Number(v):String(v); });
+      o.touched_at=new Date(t0+(i++)).toISOString().replace('Z','+00:00'); o.touched_by='대표'; return o; }); });
+  const set=k=>S.t.app_setting.find(x=>x.setting_key===k);
+  set('fin_source').setting_value='db'; set('fin_cutover_last').setting_value=JSON.stringify({at:'2026-12-30T07:00:00Z',by:'대표',on:true});
+  S.t.app_screen.filter(x=>['cashflow','fixed','payout','vat','report','input','change','dash'].includes(x.screen_code)).forEach(x=>{ x.data_source='db'; });
+}
 // 시험 준비: 「인력 데이터 전환 확정」이 끝난 상태로 만든다 — 시트 모의 자료(sheets, 탭 이름 기준)를 실제 이전 도구의 점검 함수(hmCheck · hmPayload)로 바꿔 DB 모의에 넣는다.
 function hrCutoverFromSheets(S,sheets){
   const R=SCHM.R, s10=(sheets||{})[R.S10[0]]||[SCHM.HEADERS.S10.slice()], head=(s10[0]||[]).map(x=>String(x??'').trim());
@@ -447,7 +547,7 @@ function salesRpc(S,name,a,who,role){
       S.t.sales_grade_rate=rows; return {data:rows.length};
     }
     if(name==='sales_change_apply'){
-      if(!admin) return {error:'관리자만 실행할 수 있습니다.',code:'PT403',status:403};
+      if(!admin&&lv('G-FIN')!=='E') return {error:'프로젝트 변경을 적용할 권한이 없습니다.',code:'PT403',status:403};   // v4.8.0 db/011: 관리자 또는 자금 「보기 · 수정」
       const pid=a.p_pipeline_id; if(!S.t.sales_pipeline.some(r=>r.pipeline_id===pid)) return {error:'사업기회를 찾지 못했습니다: '+pid};
       let n=0, h=0;
       if(a.p_estimates){ if(a.p_estimates.some(e=>!e.estimate_id)) return {error:'번호가 없는 견적 행이 있습니다.'}; if(a.p_estimates.some(e=>e.pipeline_id!==pid)) return {error:'다른 사업기회의 견적 행이 들어 있습니다'};
@@ -458,7 +558,7 @@ function salesRpc(S,name,a,who,role){
       return {data:{estimates:n,history:h}};
     }
     if(name==='sales_followup_done'){
-      if(!admin) return {error:'관리자만 실행할 수 있습니다.',code:'PT403',status:403};
+      if(!admin&&lv('G-FIN')!=='E') return {error:'대기 건을 처리할 권한이 없습니다.',code:'PT403',status:403};   // v4.8.0 db/011(결정 D3)
       const f=S.t.sales_followup.find(x=>String(x.followup_id)===String(a.p_id)); if(!f) return {error:'대기 건을 찾지 못했습니다: '+a.p_id};
       if(f.status==='완료') return {error:'이미 완료 처리된 건입니다. (처리자: '+f.done_by+')'};
       Object.assign(f,{status:'완료',done_by:who.user_name,done_at:new Date().toISOString(),memo:a.p_memo||''}); return {data:{followup_id:f.followup_id,done_by:who.user_name}};
@@ -513,4 +613,4 @@ function initScript(S,who){
   const me={user_id:r.user_id,login_id:r.login_id,user_name:r.user_name,role_code:r.role_code,is_active:r.is_active,must_change_pw:r.must_change_pw,role_name:rn,lock_minutes:10,perms:permsOf(S,r.role_code)};
   return `try{if(!sessionStorage.getItem('hfc_test_init')){sessionStorage.setItem('hfc_test_init','1');sessionStorage.setItem('hfc_me',${JSON.stringify(JSON.stringify(me))});sessionStorage.setItem('hfc_sb',${JSON.stringify(JSON.stringify(session(a)))});}}catch(e){}`;
 }
-module.exports={SB_TEST_URL,UID,newState,handleRoute,initScript,umdPath,fakeAdmin,fnHandle,permsOf,bkDeps,cutoverFromSheets,salesRpc,hrRpc,hrCutoverFromSheets};
+module.exports={SB_TEST_URL,UID,newState,handleRoute,initScript,umdPath,fakeAdmin,fnHandle,permsOf,bkDeps,cutoverFromSheets,salesRpc,hrRpc,hrCutoverFromSheets,finRpc,finCutoverFromSheets};
