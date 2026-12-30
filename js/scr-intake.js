@@ -1,4 +1,4 @@
-// HFC scr-intake.js v2.11.0 — STF-SCR-06 이력서 등록
+// HFC scr-intake.js v4.6.0 — STF-SCR-06 이력서 등록 (v4.6.0: 저장이 DB 로 바뀌어 안내 문구의 「시트」 표현 정리, 동시 수정 때 자동으로 다시 읽지 않음)
 // 근거: 프로그램 설계서 §10(SCR-06). 이력서 읽기 에이전트(BAT-01)를 수동으로 요청하고, 사람이 확인해야 하는 건을 한 목록에서 처리한다. 후보를 한 명씩 직접 만드는 입력은 없다.
 // 2026-10-14: BAT-01 방식 ① 확정(사용자 "1 로 가자") — Claude 가 읽어 만든 JSON 을 이 화면에서 가져온다(규칙은 cmn-resume.js). "읽기 요청" 버튼은 Claude 에게 읽을 일을 알리는 기록으로 남는다.
 // 정한 것(2026-10-13, BAT-01 계약 — 에이전트 본체는 기준선 결정 대기):
@@ -296,7 +296,7 @@ async function closeFile(btn){
 async function notSame(btn){
   const f=D.S28.find(x=>x.file_id===btn.dataset.file); if(!f) return;
   await hrBusy(btn,async()=>{ const r=await hrUpdate('S28',f.file_id,{parse_status:'성공',match_person_id:''},{readUpdatedAt:f.updated_at});
-    if(r.ok){ toast('다른 사람으로 처리했습니다.'); await loadAll(); } else { toast(hrSaveFailText(r),true); if(r.code==='CONFLICT') await loadAll(); } });
+    if(r.ok){ toast('다른 사람으로 처리했습니다.'); await loadAll(); } else toast(hrSaveFailText(r),true); });
 }
 
 // ── 패널: 변경 검토 / 같은 사람(합침) ──────────────────────────────────────────
@@ -420,15 +420,15 @@ async function impPreview(btn){
   const p=cmnImportParse(txt);
   if(!p.ok){ hrQ('impErr').textContent=p.message; return; }
   await hrBusy(btn,async()=>{ const r=await cmnImportRun(p.payload,{dry:true}); if(!r.ok){ hrQ('impErr').textContent=r.message||'미리보기를 만들지 못했습니다.'; return; }
-    impPayload=p.payload; hrQ('impResult').innerHTML='<div class="hr-sub" style="margin-bottom:6px">미리보기 — 아직 시트에 쓰지 않았습니다.</div>'+impTable(r);
+    impPayload=p.payload; hrQ('impResult').innerHTML='<div class="hr-sub" style="margin-bottom:6px">미리보기 — 아직 저장하지 않았습니다.</div>'+impTable(r);
     const tidy=DR.ok&&(impSrc.length>0||impMatches.some(Boolean)); hrQ('btnImport').disabled=!(r.results.some(x=>!['건너뜀'].includes(x.action))||tidy); });   // v3.6.2(#30): 전부 건너뜀이어도 드라이브 파일 정리(Done·보관)는 할 수 있게 켠다
 }
 async function impRun(btn){
   if(!impPayload) return;
-  if(!confirm('읽은 결과를 시트에 저장합니다. 계속할까요?')) return;
-  await hrBusy(btn,async()=>{ const p=impPayload; setProg('읽은 결과를 시트에 저장하는 중… (이력서 수에 따라 1~2분 걸릴 수 있습니다)'); const r=await cmnImportRun(p,{dry:false}); setProg(''); impPayload=null; hrQ('btnImport').disabled=true;
+  if(!confirm('읽은 결과를 저장합니다. 계속할까요?')) return;
+  await hrBusy(btn,async()=>{ const p=impPayload; setProg('읽은 결과를 저장하는 중…'); const r=await cmnImportRun(p,{dry:false}); setProg(''); impPayload=null; hrQ('btnImport').disabled=true;
     if(!r.ok&&!r.results){ hrQ('impErr').textContent=r.message||'가져오지 못했습니다.'; return; }
-    let mv=null; if(DR.ok&&r.results){ setProg('시트에 저장했습니다. 파일을 정리하는 중…'); try{ mv=await drvAfter(r,impMatches,impSrc); }catch(e){ mv={done:0,fail:0,err:1}; } } setProg('');
+    let mv=null; if(DR.ok&&r.results){ setProg('저장했습니다. 파일을 정리하는 중…'); try{ mv=await drvAfter(r,impMatches,impSrc); }catch(e){ mv={done:0,fail:0,err:1}; } } setProg('');
     impMatches=[]; impSrc=[];
     toast(r.ok?'가져왔습니다.':'가져오기가 중간에 멈췄습니다.',!r.ok); const mvHtml=mv?`<div class="hr-notice${mv.err?' err':''}" id="mvNote" style="margin-bottom:8px">파일 정리: Done 으로 ${mv.done}건 · Fail 로 ${mv.fail}건 옮김${mv.err?` · 옮기지 못한 것 ${mv.err}건(저장된 내용에는 영향 없음 — 위쪽 안내의 「지금 옮기기」로 다시 시도)`:''}</div>`:'';
     const html=mvHtml+(r.stopped?`<div class="hr-notice err">${hrEsc(r.stopped)} 이미 저장된 것은 그대로이며, 같은 결과를 다시 가져오면 이어서 처리합니다.</div>`:'')+impTable(r);

@@ -1,10 +1,11 @@
-// HFC migrate-hr.js v4.5.0 — 인력 데이터 이전 도구: 인력 시트 18개 + 인력 코드(S10 의 4개 분류) → DB
-// (설계서 phase3-hr-db-migration-design v0.1 §6, 사용자 승인 2026-12-29, 3-A)
+// HFC migrate-hr.js v4.6.0 — 인력 데이터 이전 도구: 인력 시트 18개 + 인력 코드(S10 의 4개 분류) → DB
+// (설계서 phase3-hr-db-migration-design v0.1 §6, 사용자 승인 2026-12-29, 3-A / v4.6.0: 3-B — 전환 확정 · 전환 해제 §6.4)
 // 구성: ① 점검·대조 계산(순수 함수 — DOM·통신 없음, tests/calc_migrate_hr.js 와 tests/db_hr.mjs 가 단독 실행) ② 설정 화면 「인력 데이터 이전」 카드의 동작.
 // 원칙: ① 도구는 값을 임의로 바꾸지 않는다. 숫자의 쉼표 제거, 건수 열의 빈 값 = 0, 코드 열에 남은 이름 → 코드 변환(설계서 §4.2)만 적용하고, 형식에 맞지 않는 값은 목록으로 보여 준다.
 //       ② 미리보기와 대조는 DB 를 바꾸지 않는다. DB 를 바꾸는 것은 「이전 실행」(DB 함수 hr_migrate_begin → hr_migrate_put → hr_migrate_end)뿐이다.
 //       ③ 참조가 끊긴 행(상위 자료가 시트에 없음)은 처리 방법을 정하기 전에는 이전하지 않는다 — 「이전 실행」이 꺼진다.
-//       ④ 3-A 에서는 화면이 계속 시트를 이용한다. 「전환 확정」은 3-B(v4.6.0)에서 제공한다.
+//       ④ 「전환 확정」(v4.6.0): 마지막 대조가 전부 일치일 때만 실행된다(DB 함수 hr_cutover). 확정하면 인력 화면이 DB 를 이용하고 「이전 실행」은 잠긴다.
+//          확정 때 설정 시트(S10)의 인력 설정값 6종을 DB 로 옮긴다 — 읽지 못하면 확정하지 않는다.
 // 의존: schema.js(R·HEADERS·HR_TABS·HR_COLS·HR_DB·HR_DB_ORDER·HR_CODE_DB·HR_DB_GROUPS·hrDbType·HR_CODE_COLS·hrCodeMapOf·hrCellToCodes·ZERO_DEFAULT_COLS·ST),
 //       migrate.js(mgEsc·mgNum·mgEl·mgJson), common.js(toast·SHEETS_ID), sb.js(sb·sbKst), auth.js(authSbReady·authFetch·authMe).
 
@@ -169,10 +170,24 @@ function hmGroupSummary(pv,dbN){
     return o;
   });
 }
-if(typeof module!=='undefined'&&module.exports) module.exports={HM_KEYS,HM_SHEET_OF,hmCols,hmPk,hmName,hmTable,hmCell,hmCheck,hmCodeCheck,hmRefs,hmPayload,hmDbCell,hmTotals,hmCompare,hmCanRun,hmGroupSummary};
+// 「전환 확정」을 쓸 수 있는가(v4.6.0). last: 마지막 이전 결과, cmp: 마지막 대조 결과.
+function hmCanFix(source,last,cmp){
+  if(source==='db') return {ok:false,why:'전환이 확정되어 있습니다.'};
+  if(!last) return {ok:false,why:'「이전 실행」을 먼저 실행해 주세요.'};
+  if(!cmp) return {ok:false,why:'「대조」를 먼저 실행해 주세요.'};
+  if(new Date(cmp.at)<new Date(last.at)) return {ok:false,why:'대조한 뒤에 이전을 다시 실행했습니다. 「대조」를 다시 실행해 주세요.'};
+  if(!cmp.ok) return {ok:false,why:'대조 결과에 차이가 있습니다. 차이를 해소한 뒤 다시 대조해 주세요.'};
+  return {ok:true,why:''};
+}
+// 설정 시트(S10)의 줄에서 인력 설정값만 고른다(전환 확정 때 DB 로 옮길 값). rows: [{category, setting_key, setting_value}], keys: 옮길 키. 빈 값은 옮기지 않는다.
+function hmSettingsFromS10(rows,keys){
+  const out={}; (rows||[]).forEach(r=>{ if(String(r.category||'')!=='hr_setting') return; const k=String(r.setting_key||''), v=String(r.setting_value??''); if(keys.includes(k)&&v.trim()!=='') out[k]=v; });
+  return out;
+}
+if(typeof module!=='undefined'&&module.exports) module.exports={HM_KEYS,HM_SHEET_OF,hmCols,hmPk,hmName,hmTable,hmCell,hmCheck,hmCodeCheck,hmRefs,hmPayload,hmDbCell,hmTotals,hmCompare,hmCanRun,hmCanFix,hmSettingsFromS10,hmGroupSummary};
 
 // ── ② 설정 화면 「인력 데이터 이전」 카드 ───────────────────────────
-const HM={source:'sheet',last:null,cmp:null,pv:null,dbN:null,busy:false,loadErr:'',runErr:'',open:{},cmpDetail:null};
+const HM={source:'sheet',last:null,cmp:null,cut:null,pv:null,dbN:null,busy:false,loadErr:'',runErr:'',open:{},cmpDetail:null};
 const HM_CHUNK=400;   // 한 번에 보내는 행 수
 const hmSheetsApi=()=>`https://sheets.googleapis.com/v4/spreadsheets/${SHEETS_ID}`;
 async function hmBusy(btn,label,fn){
@@ -235,11 +250,12 @@ async function hmLoad(){
   if(!mgEl('hmCard')) return;
   await authSbReady();
   try{
-    const s=await sb().from('app_setting').select('setting_key,setting_value').in('setting_key',['hr_source','hr_migrate_last','hr_compare_last']);
+    const s=await sb().from('app_setting').select('setting_key,setting_value').in('setting_key',['hr_source','hr_migrate_last','hr_compare_last','hr_cutover_last']);
     if(s.error) throw new Error(s.error.message||String(s.error));
     const m={}; (s.data||[]).forEach(x=>{ m[x.setting_key]=x.setting_value; });
     if(m.hr_source===undefined) throw new Error('DB 준비가 끝나지 않았습니다. 준비 안내서의 SQL(db/008_hr.sql)을 실행한 뒤 새로 고침해 주세요.');
-    HM.source=m.hr_source||'sheet'; HM.last=mgJson(m.hr_migrate_last); HM.cmp=mgJson(m.hr_compare_last); HM.loadErr='';
+    if(m.hr_cutover_last===undefined) throw new Error('DB 준비가 끝나지 않았습니다. 준비 안내서의 SQL(db/008_hr.sql 다시 실행 → db/009_hr_cutover.sql)을 실행한 뒤 새로 고침해 주세요.');
+    HM.source=m.hr_source||'sheet'; HM.last=mgJson(m.hr_migrate_last); HM.cmp=mgJson(m.hr_compare_last); HM.cut=mgJson(m.hr_cutover_last); HM.loadErr='';
     HM.dbN=HM.last&&HM.last.counts?HM.last.counts:null;
   }catch(e){ HM.loadErr=e.message||String(e); }
   hmRender();
@@ -310,7 +326,8 @@ function hmSteps(){
   else if(!cmpFresh) s3={state:'다음 할 일',cls:'next'};
   else if(cmp.ok) s3={state:'전부 일치',cls:'done'};
   else s3={state:'차이 있음',cls:'warn'};
-  return [{no:1,name:'미리보기',...s1},{no:2,name:'이전 실행',...s2},{no:3,name:'대조',...s3},{no:4,name:'전환 확정',state:'3-B에서 제공',cls:'wait'}];
+  const s4=HM.source==='db'?{state:'완료'+(HM.cut&&HM.cut.at?' · '+sbKst(HM.cut.at).slice(5):''),cls:'done'}:hmCanFix(HM.source,last,cmp).ok?{state:'다음 할 일',cls:'next'}:{state:'대기',cls:'wait'};
+  return [{no:1,name:'미리보기',...s1},{no:2,name:'이전 실행',...s2},{no:3,name:'대조',...s3},{no:4,name:'전환 확정',...s4}];
 }
 function hmIssueText(o){
   const p=[]; if(o.issues.header) p.push('열 이름 줄 확인 필요'); if(o.issues.format) p.push('형식 불일치 '+o.issues.format+'건'); if(o.issues.dup) p.push('번호 중복 '+o.issues.dup+'건');
@@ -320,9 +337,10 @@ function hmRender(){
   const card=mgEl('hmCard'); if(!card) return;
   const badge=mgEl('hmBadge'), body=mgEl('hmBody');
   if(HM.loadErr){ badge.className='mg-badge warn'; badge.textContent='확인 필요'; body.innerHTML='<div class="bk-state bad">'+mgEsc(HM.loadErr)+'</div>';
-    ['hmPrev','hmRun','hmCmp'].forEach(id=>{ mgEl(id).disabled=true; }); mgEl('hmRunWhy').textContent=HM.loadErr; mgEl('hmCmpWhy').textContent=''; return; }
+    ['hmPrev','hmRun','hmCmp','hmFix'].forEach(id=>{ mgEl(id).disabled=true; }); mgEl('hmRunWhy').textContent=HM.loadErr; mgEl('hmCmpWhy').textContent=''; mgEl('hmFixWhy').textContent=''; mgEl('hmUndoRow').style.display='none'; return; }
   const db=HM.source==='db';
-  badge.className='mg-badge '+(db?'done':'warn'); badge.textContent=db?'전환 완료':'전환 전 · 연습 단계';
+  const canFix=hmCanFix(HM.source,HM.last,HM.cmp);
+  badge.className='mg-badge '+(db?'done':'warn'); badge.textContent=db?'전환 완료'+(HM.cut&&HM.cut.at?' · '+sbKst(HM.cut.at)+(HM.cut.by?' '+HM.cut.by:''):''):canFix.ok?'전환 전 · 확정 대기':'전환 전 · 연습 단계';
   const pv=HM.pv, last=HM.last, cmp=HM.cmp, can=hmCanRun(pv,HM.source), hasPv=!!(pv&&!pv.error);
   let h='<div class="mg-steps">'+hmSteps().map(s=>`<div class="mg-step ${s.cls}"><div class="mg-step-st">${s.no}단계 · ${mgEsc(s.state)}</div><div class="mg-step-nm">${mgEsc(s.name)}</div></div>`).join('')+'</div>';
   if(pv&&pv.error) h+='<div class="bk-state bad">시트를 읽지 못했습니다. 사유: '+mgEsc(pv.error)+'</div>';
@@ -375,4 +393,50 @@ function hmRender(){
   mgEl('hmRun').disabled=!can.ok; mgEl('hmRunWhy').textContent=can.ok?'시트 내용으로 DB 의 인력 표 19개를 다시 기록합니다. 끝나면 대조를 자동으로 실행합니다.':can.why;
   mgEl('hmRunWhy').classList.toggle('hm-why-bad',!!(pv&&!pv.error&&pv.issues.length));
   const cmpOk=!!last&&!db; mgEl('hmCmp').disabled=!cmpOk; mgEl('hmCmpWhy').textContent=cmpOk?'시트와 DB 를 다시 읽어 비교합니다. DB 는 변경하지 않습니다.':db?'전환이 확정되어 시트와 대조하지 않습니다.':'이전을 실행한 뒤에 사용할 수 있습니다.';
+  // 전환 확정 · 전환 해제(v4.6.0)
+  mgEl('hmRunWhy').textContent=db?'전환이 확정되어 잠겼습니다.':mgEl('hmRunWhy').textContent;
+  mgEl('hmFix').disabled=!canFix.ok; mgEl('hmFixWhy').textContent=canFix.ok?'확정하면 인력 화면이 DB 를 이용하고 「이전 실행」은 잠깁니다.':db?'전환이 확정되어 있습니다. 인력 의뢰 · 후보자 관리 · 거래처 관리 화면이 DB 를 이용합니다.':canFix.why;
+  if(!canFix.ok) mgEl('hmFixBox').style.display='none';
+  mgEl('hmUndoRow').style.display=db?'':'none'; if(!db) mgEl('hmUndoBox').style.display='none';
+}
+// ── 전환 확정 · 해제(v4.6.0, 설계서 §6.4·§7.3) ── 확인 상자는 영업 데이터 이전 카드와 같은 것을 쓴다(js/migrate.js mgConfirmBox).
+function hmOpenFix(){
+  if(mgEl('hmFix').disabled) return;
+  const t=(HM.cmp&&HM.cmp.tabs)||{}, n=keys=>mgNum(keys.reduce((a,k)=>a+((t[k]||{}).dbN||0),0)), g=i=>HR_DB_GROUPS[i].keys;
+  mgConfirmBox('hmFixBox','전환을 확정합니다',
+    '거래처 · 담당자 '+n(g(0))+' · 의뢰 · 라인 · 발송 '+n(g(1))+' · 후보 · 단계 기록 '+n(g(2))+' · 인력 · 연락처 · 경력 등 '+n(g(3))+' · 이력서 읽기 요청 '+n(g(4))+' · 인력 코드 '+n(g(5))+'건이 DB 에 있습니다(마지막 대조: 전부 일치).<br>'
+    +'확정하면 인력 의뢰 · 후보자 관리 · 거래처 관리 화면이 DB 를 이용하고, 「이전 실행」은 잠깁니다. 인력 설정값(단기 이력 기준 · 철수 알림 · 재확인 · 등급 기준표 · 문구 틀)도 DB 로 옮깁니다. 구글 시트는 변경하지 않습니다.<br>'
+    +'「이력서 등록」 화면과 이력서 파일(올리기 · 열기)은 다음 배포(3-C)까지 관리자만 이용합니다.',
+    MG_FIX_WORD,'hmFixGo','전환 확정 실행',hmFixGo,false);
+}
+async function hmFixGo(){
+  const go=mgEl('hmFixGo'), why=mgEl('hmFixGoWhy'); if(go.disabled) return;
+  go.disabled=true; go.textContent='확정하는 중…'; why.textContent='';
+  try{
+    // 설정 시트(S10)의 현재 인력 설정값을 DB 로 옮긴다 — 읽지 못하면 확정하지 않는다(화면 기본값으로 알림 기준이 달라지는 것을 막는다)
+    const st=hmSettingsFromS10(toObj(await fetchSheetRaw(...R.S10)),HR_SETTING_KEYS);
+    const r=await sb().rpc('hr_cutover',{p_on:true,p_settings:st});
+    if(r.error) throw new Error(r.error.message||String(r.error));
+  }catch(e){ go.disabled=false; go.textContent='전환 확정 실행'; why.textContent='확정하지 못했습니다. 사유: '+(e.message||e); toast('전환을 확정하지 못했습니다.',true); return; }
+  mgEl('hmFixBox').style.display='none'; HM.pv=null; HM.runErr='';
+  if(typeof DBS!=='undefined') DBS.p=null; if(typeof DBH!=='undefined') DBH.codes=null;
+  const nc=document.getElementById('dbHrNotCut'); if(nc) nc.remove();
+  toast('전환을 확정했습니다. 인력 화면이 DB 를 이용합니다.');
+  await hmLoad();
+  if(typeof loadCodes==='function') try{ await loadCodes(); }catch(e){}
+  if(typeof loadSettings==='function') try{ await loadSettings(); }catch(e){}
+}
+function hmOpenUndo(){
+  mgConfirmBox('hmUndoBox','전환을 해제합니다(되돌리기)',
+    '인력 화면의 전환 상태를 되돌립니다. 전환 뒤 DB 에 입력한 의뢰 · 후보 · 인력 자료는 시트에 없으므로 다시 입력해야 합니다. DB 의 인력 표는 지우지 않습니다.<br>'
+    +'이 버전(v4.6.0)의 인력 화면은 DB 만 이용하므로, 해제한 뒤에는 이전 버전의 소스로 되돌려야 인력 화면을 쓸 수 있습니다(준비 안내서 「되돌리기」).',
+    MG_UNDO_WORD,'hmUndoGo','전환 해제',hmUndoGo,true);
+}
+async function hmUndoGo(){
+  const go=mgEl('hmUndoGo'), why=mgEl('hmUndoGoWhy'); if(go.disabled) return;
+  go.disabled=true; go.textContent='해제하는 중…'; why.textContent='';
+  try{ const r=await sb().rpc('hr_cutover',{p_on:false,p_settings:null}); if(r.error) throw new Error(r.error.message||String(r.error)); }
+  catch(e){ go.disabled=false; go.textContent='전환 해제'; why.textContent='해제하지 못했습니다. 사유: '+(e.message||e); toast('전환을 해제하지 못했습니다.',true); return; }
+  mgEl('hmUndoBox').style.display='none'; if(typeof DBS!=='undefined') DBS.p=null; if(typeof DBH!=='undefined') DBH.codes=null;
+  toast('전환을 해제했습니다.'); await hmLoad();
 }

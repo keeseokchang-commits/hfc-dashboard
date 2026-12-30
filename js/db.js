@@ -1,4 +1,5 @@
-// HFC db.js v4.4.0 — 영업 데이터의 DB 조회 관문 · 저장 호출 · 계산 설정 (설계서 phase2-sales-db-migration-design v0.1 §4.4·§5, 사용자 승인 2026-12-29, 2-B)
+// HFC db.js v4.6.0 — 영업 · 인력 데이터의 DB 조회 관문 · 저장 호출 · 계산 설정 · 인력 설정값
+// (설계서 phase2-sales-db-migration-design v0.1 §4.4·§5, 2-B / phase3-hr-db-migration-design v0.1 §4.4·§5.1, 사용자 승인 2026-12-29, 3-B)
 // 구성: ① 값 변환(순수 함수 — tests/calc_db.js 가 단독 실행) ② 전환 상태와 계산 설정 조회 ③ 조회 관문(시트 조회 함수 fetchSheet 가 부른다)
 //       ④ 저장(DB 함수 호출과 거절 사유 구분) ⑤ 포기 · 실주의 청구 일정 정리(관리자, 시트)
 // 원칙: ① 이전된 시트 5개(사업기회 · 프로젝트 · 견적 · 변경 이력 · 등급 단가표)는 전환 확정 뒤 DB 에서만 읽고 DB 에만 기록한다.
@@ -8,6 +9,7 @@
 // 의존: schema.js(R·HEADERS·SALES_TABS·CALC_SETTING_KEYS), sb.js(sb), auth.js(authSbReady·authIsAdmin), common.js(toObj·rowsFor·clearAndWrite·toast·fetchSheet).
 
 const DB_NOT_CUT='영업 데이터 전환이 확정되지 않았습니다. 관리자가 설정 → 「영업 데이터 이전」에서 전환을 확정한 뒤 이용할 수 있습니다.';
+const DB_HR_NOT_CUT='인력 데이터 전환이 확정되지 않았습니다. 관리자가 설정 → 「인력 데이터 이전」에서 전환을 확정한 뒤 이용할 수 있습니다.';
 const DB_PAGE=1000;   // Supabase 는 한 번에 1,000행까지만 돌려준다 — 나누어 읽는다
 
 // ── ① 값 변환(순수 함수) ───────────────────────────────────────────
@@ -48,15 +50,52 @@ function dbOverlayCalc(values,calc){
   });
   return out;
 }
+// ── v4.6.0 인력 자료(순수 함수) ──
+// 시트 이름 → 인력 표의 키(S20 …). 인력 표가 아니면 ''.
+function dbHrKey(sheet){ if(typeof R==='undefined'||typeof HR_DB==='undefined') return ''; return Object.keys(HR_DB).find(k=>R[k]&&R[k][0]===sheet)||''; }
+// DB 값 1칸 → 시트에서 읽던 것과 같은 글자. 빈 값(null)은 빈 글자. type: hrDbType 의 형식.
+function dbHrCell(type,v){
+  if(v===null||v===undefined) return '';
+  if(type==='int') return String(v);
+  if(type==='num') return String(Number(v));
+  if(type==='date') return String(v).slice(0,10);
+  return String(v);
+}
+// DB 행 목록 → 화면이 쓰는 행(열 이름 = 시트의 열, 값은 글자). 순서는 번호 끝의 숫자(등록 순서) → 번호 글자 — 시트의 행 순서를 대신한다.
+function dbHrRows(key,rows){
+  const cols=HR_COLS[key], pk=cols[0].name;
+  return (rows||[]).map(r=>{ const o={}; cols.forEach(c=>{ o[c.name]=dbHrCell(hrDbType(c.type),r[c.name]); }); return o; })
+    .sort((a,b)=>dbTailNo(a[pk])-dbTailNo(b[pk])||String(a[pk]).localeCompare(String(b[pk])));
+}
+// 인력 코드(hr_code) · 인력 설정값(hr.*) · 계산 설정을 설정 시트(S10)의 줄과 같은 모양으로 만든다 — 인력 화면은 설정 시트를 읽지 않는다(직원 계정은 시트를 읽지 못한다).
+function dbS10Hr(codes,hr,calc){
+  const cat=typeof S10_HR_SETTING_CAT!=='undefined'?S10_HR_SETTING_CAT:'hr_setting', out=[];
+  (codes||[]).slice().sort((a,b)=>(Number(a.sort)||0)-(Number(b.sort)||0)||String(a.code_id).localeCompare(String(b.code_id))).forEach(c=>{
+    out.push({setting_key:String(c.setting_key??''),setting_value:String(c.setting_value??''),description:String(c.description??''),category:String(c.category??''),updated_at:String(c.updated_at??''),code_id:String(c.code_id??''),is_active:String(c.is_active??'Y')}); });
+  const add=(k,v)=>{ if(v===undefined||v===null||String(v)==='') return; out.push({setting_key:k,setting_value:String(v),description:'',category:cat,updated_at:'',code_id:'',is_active:''}); };
+  Object.keys(hr||{}).forEach(k=>add(k,hr[k])); Object.keys(calc||{}).forEach(k=>add(k,calc[k]));
+  return out;
+}
+// 설정 시트(S10)에서 읽은 값 위에 DB 의 인력 코드와 인력 설정값을 덮는다(설정 화면 등 시트를 읽는 관리자 화면용). 받은 배열은 바꾸지 않는다.
+// 인력 코드 4종의 줄은 DB 의 내용으로 바꾸고(시트에 남은 줄은 쓰지 않는다), 인력 설정값은 해당 줄의 값을 덮는다.
+function dbOverlayHr(values,codes,hr){
+  if(!values||!values.length) return values;
+  const head=values[0].map(x=>String(x??'').trim()), iC=head.indexOf('category'); if(iC<0) return values;
+  const cats=typeof HR_CODE_DB!=='undefined'?HR_CODE_DB.cats:[];
+  const out=[values[0].slice()].concat(values.slice(1).filter(r=>!cats.includes(String(r[iC]??'').trim())).map(r=>r.slice()));
+  dbS10Hr(codes,null,null).forEach(o=>{ out.push(head.map(h=>o[h]===undefined?'':o[h])); });
+  return dbOverlayCalc(out,hr||{});
+}
 // DB 가 돌려준 오류 → {kind, msg}. kind: perm 권한 없음 / conflict 다른 사용자가 먼저 저장 / net 통신 오류 / etc 그 밖.
 function dbErrInfo(err){
   const code=String((err&&err.code)||''), msg=String((err&&err.message)||err||'');
-  if(code==='PT403'||code==='42501'||/permission denied|row-level security|수정 권한이 없습니다|관리자만/.test(msg)) return {kind:'perm',msg};
-  if(code==='PT409'||/다른 사용자가 먼저 저장/.test(msg)) return {kind:'conflict',msg};
+  if(code==='PT403'||code==='42501'||/permission denied|row-level security|수정 권한이 없습니다|보기 권한이 없습니다|관리자만/.test(msg)) return {kind:'perm',msg};
+  if(code==='PT404') return {kind:'gone',msg};
+  if(code==='PT409'||/다른 사용자가 먼저 (저장|수정)/.test(msg)) return {kind:'conflict',msg};
   if(!code&&/Failed to fetch|NetworkError|Load failed|network|timeout|fetch/i.test(msg)) return {kind:'net',msg};
   return {kind:'etc',msg};
 }
-const DB_ERR_LABEL={perm:'권한 없음',conflict:'동시 수정',net:'통신 오류',etc:'저장하지 못했습니다'};
+const DB_ERR_LABEL={perm:'권한 없음',conflict:'동시 수정',gone:'대상 없음',net:'통신 오류',etc:'저장하지 못했습니다'};
 function dbErrText(e){ const i=e&&e.kind?e:dbErrInfo(e); return i.kind==='net'?'통신 오류 — 인터넷 연결을 확인한 뒤 다시 저장해 주세요. ('+i.msg+')':i.kind==='etc'?'저장하지 못했습니다. 사유: '+i.msg:DB_ERR_LABEL[i.kind]+' — '+i.msg; }
 // 포기 · 실주 전환 때 지울 청구 일정: 그 사업기회의 프로젝트에 속한 미발행 매출 · 미수취 매입만. 발행 · 수취 · 입금 · 지급 완료 건은 남긴다.
 function dbCleanupPlan(plId,prjs,revs,costs){
@@ -68,18 +107,21 @@ function dbCleanupPlan(plId,prjs,revs,costs){
 
 // ── ② 전환 상태와 계산 설정 ─────────────────────────────────────────
 const DBS={p:null};
-// {source:'sheet'|'db', calc:{키: 값}}. 화면 하나에서 한 번만 읽는다(force 면 다시 읽는다).
+// {source:'sheet'|'db', calc:{키: 값}, hrSource:'sheet'|'db', hr:{키: 값}}. 화면 하나에서 한 번만 읽는다(force 면 다시 읽는다).
+// source = 영업 데이터의 전환 상태, hrSource = 인력 데이터의 전환 상태(v4.6.0), hr = 인력 설정값 6종.
 function dbState(force){
   if(DBS.p&&!force) return DBS.p;
   DBS.p=(async()=>{
     await authSbReady();
-    const keys=['sales_source'].concat(CALC_SETTING_KEYS.map(k=>'calc.'+k));
+    const HK=typeof HR_SETTING_KEYS!=='undefined'?HR_SETTING_KEYS:[];
+    const keys=['sales_source','hr_source'].concat(CALC_SETTING_KEYS.map(k=>'calc.'+k),HK.map(k=>'hr.'+k));
     const r=await sb().from('app_setting').select('setting_key,setting_value').in('setting_key',keys);
     if(r.error) throw new Error('전환 상태를 확인하지 못했습니다: '+(r.error.message||r.error));
     const m={}; (r.data||[]).forEach(x=>{ m[x.setting_key]=x.setting_value; });
     if(m.sales_source===undefined) throw new Error('DB 준비가 끝나지 않았습니다. 준비 안내서의 SQL(db/006, db/007)을 실행해 주세요.');
     const calc={}; CALC_SETTING_KEYS.forEach(k=>{ calc[k]=m['calc.'+k]??''; });
-    return {source:m.sales_source==='db'?'db':'sheet',calc};
+    const hr={}; HK.forEach(k=>{ hr[k]=m['hr.'+k]??''; });
+    return {source:m.sales_source==='db'?'db':'sheet',calc,hrSource:m.hr_source==='db'?'db':'sheet',hr};
   })();
   DBS.p.catch(()=>{ DBS.p=null; });   // 실패한 조회는 보관하지 않는다(다음 호출에서 다시 시도)
   return DBS.p;
@@ -103,6 +145,20 @@ async function dbCalcSave(upd){
   return n;
 }
 
+// 인력 설정값 저장(관리자, 설정 화면 — v4.6.0). upd: {키: 값} — 인력 설정값이 아닌 키는 건너뛴다. 저장한 개수를 돌려준다.
+async function dbHrSettingSave(upd){
+  let n=0; const HK=typeof HR_SETTING_KEYS!=='undefined'?HR_SETTING_KEYS:[];
+  for(const k of Object.keys(upd||{})){
+    if(!HK.includes(k)) continue;
+    const r=await sb().from('app_setting').update({setting_value:String(upd[k]??''),updated_at:new Date().toISOString()}).eq('setting_key','hr.'+k).select('setting_key');
+    if(r.error) throw new Error(r.error.message||String(r.error));
+    if(!r.data||!r.data.length) throw new Error('인력 설정값('+k+')을 저장하지 못했습니다. 준비 안내서의 SQL(db/009) 실행을 확인해 주세요.');
+    n++;
+  }
+  if(n) DBS.p=null;
+  return n;
+}
+
 // ── ③ 조회 관문 ────────────────────────────────────────────────────
 // DB 표 전체 읽기. Supabase 는 한 번에 정해진 행 수(기본 1,000행)까지만 돌려주므로 나누어 읽는다.
 // 전체 행 수를 함께 받아(count) 그 수만큼 읽을 때까지 이어 읽는다 — 서버의 상한이 1,000행보다 작게 설정되어 있어도 빠지지 않는다. 순서는 기본키(나누어 읽어도 겹치지 않는다).
@@ -119,16 +175,46 @@ async function dbAll(key){
   }
   return out;
 }
-// 전환이 확정되지 않은 상태를 화면 위쪽에 적는다(조회를 삼키는 화면에서도 보이도록 한 번만).
-function dbShowNotCut(){
-  if(typeof document==='undefined'||document.getElementById('dbNotCut')) return;
-  const d=document.createElement('div'); d.id='dbNotCut'; d.setAttribute('role','alert');
+// v4.6.0 인력 표 전체 읽기(DB 가 돌려준 값 그대로). 영업 표와 같은 방식 — 전체 행 수를 받아 그 수만큼 이어 읽는다.
+async function dbHrAll(key){
+  const T=HR_DB[key], pk=HR_COLS[key][0].name; let out=[], total=null;
+  for(let guard=0;guard<200;guard++){
+    const r=await sb().from(T.table).select('*',{count:'exact'}).order(pk).range(out.length,out.length+DB_PAGE-1);
+    if(r.error) throw new Error(T.name+' 읽기 오류 — '+(r.error.message||r.error));
+    const got=r.data||[]; out=out.concat(got); if(typeof r.count==='number') total=r.count;
+    if(!got.length) break;
+    if(total!==null){ if(out.length>=total) break; }
+    else if(got.length<DB_PAGE) break;
+  }
+  if(total!==null&&out.length<total) throw new Error(T.name+' 자료를 끝까지 읽지 못했습니다('+out.length+' / '+total+').');
+  return out;
+}
+// 인력 코드 전체(표시 순서). 화면 하나에서 60초 동안 보관한다(force 면 다시 읽는다).
+const DBH={codes:null,at:0};
+async function dbHrCodes(force){
+  if(!force&&DBH.codes&&Date.now()-DBH.at<60000) return DBH.codes;
+  const r=await sb().from(HR_CODE_DB.table).select('*').order('sort').order('code_id');
+  if(r.error) throw new Error(HR_CODE_DB.name+' 읽기 오류 — '+(r.error.message||r.error));
+  DBH.codes=r.data||[]; DBH.at=Date.now(); return DBH.codes;
+}
+// 전환이 확정되지 않은 상태를 화면 위쪽에 적는다(조회를 삼키는 화면에서도 보이도록 한 번만). msg 를 주면 그 문구(인력 데이터).
+function dbShowNotCut(msg){ if(msg) return dbShowNotCutMsg(msg,'dbHrNotCut'); return dbShowNotCutMsg(DB_NOT_CUT,'dbNotCut'); }
+function dbShowNotCutMsg(text,id){
+  if(typeof document==='undefined'||document.getElementById(id)) return;
+  const d=document.createElement('div'); d.id=id; d.setAttribute('role','alert');
   d.style.cssText='margin:0 0 12px;padding:12px 14px;border:1px solid #FCA5A5;background:#FEF2F2;color:#B91C1C;border-radius:10px;font-size:13px;line-height:1.5';
-  d.textContent=DB_NOT_CUT;
+  d.textContent=text;
   const host=document.querySelector('main')||document.body; host.insertBefore(d,host.firstChild);
 }
 // 시트 조회 함수(common.js fetchSheet)가 먼저 부른다. 이전 대상 시트가 아니면 null(시트에서 읽는다). 이전 대상이면 DB 에서 읽은 값을 돌려준다.
 async function dbGate(sheet){
+  const hk=dbHrKey(sheet);
+  if(hk){   // v4.6.0: 인력 시트 18개 — 전환 뒤에는 DB 에서 읽어 시트와 같은 모양으로(코드 열은 코드 번호 그대로). 설정 화면의 데이터 점검 · 코드 사용 건수가 이 길로 읽는다.
+    const hs=await dbState();
+    if(hs.hrSource!=='db'){ dbShowNotCut(DB_HR_NOT_CUT); throw new Error(DB_HR_NOT_CUT); }
+    const rows=dbHrRows(hk,await dbHrAll(hk));
+    return {values:[HEADERS[hk].slice()].concat(rows.map(o=>HEADERS[hk].map(h=>o[h])))};
+  }
   const key=dbSalesKey(sheet); if(!key) return null;
   const st=await dbState();
   if(st.source!=='db'){ dbShowNotCut(); throw new Error(DB_NOT_CUT); }
@@ -138,13 +224,15 @@ async function dbGate(sheet){
 async function dbAfterRead(sheet,values){
   if(typeof R==='undefined'||!R.S10||sheet!==R.S10[0]) return values;
   const st=await dbState();
-  return st.source==='db'?dbOverlayCalc(values,st.calc):values;
+  let out=st.source==='db'?dbOverlayCalc(values,st.calc):values;
+  if(st.hrSource==='db') out=dbOverlayHr(out,await dbHrCodes(),st.hr);   // v4.6.0: 인력 코드 · 인력 설정값의 원본은 DB
+  return out;
 }
 // 이전 대상 시트에 대한 시트 기록을 막는다(전환에서 빠진 저장 코드는 시트에 쓰지 않고 오류로 드러난다). 막았으면 사유, 아니면 ''.
 function dbWriteBlock(sheetOrUrl){
   if(typeof R==='undefined'||typeof SALES_TABS==='undefined') return '';
   const s=decodeURIComponent(String(sheetOrUrl||''));
-  const k=Object.keys(SALES_TABS).find(x=>R[x]&&s.includes(R[x][0]));
+  const k=Object.keys(SALES_TABS).find(x=>R[x]&&s.includes(R[x][0]))||(typeof HR_DB!=='undefined'?Object.keys(HR_DB).find(x=>R[x]&&s.includes(R[x][0])):'');   // v4.6.0: 인력 시트 18개 포함
   return k?R[k][0]+' 은 DB 로 이전된 자료여서 시트에 기록하지 않습니다. 화면 오류이므로 관리자에게 알려 주세요.':'';
 }
 
@@ -189,4 +277,4 @@ async function dbCleanupSchedules(plId,status,ask){
   return {ok:true,delR:plan.delR.length,delC:plan.delC.length};
 }
 
-if(typeof module!=='undefined'&&module.exports) module.exports={dbSalesKey,dbCell,dbTailNo,dbSortRows,dbToSheet,dbOverlayCalc,dbErrInfo,dbErrText,dbCleanupPlan,dbRowFor,dbWriteBlock};
+if(typeof module!=='undefined'&&module.exports) module.exports={dbHrKey,dbHrCell,dbHrRows,dbS10Hr,dbOverlayHr,dbSalesKey,dbCell,dbTailNo,dbSortRows,dbToSheet,dbOverlayCalc,dbErrInfo,dbErrText,dbCleanupPlan,dbRowFor,dbWriteBlock};

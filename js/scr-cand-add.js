@@ -157,7 +157,7 @@ function renderForm(){
     <div id="askBox"></div>
   </details></div>
   <div class="card" id="secContact"><div class="card-title"><span><span class="hr-block-no">4</span>연락처 (필요할 때만)</span></div>
-    <div class="hr-sub" style="margin-bottom:6px">입력한 값은 시트에만 저장되고 이 화면의 목록에는 나오지 않습니다.</div>
+    <div class="hr-sub" style="margin-bottom:6px">입력한 값은 저장만 되고 이 화면의 목록에는 나오지 않습니다.</div>
     <div class="hr-row">${F('fMobile','휴대전화','<input class="hr-input" id="fMobile">')}${F('fEmail','이메일','<input class="hr-input" id="fEmail">')}
       ${F('fSource','입수 경로',`<select class="hr-select" id="fSource">${sel$(['서치업체','후보 본인','이력서 기재'],'','선택')}</select>`)}${F('fReqAt','요청일','<input class="hr-input" type="date" id="fReqAt">')}</div>
   </div>
@@ -196,16 +196,17 @@ async function register(btn){
   if(v.rating.flag==='블랙'&&!confirm(MSG.black)) return;
   await hrBusy(btn,async()=>{
     // 지금 시트를 다시 읽어 같은 (라인, 후보, 경로)가 있는지 확인
-    const cur=await hrReadMany(['S31']); if(cur.failed.length){ msg.textContent='시트를 읽을 수 없어 저장하지 않았습니다.'; return; }
+    const cur=await hrReadMany(['S31']); if(cur.failed.length){ msg.textContent='자료를 읽을 수 없어 저장하지 않았습니다.'; return; }
     if(cur.tabs.S31.rows.some(c=>c.line_id===LINE.line_id&&c.person_id===v.id&&c.via_party_id===via)){ q('fViaErr').textContent=MSG.dup; return; }
     const ord=D.S34.find(o=>o.request_id===REQ.request_id&&o.line_id===LINE.line_id&&o.party_id===via)||D.S34.find(o=>o.request_id===REQ.request_id&&o.party_id===via);
     const rec={line_id:LINE.line_id,person_id:v.id,via_party_id:via,order_id:ord?ord.order_id:'',stage:START_STAGE,rate_buy:typeof buy==='number'?buy:'',rate_sell:typeof sell==='number'?sell:'',resume_file_id:q('fResume').value||'',
       fit_state:lvl?'확정':'초안',fit_level:lvl,fit_reason:q('fReason').value.trim(),pitch_points:q('fPitch').value.trim(),concern_note:q('fConcern').value.trim(),
       client_exp:q('client_exp').value,client_exp_note:q('client_exp_note').value.trim(),industry_exp:q('industry_exp').value,industry_exp_note:q('industry_exp_note').value.trim(),type_exp:q('type_exp').value,type_exp_note:q('type_exp_note').value.trim()};
-    const a=await hrAppend('S31',rec); if(!a.ok){ msg.textContent=hrSaveFailText(a); return; }
+    // v4.6.0: 후보와 첫 단계 기록(추천수령)을 한 번에 저장한다(DB 함수 hr_tx — 전부 성공 또는 전부 취소. 후보만 저장되고 단계 기록이 빠지는 일이 없다).
+    const tx=await hrTx([{t:'a',k:'S31',ref:'c',row:rec},{t:'a',k:'S38',row:{cand_id:'@@c',stage:START_STAGE,stage_date:recv,memo:''}}]);
+    if(!tx.ok){ msg.textContent=hrSaveFailText(tx); return; }
+    const a={ok:true,id:tx.res[0].id};
     const notes=[];
-    const s=await hrAppend('S38',{cand_id:a.id,stage:START_STAGE,stage_date:recv,memo:''});
-    if(!s.ok) notes.push('후보는 등록했지만 단계 기록(추천수령)을 남기지 못했습니다. 의뢰 상세에서 단계를 확인해 주세요.');
     const m=q('fMobile').value.trim(), e=q('fEmail').value.trim(), src=q('fSource').value, rq=q('fReqAt').value;
     if(m||e||src||rq){
       const x=await hrReadMany(['S39']); let ok2=false;

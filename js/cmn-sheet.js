@@ -1,81 +1,49 @@
-// HFC cmn-sheet.js v2.9.73 — STF-CMN-01 시트 읽기·쓰기(행 단위 포함) · STF-CMN-02 ID 발번
-// 근거: 프로그램 설계서 §18(CMN-01), §19(CMN-02), DB 물리 설계 v0.1 §9 쓰기 규칙 · 결정 P1(행 단위 쓰기)·P3(ID 발번)
-// 원칙: 값은 입력한 그대로 저장(RAW) / 읽기가 실패하면 쓰지 않는다 / 열은 헤더 이름으로 찾는다(열 번호 하드코딩 금지)
-// 기존 clearAndWrite(전체 덮어쓰기)는 그대로 두고, 소규모 탭(mode:'full')에서만 hrOverwrite로 감싸 쓴다.
-// 의존: schema.js(R·W·HEADERS·HR_TABS·HR_DELETABLE), common.js(SHEETS_ID·API_KEY·accessToken·signIn·rowsFor·clearAndWrite)
+// HFC cmn-sheet.js v4.6.0 — STF-CMN-01 인력 자료 읽기·쓰기 · STF-CMN-02 번호 발급 (DB)
+// 근거: Phase 3 상세 설계서 phase3-hr-db-migration-design v0.1 §5.1·§5.2(사용자 승인 2026-12-29, 3-B). 이전 근거: 프로그램 설계서 §18(CMN-01)·§19(CMN-02).
+// v4.6.0: 인력 자료(의뢰 · 후보 · 인력 · 거래처 등 18개)를 구글 시트가 아닌 DB 에서 읽고 DB 에 기록한다. 함수 이름과 인자 · 반환 값은 그대로 두었다(화면 코드는 바꾸지 않는다).
+//   · 조회: DB 표 → 화면이 쓰던 모양(열 이름 = 시트의 열, 값은 글자, 코드 → 현재 이름). 전환이 확정되지 않았으면 조회를 멈추고 사유를 적는다.
+//   · 저장: DB 함수 hr_tx 하나로 한다(추가 · 수정 · 삭제를 한 번에 — 전부 성공 또는 전부 취소). 번호와 수정 일시는 DB 가 정한다.
+//   · 동시 수정: 화면이 읽은 수정 일시를 함께 보낸다. 다른 사용자가 먼저 수정했으면 거절하고, 「최신 내용 보기」 전에는 저장을 막는다(입력한 값은 그대로 둔다).
+// 원칙: 읽기가 실패하면 쓰지 않는다 / 실제 차단은 DB 접근 규칙이 한다 / 거절 사유는 구분해 그대로 보여 준다(권한 없음 · 동시 수정 · 통신 오류 · 그 밖).
+// 의존: schema.js(R·HEADERS·HR_TABS·HR_COLS·HR_DB·HR_DELETABLE·HR_CODE_COLS·hrDbType), common.js(toast), sb.js(sb), auth.js(authSbReady), db.js(dbState·dbHrAll·dbHrRows·dbHrCodes·dbS10Hr·dbErrInfo·dbShowNotCut)
 
-const HR_API=`https://sheets.googleapis.com/v4/spreadsheets/${SHEETS_ID}`;
-// 화면에 그대로 보여 줄 수 있는 메시지(설계서 §18.6, §19.6)
+// 화면에 그대로 보여 줄 수 있는 메시지
 const HR_MSG={
-  read:t=>`${t} 탭을 읽을 수 없어 저장을 중단했습니다.`,
-  conflict:'다른 곳에서 수정되었습니다. 다시 불러온 뒤 수정해 주세요.',
-  write:'저장에 실패했습니다. 로그인 상태를 확인해 주세요.',
-  notAllowed:t=>`${t} 탭은 행 삭제가 허용되지 않습니다.`,
+  read:t=>`${hrTabLabel(t)} 자료를 읽을 수 없어 저장을 중단했습니다.`,
+  conflict:'다른 사용자가 먼저 수정했습니다. 입력한 값은 그대로 남아 있습니다.',
+  stale:'최신 내용을 확인한 뒤 저장할 수 있습니다. 「최신 내용 보기」를 눌러 주세요.',
+  write:'저장하지 못했습니다. 다시 시도해 주세요.',
+  notAllowed:t=>`${hrTabLabel(t)} 자료는 삭제가 허용되지 않습니다.`,
   noId:'번호를 정할 수 없어 저장을 중단했습니다.',
   notFound:'대상 행을 찾을 수 없습니다. 다시 불러와 주세요.',
 };
+// 시트 탭 이름(S27_PARTY) 또는 키(S27) → 화면에 보일 이름(거래처)
+function hrTabLabel(t){ const k=Object.keys(HR_DB).find(x=>x===t||HR_TABS[x].tab===t); return k?HR_DB[k].name:String(t||''); }
 const hrSleep=ms=>new Promise(r=>setTimeout(r,ms));
 // 한국 시간 기준 오늘(YYYY-MM-DD) — 기기 시간대와 무관하게 같은 날짜
 function hrToday(){ return new Date(Date.now()+9*3600*1000).toISOString().slice(0,10); }
-// 한국 시간 기준 현재 일시(YYYY-MM-DD HH:mm:ss) — updated_at 에 쓴다(변경 001: 같은 날 수정도 충돌 검사로 구분)
+// 한국 시간 기준 현재 일시(YYYY-MM-DD HH:mm:ss) — 화면 표시와 일시 열 입력에 쓴다(수정 일시 updated_at 은 DB 가 적는다)
 function hrNow(){ return new Date(Date.now()+9*3600*1000).toISOString().slice(0,19).replace('T',' '); }
-const HR_RETRY_MS=800;
-const hrHeaderCache={};   // {S20:[헤더…]} — 쓰기 전에 한 번 확인한 실제 시트 헤더
-let hrSheetIdCache=null;  // {탭이름:sheetId}
-
-// ── 저수준: 읽기(API 키) / 쓰기(로그인 토큰) ─────────────────────────────────
-// 읽기: 429·5xx는 0.8s→1.6s→3.2s 백오프로 자동 재시도(fetchSheet와 동일 정책)
-async function hrGet(url){
-  for(let i=0;i<4;i++){
-    let res;
-    try{ res=await authFetch(url); }catch(e){ if(i<3){ await hrSleep(HR_RETRY_MS*Math.pow(2,i)); continue; } return {ok:false,status:0,json:null}; }
-    if(res.ok) return {ok:true,status:res.status,json:await res.json()};
-    if((res.status===429||res.status>=500)&&i<3){ await hrSleep(HR_RETRY_MS*Math.pow(2,i)); continue; }
-    return {ok:false,status:res.status,json:null};
-  }
-  return {ok:false,status:0,json:null};
-}
-// 쓰기: 로그인 확인 → 요청. 401이면 다시 로그인해 1회 재시도, 429·5xx·네트워크 오류는 0.8초 뒤 1회 재시도(설계서 R2: 자동 재시도 1회 후 안내)
-// 반환 {ok,status,json,retried} — retried=true면 재시도가 일어났다(호출한 쪽에서 중복 쓰기 여부 확인용)
-async function hrSend(method,url,body){
-  // v4.4.0: 이전된 영업 시트 5개에는 기록하지 않는다(js/db.js dbWriteBlock) — 전환에서 빠진 저장 코드가 시트에 쓰지 않고 오류로 드러나게 한다
-  if(typeof dbWriteBlock==='function'){ const b=dbWriteBlock(url); if(b){ console.error(b); if(typeof toast==='function') toast(b,true); return {ok:false,status:0,json:null,retried:false,blocked:true}; } }
-  if(!accessToken){ await signIn(); if(!accessToken) return {ok:false,status:401,json:null,retried:false}; }
-  const once=async()=>{
-    try{
-      const res=await fetch(url,{method,headers:{Authorization:'Bearer '+accessToken,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
-      let json=null; try{ json=await res.json(); }catch(e){}
-      return {ok:res.ok,status:res.status,json};
-    }catch(e){ return {ok:false,status:0,json:null}; }
-  };
-  let r=await once();
-  if(r.ok) return {...r,retried:false};
-  if(r.status===401){ accessToken=null; await signIn(); if(!accessToken) return {...r,retried:false}; r=await once(); return {...r,retried:true}; }
-  if(r.status===0||r.status===429||r.status>=500){ await hrSleep(HR_RETRY_MS); r=await once(); return {...r,retried:true}; }
-  return {...r,retried:false};
-}
-const hrRangeUrl=(k,range)=>`${HR_API}/values/${encodeURIComponent(HR_TABS[k].tab+'!'+range)}`;
 
 // ── 읽기 ─────────────────────────────────────────────────────────────────────
-// 시트 값(2차원 배열) → {headers, rows:[{…,_row:시트 행 번호}]} — 숫자 컬럼 콤마 제거는 toObj와 같은 규칙
-function hrParse(values){
-  const v=values||[]; const headers=(v[0]||[]).map(String);
-  const rows=v.slice(1).map((r,i)=>{ const o={_row:i+2}; headers.forEach((h,j)=>{ let x=r[j]??''; if(NUMERIC_COLS.has(h)&&typeof x==='string'&&x.includes(',')) x=x.replace(/,/g,''); o[h]=x; }); return o; })
-    .filter(o=>headers.some(h=>String(o[h]).trim()!==''));
-  return {headers,rows};
-}
-// 여러 탭 읽기(TC-CMN01-01/02): batchGet 1회. 한 탭이라도 실패해 전체가 거부되면 탭별로 다시 읽어 실패한 탭만 실패로 표시한다.
-// 반환 {tabs:{키:{ok,headers,rows,message?}}, failed:[키…], calls}
-// v3.4.0: 인력 코드 지도(S10 코드군 → 이름·코드). 한 화면 안에서 60초 캐시. 읽지 못하면 null — 이름 그대로 두고 동작(변환 안 함)
+// 인력 코드 지도(코드군 → 이름·코드). 한 화면 안에서 60초 보관. 읽지 못하면 이전 지도(없으면 null — 이름 그대로 두고 동작)
 let HR_CODEMAP=null, HR_CODEMAP_AT=0;
 async function hrCodeMap(force){
   if(!force&&HR_CODEMAP&&Date.now()-HR_CODEMAP_AT<60000) return HR_CODEMAP;
-  const r=await hrGet(`${HR_API}/values/${encodeURIComponent(R.S10[0]+'!'+R.S10[1])}?key=${API_KEY}`);
-  if(!r.ok) return HR_CODEMAP;   // 읽기 실패 — 이전 지도가 있으면 그것, 없으면 null
-  HR_CODEMAP=hrCodeMapOf(hrParse(r.json.values).rows); HR_CODEMAP_AT=Date.now(); return HR_CODEMAP;
+  try{ await authSbReady(); HR_CODEMAP=hrCodeMapOf(await dbHrCodes(force)); HR_CODEMAP_AT=Date.now(); }catch(e){}
+  return HR_CODEMAP;
 }
 const HR_CODE_SHEETS=[...new Set(HR_CODE_COLS.map(c=>c.sheet))];
-// 읽은 뒤: 코드 → 현재 이름. 이관 전(이름 저장) 데이터도 그대로 보인다.
+// 한 자료 읽기 → 행 배열. S10 = 인력 코드 · 인력 설정값 · 계산 설정(설정 시트의 줄과 같은 모양), S03 = 투입 등록용 프로젝트 목록(번호 · 이름 · 기간만).
+async function hrDbRead(k,st){
+  if(k==='S10') return dbS10Hr(await dbHrCodes(true),st.hr,st.calc);
+  if(k==='S03'){ const r=await sb().rpc('hr_project_list'); if(r.error) throw new Error(r.error.message||String(r.error));
+    return (r.data||[]).map(x=>({project_id:String(x.project_id??''),project_name:String(x.project_name??''),start_date:String(x.start_date??'').slice(0,10),end_date:String(x.end_date??'').slice(0,10)})); }
+  if(!HR_DB[k]) throw new Error('알 수 없는 자료입니다: '+k);
+  return dbHrRows(k,await dbHrAll(k));
+}
+// 여러 자료 읽기. 반환 {tabs:{키:{ok,headers,rows,message?}}, failed:[키…], calls}
+// 읽은 뒤: 코드 → 현재 이름(코드 관리에 없는 값은 그대로 보인다).
 async function hrReadMany(keys){
   const out=await hrReadManyRaw(keys);
   if(!keys.some(k=>HR_CODE_SHEETS.includes(k))) return out;
@@ -86,197 +54,155 @@ async function hrReadMany(keys){
 }
 async function hrReadManyRaw(keys){
   const out={tabs:{},failed:[],calls:0};
-  const qs=keys.map(k=>'ranges='+encodeURIComponent(R[k][0]+'!'+R[k][1])).join('&');
-  out.calls++;
-  const b=await hrGet(`${HR_API}/values:batchGet?${qs}&key=${API_KEY}`);
-  if(b.ok){
-    const vr=b.json.valueRanges||[];
-    keys.forEach((k,i)=>{ out.tabs[k]={ok:true,...hrParse((vr[i]||{}).values)}; });
-    return out;
-  }
-  for(const k of keys){
+  const failAll=(message,status)=>{ keys.forEach(k=>{ out.tabs[k]={ok:false,headers:[],rows:[],message,status}; out.failed.push(k); }); return out; };
+  let st;
+  try{ await authSbReady(); st=await dbState(); }catch(e){ return failAll('데이터를 불러오지 못했습니다. 사유: '+(e.message||e),0); }
+  if(st.hrSource!=='db'){ if(typeof dbShowNotCut==='function') dbShowNotCut(DB_HR_NOT_CUT); return failAll(DB_HR_NOT_CUT,'notcut'); }
+  await Promise.all(keys.map(async k=>{
     out.calls++;
-    const r=await hrGet(`${HR_API}/values/${encodeURIComponent(R[k][0]+'!'+R[k][1])}?key=${API_KEY}`);
-    if(r.ok) out.tabs[k]={ok:true,...hrParse(r.json.values)};
-    else { out.tabs[k]={ok:false,headers:[],rows:[],message:HR_MSG.read(R[k][0]),status:r.status}; out.failed.push(k); }
-  }
+    try{ const rows=await hrDbRead(k,st); rows.forEach((o,i)=>{ o._row=i+2; }); out.tabs[k]={ok:true,headers:(HEADERS[k]||Object.keys(rows[0]||{}).filter(h=>h!=='_row')).slice(),rows}; }
+    catch(e){ out.tabs[k]={ok:false,headers:[],rows:[],message:'데이터를 불러오지 못했습니다. 사유: '+(e.message||e),status:0}; }
+  }));
+  keys.forEach(k=>{ if(!out.tabs[k].ok) out.failed.push(k); });
   return out;
 }
-// 실제 시트의 헤더 행을 읽어 정의와 맞는지 확인(캐시). 정의의 열 이름이 하나라도 없으면 실패.
-async function hrHeader(k,force){
-  if(!force&&hrHeaderCache[k]) return {ok:true,header:hrHeaderCache[k]};
-  const r=await hrGet(hrRangeUrl(k,'1:1')+`?key=${API_KEY}`);
-  if(!r.ok) return {ok:false,code:'READ_FAIL',message:HR_MSG.read(HR_TABS[k].tab)};
-  const header=((r.json.values||[])[0]||[]).map(String);
-  const opt=(typeof HR_OPTIONAL_COLS!=='undefined'&&HR_OPTIONAL_COLS[k])||[];
-  const missing=HEADERS[k].filter(h=>!header.includes(h)&&!opt.includes(h));
-  if(missing.length) return {ok:false,code:'HEADER',message:`${HR_TABS[k].tab} 탭 헤더가 정의와 다릅니다 (없는 열: ${missing.join(', ')}).`};
-  hrHeaderCache[k]=header;
-  return {ok:true,header};
+// 한 행을 번호로 다시 읽는다(저장 직전 확인용). 없으면 null, 읽지 못하면 undefined. 코드 열은 현재 이름으로 바꾼다.
+async function hrReadOne(k,id){
+  if(!HR_DB[k]) return undefined;
+  try{
+    await authSbReady();
+    const r=await sb().from(HR_DB[k].table).select('*').eq(HR_COLS[k][0].name,id);
+    if(r.error) return undefined;
+    const rows=dbHrRows(k,r.data||[]); if(!rows.length) return null;
+    if(HR_CODE_SHEETS.includes(k)) hrApplyCodeCols(k,rows,await hrCodeMap(),'names');
+    return rows[0];
+  }catch(e){ return undefined; }
 }
-// ID 열(첫 열) 전체 읽기 → [{id,row}] (헤더 제외, 빈 칸 제외)
-async function hrReadIds(k){
-  const r=await hrGet(hrRangeUrl(k,'A:A')+`?key=${API_KEY}`);
-  if(!r.ok) return null;
-  const col=(r.json.values||[]);
-  const out=[]; for(let i=1;i<col.length;i++){ const id=String((col[i]||[])[0]??'').trim(); if(id) out.push({id,row:i+1}); }
-  return out;
-}
-// ID로 시트 행 번호 찾기. 읽기 실패 null, 없음 -1
-async function hrFindRow(k,id){
-  const ids=await hrReadIds(k); if(ids===null) return null;
-  const hit=ids.find(x=>x.id===id); return hit?hit.row:-1;
-}
-// 시트 한 행을 객체로 읽기(헤더 이름 기준)
-async function hrReadRow(k,row,header){
-  const last=colLetter(Math.max(header.length,HEADERS[k].length));
-  const r=await hrGet(hrRangeUrl(k,`A${row}:${last}${row}`)+`?key=${API_KEY}`);
-  if(!r.ok) return null;
-  const v=(r.json.values||[])[0]||[]; const o={};
-  header.forEach((h,j)=>{ let x=v[j]??''; if(NUMERIC_COLS.has(h)&&typeof x==='string'&&x.includes(',')) x=x.replace(/,/g,''); o[h]=x; });
-  return o;
-}
+// 열 이름 줄 — 과거 호환(시트의 실제 열 이름 줄을 확인하던 함수). DB 의 열은 정의(js/schema.js)와 같다.
+async function hrHeader(k){ return HR_TABS[k]?{ok:true,header:HEADERS[k].slice()}:{ok:false,code:'BAD_TAB',message:'알 수 없는 자료입니다: '+k}; }
 
-// ── STF-CMN-02 ID 발번 ───────────────────────────────────────────────────────
-// 저장 직전에 ID 열을 다시 읽어 같은 접두어(연도형이면 연도 포함)의 최대 번호+1부터 count개를 연속 발번한다.
-// 반환 {ok:true, ids:[…]} / {ok:false, message}. 형식이 맞지 않는 ID는 계산에서 제외(무결성 점검 BAT-02에서 표시).
-// 발번만 하고 쓰지 않은 번호는 시트에 남지 않으므로 다시 발번될 수 있다(R1 확정 — 별도 카운터 탭 없음).
+// ── STF-CMN-02 번호 발급 ─────────────────────────────────────────────────────
+// 번호는 저장할 때 DB 가 발급한다(hr_tx). 이 함수는 다음 번호를 미리 알아야 하는 곳을 위한 것이다 — 발급만 하고 저장하지 않은 번호는 다시 발급될 수 있다.
+// 반환 {ok:true, ids:[…]} / {ok:false, message}
 async function hrNextIds(k,count=1,year){
   const spec=HR_TABS[k]&&HR_TABS[k].id;
   if(!spec) return {ok:false,message:HR_MSG.noId};
-  const ids=await hrReadIds(k);
-  if(ids===null) return {ok:false,code:'READ_FAIL',message:HR_MSG.noId};
-  const head=spec.prefix+(spec.yearly?String(year||new Date(Date.now()+9*3600*1000).getUTCFullYear())+'-':'');
-  let max=0;
-  ids.forEach(({id})=>{
-    if(!id.startsWith(head)) return;
-    const tail=id.slice(head.length); if(!/^\d+$/.test(tail)) return;
-    max=Math.max(max,parseInt(tail,10));
-  });
-  const out=[]; for(let i=1;i<=count;i++) out.push(head+String(max+i).padStart(spec.digits,'0'));
-  return {ok:true,ids:out};
+  try{
+    await authSbReady();
+    const r=await sb().rpc('hr_next_ids',{p_key:k,p_count:count,p_year:year?String(year):null});
+    if(r.error) return {ok:false,code:'READ_FAIL',message:HR_MSG.noId};
+    return {ok:true,ids:r.data||[]};
+  }catch(e){ return {ok:false,code:'READ_FAIL',message:HR_MSG.noId}; }
 }
 
 // ── STF-CMN-01 쓰기 ──────────────────────────────────────────────────────────
-// 행 추가(TC-CMN01-03): ID 열이 비어 있으면 CMN-02로 발번해 마지막 행 다음에 한 줄 추가한다.
-// opts.year — 연도형 ID(S32)의 기준 연도. 반환 {ok, id, row?} / {ok:false, code, message}
-async function hrAppend(k,obj,opts={}){
-  const t=HR_TABS[k]; if(!t) return {ok:false,code:'BAD_TAB',message:'알 수 없는 탭입니다: '+k};
-  const h=await hrHeader(k); if(!h.ok) return h;
-  const rec={...obj}, idName=HEADERS[k][0], today=hrToday();
-  if(HR_CODE_SHEETS.includes(k)) hrApplyCodeCols(k,[rec],await hrCodeMap(),'codes');   // v3.4.0: 이름 → 코드
-  if(t.id&&!rec[idName]){
-    const n=await hrNextIds(k,1,opts.year||(rec.received_at?String(rec.received_at).slice(0,4):undefined));
-    if(!n.ok) return n;
-    rec[idName]=n.ids[0];
+// 화면의 값 1칸 → DB 로 보낼 값. 빈 글자는 그대로 보낸다(DB 가 빈 값으로 저장한다). 숫자 열은 쉼표를 지우고 숫자로(종전 시트 저장과 같은 규칙).
+function hrDbVal(k,col,v){
+  if(v===undefined||v===null) return '';
+  if(typeof v==='string'&&v.slice(0,2)==='@@') return v;   // 같은 묶음에서 앞서 추가한 행의 번호를 가리키는 표시
+  const c=(HR_COLS[k]||[]).find(x=>x.name===col), ty=c?hrDbType(c.type):'text';
+  if(ty==='int'||ty==='num'){
+    const t=String(v).replace(/,/g,'').trim();
+    if(t==='') return ZERO_DEFAULT_COLS.has(col)?0:'';
+    const n=ty==='int'?parseInt(t,10):parseFloat(t);
+    return Number.isFinite(n)?n:(ZERO_DEFAULT_COLS.has(col)?0:'');
   }
-  if(HEADERS[k].includes('created_at')&&(rec.created_at===undefined||rec.created_at==='')) rec.created_at=today;
-  if(HEADERS[k].includes('updated_at')&&(rec.updated_at===undefined||rec.updated_at==='')) rec.updated_at=hrNow(); // 신규 입력의 수정일시 = 등록 일시
-  const row=rowsFor(h.header,[rec])[0];
-  const url=hrRangeUrl(k,'A:'+t.last)+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS';
-  let r=await hrSend('POST',url,{values:[row]});
-  if(!r.ok){
-    // 재시도 뒤에도 실패. 재시도 전 요청이 실제로는 반영됐을 수 있으므로(중복 추가 방지) 같은 ID가 이미 있는지 확인한다.
-    if(r.retried&&rec[idName]){ const f=await hrFindRow(k,rec[idName]); if(f&&f>0) return {ok:true,id:rec[idName],row:f}; }
-    return {ok:false,code:'WRITE_FAIL',message:HR_MSG.write};
-  }
-  if(r.retried&&rec[idName]){ // 재시도로 성공한 경우, 첫 요청이 이미 반영됐다면 같은 ID가 두 번 쓰였을 수 있다
-    const ids=await hrReadIds(k);
-    if(ids){ const hits=ids.filter(x=>x.id===rec[idName]); if(hits.length>1){ await hrDeleteRowRaw(k,hits[hits.length-1].row); } }
-  }
-  const m=/!A(\d+)/.exec((r.json&&r.json.updates&&r.json.updates.updatedRange)||'');
-  return {ok:true,id:rec[idName],row:m?parseInt(m[1],10):undefined};
+  return String(v);
 }
-// 여러 행을 한 번의 호출로 추가한다(이력서 가져오기처럼 한 후보의 경력 줄을 한꺼번에 넣을 때). ID 가 비어 있는 행에만 CMN-02 로 연속 발번한다.
-// 반환 {ok:true, ids:[…], rows:[{…}]} / {ok:false, message}. 재시도로 성공해 같은 행이 두 번 쓰였으면 아래쪽 중복을 지운다.
-async function hrAppendMany(k,objs){
-  const t=HR_TABS[k]; if(!t) return {ok:false,code:'BAD_TAB',message:'알 수 없는 탭입니다: '+k};
-  if(!objs.length) return {ok:true,ids:[],rows:[]};
-  const h=await hrHeader(k); if(!h.ok) return h;
-  const idName=HEADERS[k][0], today=hrToday(); const recs=objs.map(o=>({...o}));
-  if(HR_CODE_SHEETS.includes(k)) hrApplyCodeCols(k,recs,await hrCodeMap(),'codes');   // v3.4.0: 이름 → 코드
-  if(t.id){ const need=recs.filter(r=>!r[idName]); if(need.length){ const n=await hrNextIds(k,need.length); if(!n.ok) return n; need.forEach((r,i)=>{ r[idName]=n.ids[i]; }); } }
-  recs.forEach(rec=>{
-    if(HEADERS[k].includes('created_at')&&(rec.created_at===undefined||rec.created_at==='')) rec.created_at=today;
-    if(HEADERS[k].includes('updated_at')&&(rec.updated_at===undefined||rec.updated_at==='')) rec.updated_at=hrNow();
+// 화면의 행(객체) → DB 로 보낼 행. 정의에 있는 열만, 값이 정해진(undefined 가 아닌) 칸만 보낸다. 코드 열은 이름 → 코드.
+function hrDbRow(k,obj,map){
+  const rec={...obj}; delete rec._row;
+  if(HR_CODE_SHEETS.includes(k)&&map) hrApplyCodeCols(k,[rec],map,'codes');
+  const out={}; HEADERS[k].forEach(h=>{ if(rec[h]!==undefined) out[h]=hrDbVal(k,h,rec[h]); });
+  return out;
+}
+// 동시 수정 거절 뒤의 잠금: 「최신 내용 보기」(화면을 다시 읽음) 전에는 저장하지 않는다 — 옛 내용 위에 다시 저장하는 실수를 막는다.
+let HR_STALE=false;
+function hrStaleOn(){
+  HR_STALE=true;
+  if(typeof document==='undefined') return;
+  if(!document.getElementById('hrStale')){
+    const d=document.createElement('div'); d.id='hrStale'; d.setAttribute('role','alert');
+    d.style.cssText='position:sticky;top:8px;z-index:30;margin:0 0 12px;padding:10px 14px;border:1px solid #FCA5A5;background:#FEF2F2;color:#B91C1C;border-radius:10px;font-size:13px;line-height:1.5;display:flex;align-items:center;gap:10px;flex-wrap:wrap';
+    d.innerHTML='<span id="hrStaleMsg"></span><button type="button" class="btn btn-secondary btn-sm" id="hrStaleBtn" style="margin-left:auto">최신 내용 보기</button>';
+    d.querySelector('#hrStaleMsg').textContent=HR_MSG.conflict;
+    d.querySelector('#hrStaleBtn').addEventListener('click',hrStaleView);
+    const host=document.querySelector('main')||document.body; host.insertBefore(d,host.firstChild);
+  }
+  if(typeof hrRoStale==='function') hrRoStale(true);
+}
+function hrStaleOff(){
+  if(!HR_STALE) return; HR_STALE=false;
+  if(typeof document==='undefined') return;
+  const d=document.getElementById('hrStale'); if(d) d.remove();
+  if(typeof hrRoStale==='function') hrRoStale(false);
+}
+async function hrStaleView(){
+  hrStaleOff();
+  if(typeof reload==='function') await reload(); else if(typeof loadAll==='function') await loadAll(); else location.reload();
+}
+// 묶음 저장: ops 를 순서대로 실행하고 하나라도 실패하면 전부 취소한다(DB 함수 hr_tx).
+//   ops: [{t:'a', k, row, ref?, year?} | {t:'u', k, id, ch, base?} | {t:'d', k, id, base?}] — row · ch 는 화면의 값 그대로(코드 열은 이름이어도 된다).
+//   ref: 이 행의 번호를 뒤의 작업이 '@@ref' 로 가리킨다(새 인력을 만들고 그 역할 · 경력을 함께 추가할 때).
+// 반환 {ok:true, res:[{id, updated_at}]} / {ok:false, code, message} — code: CONFLICT 동시 수정 / NOT_FOUND 대상 없음 / PERM 권한 없음 / NET 통신 오류 / WRITE_FAIL 그 밖
+async function hrTx(ops){
+  if(!ops||!ops.length) return {ok:true,res:[]};
+  if(HR_STALE) return {ok:false,code:'CONFLICT',message:HR_MSG.stale};
+  for(const o of ops){ if(!HR_TABS[o.k]) return {ok:false,code:'BAD_TAB',message:'알 수 없는 자료입니다: '+o.k}; }
+  let map=null; if(ops.some(o=>HR_CODE_SHEETS.includes(o.k))) map=await hrCodeMap();
+  const send=ops.map(o=>{
+    if(o.t==='a'){ const x={t:'a',k:o.k,row:hrDbRow(o.k,o.row||{},map)}; if(o.ref) x.ref=o.ref; if(o.year) x.year=String(o.year); return x; }
+    if(o.t==='u'){ const x={t:'u',k:o.k,id:o.id,ch:hrDbRow(o.k,o.ch||{},map)}; if(o.base!==undefined) x.base=String(o.base??''); return x; }
+    const x={t:'d',k:o.k,id:o.id}; if(o.base!==undefined) x.base=String(o.base??''); return x;
   });
-  const url=hrRangeUrl(k,'A:'+t.last)+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS';
-  const r=await hrSend('POST',url,{values:rowsFor(h.header,recs)});
-  const ids=t.id?recs.map(x=>x[idName]):[];
-  if(!r.ok){
-    if(r.retried&&ids.length){ const f=await hrFindRow(k,ids[0]); if(f&&f>0) return {ok:true,ids,rows:recs}; }
-    return {ok:false,code:'WRITE_FAIL',message:HR_MSG.write};
+  let r;
+  try{ await authSbReady(); r=await sb().rpc('hr_tx',{p_ops:send}); }
+  catch(e){ return {ok:false,code:'NET',message:'통신 오류 — 인터넷 연결을 확인한 뒤 다시 저장해 주세요. ('+(e.message||e)+')'}; }
+  if(r.error){
+    const i=dbErrInfo(r.error);
+    if(i.kind==='conflict'){ hrStaleOn(); return {ok:false,code:'CONFLICT',message:HR_MSG.conflict}; }
+    if(i.kind==='gone') return {ok:false,code:'NOT_FOUND',message:HR_MSG.notFound};
+    if(i.kind==='perm') return {ok:false,code:'PERM',message:'권한 없음 — '+i.msg};
+    if(i.kind==='net') return {ok:false,code:'NET',message:'통신 오류 — 인터넷 연결을 확인한 뒤 다시 저장해 주세요. ('+i.msg+')'};
+    return {ok:false,code:'WRITE_FAIL',message:'저장하지 못했습니다. 사유: '+i.msg};
   }
-  if(r.retried&&ids.length){
-    const all=await hrReadIds(k);
-    if(all){ for(const id of ids.slice().reverse()){ const hits=all.filter(x=>x.id===id); if(hits.length>1) await hrDeleteRowRaw(k,hits[hits.length-1].row); } }
-  }
-  return {ok:true,ids,rows:recs};
+  return {ok:true,res:Array.isArray(r.data)?r.data:[]};
 }
-// 충돌 판단: 읽은 시점의 수정일시(초 단위)가 지금 시트의 수정일시와 다르면 충돌. (변경 001 — 수정일시를 일시로 저장해 같은 날 수정도 구분)
-function hrConflict(k,cur,opts){
-  return HEADERS[k].includes('updated_at')&&String(cur.updated_at??'')!==String(opts.readUpdatedAt??'');
+// 행 추가: 번호 칸이 비어 있으면 DB 가 발급한다. opts.year — 연도형 번호(의뢰)의 기준 연도(없으면 접수일의 연도).
+// 반환 {ok, id, updated_at} / {ok:false, code, message}
+async function hrAppend(k,obj,opts={}){
+  if(!HR_TABS[k]) return {ok:false,code:'BAD_TAB',message:'알 수 없는 자료입니다: '+k};
+  const r=await hrTx([{t:'a',k,row:obj,year:opts.year}]);
+  if(!r.ok) return r;
+  return {ok:true,id:(r.res[0]||{}).id,updated_at:(r.res[0]||{}).updated_at};
 }
-// 행 수정(TC-CMN01-04/05): 쓰기 직전 대상 행을 다시 읽어 충돌을 확인한 뒤, 바뀐 셀만 쓰고 수정일시를 갱신한다.
-// opts.readUpdatedAt — 읽은 시점의 수정일시(수정일시 열이 있는 탭은 필수). 수정일시 열이 없는 탭은 충돌 검사 없이 수정한다.
+// 여러 행을 한 번에 추가한다(전부 성공 또는 전부 취소). 반환 {ok:true, ids:[…], rows:[{…}]} / {ok:false, message}
+async function hrAppendMany(k,objs){
+  if(!HR_TABS[k]) return {ok:false,code:'BAD_TAB',message:'알 수 없는 자료입니다: '+k};
+  if(!objs.length) return {ok:true,ids:[],rows:[]};
+  const r=await hrTx(objs.map(o=>({t:'a',k,row:o})));
+  if(!r.ok) return r;
+  const idName=HEADERS[k][0];
+  return {ok:true,ids:r.res.map(x=>x.id),rows:objs.map((o,i)=>({...o,[idName]:r.res[i].id,...(r.res[i].updated_at?{updated_at:r.res[i].updated_at}:{})}))};
+}
+// 행 수정: 바뀐 칸만 보낸다. opts.readUpdatedAt — 화면이 읽은 수정 일시(수정 일시 열이 있는 자료는 필수). 지금 값과 다르면 CONFLICT.
 async function hrUpdate(k,id,changes,opts={}){
-  const t=HR_TABS[k]; if(!t) return {ok:false,code:'BAD_TAB',message:'알 수 없는 탭입니다: '+k};
+  if(!HR_TABS[k]) return {ok:false,code:'BAD_TAB',message:'알 수 없는 자료입니다: '+k};
   const hasUpd=HEADERS[k].includes('updated_at');
   if(hasUpd&&opts.readUpdatedAt===undefined) return {ok:false,code:'NO_BASIS',message:'읽은 시점의 수정일시가 필요합니다.'};
   const bad=Object.keys(changes).filter(c=>!HEADERS[k].includes(c)); if(bad.length) return {ok:false,code:'BAD_COL',message:'정의에 없는 열입니다: '+bad.join(', ')};
-  const h=await hrHeader(k); if(!h.ok) return h;
-  const row=await hrFindRow(k,id);
-  if(row===null) return {ok:false,code:'READ_FAIL',message:HR_MSG.read(t.tab)};
-  if(row<0) return {ok:false,code:'NOT_FOUND',message:HR_MSG.notFound};
-  const cur=await hrReadRow(k,row,h.header);
-  if(cur===null) return {ok:false,code:'READ_FAIL',message:HR_MSG.read(t.tab)};
-  if(hrConflict(k,cur,opts)) return {ok:false,code:'CONFLICT',message:HR_MSG.conflict};
-  const upd={...changes}; if(hasUpd&&upd.updated_at===undefined) upd.updated_at=hrNow();
-  if(HR_CODE_SHEETS.includes(k)) hrApplyCodeCols(k,[upd],await hrCodeMap(),'codes');   // v3.4.0: 이름 → 코드
-  Object.keys(upd).forEach(c=>{ if(!h.header.includes(c)) delete upd[c]; });   // 선택 열이 시트에 아직 없으면 그 값은 쓰지 않는다
-  const data=Object.keys(upd).map(c=>{
-    const col=colLetter(h.header.indexOf(c)+1);
-    return {range:`${t.tab}!${col}${row}`,values:[rowsFor([c],[upd])[0]]};
-  });
-  const r=await hrSend('POST',`${HR_API}/values:batchUpdate`,{valueInputOption:'RAW',data});
-  if(!r.ok) return {ok:false,code:'WRITE_FAIL',message:HR_MSG.write};
-  return {ok:true,row,updated_at:upd.updated_at};
+  const op={t:'u',k,id,ch:changes}; if(hasUpd) op.base=opts.readUpdatedAt;
+  const r=await hrTx([op]);
+  if(!r.ok) return r;
+  return {ok:true,updated_at:(r.res[0]||{}).updated_at};
 }
-// 탭 이름 → sheetId (행 삭제에 필요). 캐시.
-async function hrSheetIds(){
-  if(hrSheetIdCache) return hrSheetIdCache;
-  const r=await hrGet(`${HR_API}?fields=sheets.properties(sheetId,title)&key=${API_KEY}`);
-  if(!r.ok) return null;
-  hrSheetIdCache=Object.fromEntries((r.json.sheets||[]).map(s=>[s.properties.title,s.properties.sheetId]));
-  return hrSheetIdCache;
-}
-async function hrDeleteRowRaw(k,row){
-  const ids=await hrSheetIds(); const sid=ids&&ids[HR_TABS[k].tab];
-  if(sid===undefined) return {ok:false,code:'READ_FAIL',message:HR_MSG.read(HR_TABS[k].tab)};
-  const r=await hrSend('POST',`${HR_API}:batchUpdate`,{requests:[{deleteDimension:{range:{sheetId:sid,dimension:'ROWS',startIndex:row-1,endIndex:row}}}]});
-  return r.ok?{ok:true}:{ok:false,code:'WRITE_FAIL',message:HR_MSG.write};
-}
-// 행 삭제(TC-CMN01-06/07): 허용한 탭(기본 S26)만. 삭제 뒤 아래 행이 당겨지므로 호출한 화면은 탭을 다시 읽어야 한다.
+// 행 삭제: 허용한 자료만(HR_DELETABLE — DB 도 같은 범위만 허용한다). 삭제 뒤 호출한 화면은 자료를 다시 읽어야 한다.
 async function hrDelete(k,id,opts={}){
-  if(!HR_TABS[k]) return {ok:false,code:'BAD_TAB',message:'알 수 없는 탭입니다: '+k};
-  if(!HR_DELETABLE.has(k)) return {ok:false,code:'NOT_ALLOWED',message:HR_MSG.notAllowed(HR_TABS[k].tab)}; // 네트워크 호출 전에 거절
-  const h=await hrHeader(k); if(!h.ok) return h;
-  const row=await hrFindRow(k,id);
-  if(row===null) return {ok:false,code:'READ_FAIL',message:HR_MSG.read(HR_TABS[k].tab)};
-  if(row<0) return {ok:false,code:'NOT_FOUND',message:HR_MSG.notFound};
-  if(opts.readUpdatedAt!==undefined){
-    const cur=await hrReadRow(k,row,h.header);
-    if(cur===null) return {ok:false,code:'READ_FAIL',message:HR_MSG.read(HR_TABS[k].tab)};
-    if(hrConflict(k,cur,opts)) return {ok:false,code:'CONFLICT',message:HR_MSG.conflict};
-  }
-  const d=await hrDeleteRowRaw(k,row); if(!d.ok) return d;
-  return {ok:true,row};
+  if(!HR_TABS[k]) return {ok:false,code:'BAD_TAB',message:'알 수 없는 자료입니다: '+k};
+  if(!HR_DELETABLE.has(k)) return {ok:false,code:'NOT_ALLOWED',message:HR_MSG.notAllowed(k)};   // 통신 전에 거절
+  const op={t:'d',k,id}; if(opts.readUpdatedAt!==undefined&&HEADERS[k].includes('updated_at')) op.base=opts.readUpdatedAt;
+  const r=await hrTx([op]);
+  if(!r.ok) return r;
+  return {ok:true};
 }
-// 전체 덮어쓰기: 소규모 탭(mode:'full')만. 행 단위 탭을 통째로 덮어쓰면 동시 수정에 취약하므로 거절한다.
-async function hrOverwrite(k,list){
-  const t=HR_TABS[k]; if(!t) return {ok:false,code:'BAD_TAB',message:'알 수 없는 탭입니다: '+k};
-  if(t.mode!=='full') return {ok:false,code:'NOT_ALLOWED',message:`${t.tab} 탭은 전체 덮어쓰기가 허용되지 않습니다. 행 단위로 저장해 주세요.`};
-  const lst=(list||[]).map(o=>({...o})); if(HR_CODE_SHEETS.includes(k)) hrApplyCodeCols(k,lst,await hrCodeMap(),'codes');   // v3.4.0
-  const ok=await clearAndWrite(...W[k],[HEADERS[k],...rowsFor(HEADERS[k],lst)]);
-  return ok?{ok:true}:{ok:false,code:'WRITE_FAIL',message:HR_MSG.write};
-}
+if(typeof module!=='undefined'&&module.exports) module.exports={hrDbVal};

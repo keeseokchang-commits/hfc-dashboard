@@ -20,7 +20,7 @@ const CMN_IMPORT_MSG={
   notJson:'JSON 형식이 아닙니다. Claude 가 만든 결과를 그대로 붙여 넣었는지 확인해 주세요.',
   schema:'이력서 읽기 결과 형식이 아닙니다. (schema 가 hfc-resume-import/1 이어야 합니다)',
   empty:'가져올 이력서가 없습니다.',
-  read:'시트를 읽지 못해 가져오기를 중단했습니다. 다시 로그인한 뒤 시도해 주세요.',
+  read:'자료를 읽지 못해 가져오기를 중단했습니다. 다시 시도해 주세요.',
 };
 const CMN_GRADES=['특급','고급','중급','초급'];
 const cmnNorm=s=>String(s??'').toLowerCase().replace(/주식회사|\(주\)|㈜/g,'').replace(/[\s()\[\]{}.,\-_·ㆍ'"]/g,'');
@@ -175,22 +175,48 @@ async function cmnImportOne(st,res,io,runId){
   return out;
 }
 
-// 쓰기 담당 — 진짜 시트에 쓰는 것과 미리보기(쓰지 않음)
+// 쓰기 담당 — 실제 저장(DB)과 미리보기(쓰지 않음)
 function cmnImportIo(st,dry){
   let seq=0;
   const add=(k,rec)=>{ const row={...rec,updated_at:rec.updated_at||hrNow()}; st.tabs[k].push(row); return row; };
-  const idOf=(k,row)=>row[HEADERS[k][0]];
+  const idOf=(k,row)=>row[HEADERS[k][0]]; const idOfName=k=>HEADERS[k][0];
   if(dry) return {
     nextId:async k=>`DRY-${k}-${++seq}`,
     appendMany:async(k,objs)=>objs.map(o=>{ const idn=HEADERS[k][0]; const r=add(k,{...o,[idn]:o[idn]||`DRY-${k}-${++seq}`}); return idOf(k,r); }),
     update:async(k,id,ch,row)=>{ Object.assign(row,ch); },
+    begin(){}, commit:async()=>(v=>v),
   };
+  // v4.6.0: 이력서 한 건의 기록(인력 · 역할 · 기술 · 경력 · 학력 · 파일 기록 · 연락처)을 모아 두었다가 한 번에 저장한다(DB 함수 hr_tx — 전부 성공 또는 전부 취소).
+  //   새 번호는 DB 가 발급하므로, 저장 전에는 자리 표시('@@이름')를 번호 대신 쓰고 저장이 끝나면 실제 번호로 바꾼다.
+  //   기록 순서는 참조되는 표가 먼저 오게 맞춘다(인력 → 연락처 → 파일 기록 → 역할 · 기술 · 학력 · 경력) — DB 가 참조를 강제한다.
+  let ops=[], reserved=new Set(), touched=new Set();
+  const isRef=v=>typeof v==='string'&&v.slice(0,2)==='@@';
   return {
-    nextId:async k=>{ const n=await hrNextIds(k,1); if(!n.ok) throw new Error(n.message||HR_MSG.noId); return n.ids[0]; },
-    appendMany:async(k,objs)=>{ if(!objs.length) return []; const r=await hrAppendMany(k,objs); if(!r.ok) throw new Error(r.message||HR_MSG.write); r.rows.forEach(x=>st.tabs[k].push(x)); return r.ids; },
+    begin(){ ops=[]; reserved=new Set(); touched=new Set(); },
+    nextId:async k=>{ const ref='n'+(++seq); reserved.add(ref); return '@@'+ref; },
+    appendMany:async(k,objs)=>objs.map(o=>{
+      const idn=idOfName(k), row={...o}; let ref='';
+      if(isRef(row[idn])&&reserved.has(row[idn].slice(2))){ ref=row[idn].slice(2); reserved.delete(ref); delete row[idn]; }   // 미리 받아 둔 번호 자리(파일 기록)
+      else if(!row[idn]){ ref='n'+(++seq); delete row[idn]; }
+      ops.push({t:'a',k,row,...(ref?{ref}:{})});
+      const mem={...o,[idn]:ref?'@@'+ref:o[idn],updated_at:o.updated_at||hrNow()}; st.tabs[k].push(mem); touched.add(k+'|'+mem[idn]);
+      return mem[idn]; }),
     update:async(k,id,ch,row)=>{
-      const r=await hrUpdate(k,id,ch,{readUpdatedAt:row.updated_at}); if(!r.ok) throw new Error(r.message||HR_MSG.write);
-      Object.assign(row,ch); if(r.updated_at) row.updated_at=r.updated_at; },
+      const key=k+'|'+id, op={t:'u',k,id,ch};
+      if(HEADERS[k].includes('updated_at')&&!touched.has(key)) op.base=row.updated_at;   // 이 묶음에서 이미 추가 · 수정한 행은 수정 일시를 다시 확인하지 않는다
+      touched.add(key); ops.push(op); Object.assign(row,ch); },
+    // 모아 둔 기록을 저장한다. 반환: 자리 표시 → 실제 번호로 바꾸는 함수
+    commit:async()=>{
+      const todo=ops.map((o,i)=>({o,i})).sort((x,y)=>HR_DB_ORDER.indexOf(x.o.k)-HR_DB_ORDER.indexOf(y.o.k)||x.i-y.i).map(x=>x.o); ops=[];
+      const fix=v=>v;
+      if(!todo.length) return fix;
+      const r=await hrTx(todo); if(!r.ok) throw new Error(r.message||HR_MSG.write);
+      const map={}; const upd={};
+      todo.forEach((o,i)=>{ const x=r.res[i]||{}; if(o.ref) map['@@'+o.ref]=x.id; if(x.updated_at) upd[o.k+'|'+(o.ref?'@@'+o.ref:o.t==='a'?o.row[idOfName(o.k)]:o.id)]=x.updated_at; });
+      const real=v=>isRef(v)&&map[v]?map[v]:v;
+      Object.keys(st.tabs).forEach(k=>{ const idn=idOfName(k); st.tabs[k].forEach(row=>{ const u=upd[k+'|'+row[idn]]; Object.keys(row).forEach(c=>{ if(isRef(row[c])) row[c]=real(row[c]); }); if(u) row.updated_at=u; }); });
+      return real;
+    },
   };
 }
 function cmnImportState(r){
@@ -214,7 +240,7 @@ async function cmnImportRun(payload,opts={}){
   }
   const results=[]; const cnt={new:0,updated:0,review:0,fail:0}; let stopped=null;
   for(let i=0;i<resumes.length;i++){
-    try{ const o=await cmnImportOne(st,resumes[i],io,runId); results.push(o); Object.keys(cnt).forEach(k=>{ cnt[k]+=o.cnt[k]; }); }
+    try{ io.begin(); const o=await cmnImportOne(st,resumes[i],io,runId); const real=await io.commit(); if(o.person_id) o.person_id=real(o.person_id); results.push(o); Object.keys(cnt).forEach(k=>{ cnt[k]+=o.cnt[k]; }); }
     catch(e){ const f=resumes[i].file||{}; results.push({file:cmnTxt(f.file_name)||cmnTxt(f.drive_file_id),action:'중단',notes:[e.message||HR_MSG.write],cnt:{new:0,updated:0,review:0,fail:0}}); stopped=e.message||HR_MSG.write; cnt.fail++; break; }
   }
   if(!dry){

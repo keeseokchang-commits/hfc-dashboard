@@ -1,20 +1,14 @@
-// HFC hr-quick.js v3.10.0 — 인력 의뢰 원스톱 등록: 선택 목록에서 화면을 떠나지 않고 거래처·코드값을 새로 만든다
+// HFC hr-quick.js v4.6.0 — 인력 의뢰 원스톱 등록: 선택 목록에서 화면을 떠나지 않고 거래처·코드값을 새로 만든다
 // 근거: 인력의뢰 프로세스 간소화 설계서 v0.2 §4 원칙 6 · AT-SP-10·11.
-// 하는 일: ① 작은 입력창(모달) ② 거래처(S27) 새로 등록 ③ 코드값(S10: 역할·업종·프로젝트 유형) 새로 등록(코드는 자동 채번, 이름만 입력)
+// 하는 일: ① 작은 입력창(모달) ② 거래처 새로 등록 ③ 코드값(인력 코드: 역할·업종·프로젝트 유형) 새로 등록(코드는 DB 가 자동 발급, 이름만 입력)
 // 지키는 것: 같은 이름이 있으면 만들지 않고 기존 값을 고르게 한다 / 읽기에 실패하면 쓰지 않는다 / 저장된 뒤에만 호출한 화면에 돌려준다.
-// 의존: schema.js(ST·S10_CODE_PREFIX·nextCodeId·R), common.js(fetchSheetSafe·kstToday·toObj), cmn-sheet.js(hrAppend·hrSend·hrReadMany·hrCodeMap·HR_API), hr-ui.js
+// 의존: schema.js(ST·S10_CODE_PREFIX), cmn-sheet.js(hrAppend·hrReadMany·hrCodeMap), db.js(dbErrInfo), sb.js(sb), hr-ui.js
 const HQ_NEW='__new__';                         // 선택 목록의 「+ 새로 등록」 항목 값
 const hqNorm=s=>String(s??'').toLowerCase().replace(/\s+/g,'').replace(/\(주\)|（주）|㈜|주식회사/g,'');
 const HQ_CODE_LABEL={role:'역할',industry:'업종',project_type:'프로젝트 유형'};
 
 // 이미 있는 이름 찾기(순수). rows=[{name,...}] — 정규화한 이름이 같으면 같은 것
 function hqFindSame(rows,name,nameOf){ const w=hqNorm(name); if(!w) return null; return (rows||[]).find(r=>hqNorm(nameOf?nameOf(r):r.name)===w)||null; }
-// 새 코드값 한 줄을 시트 머리글 순서에 맞춰 만든다(순수). headers=S10 1행, used=같은 코드군의 기존 코드
-function hqCodeRow(headers,cat,name,used,today){
-  const rec={setting_key:name,setting_value:'',category:cat,description:'',updated_at:today,code_id:nextCodeId(S10_CODE_PREFIX[cat],used),is_active:'Y'};
-  return {rec,row:headers.map(h=>rec[h]===undefined?'':rec[h])};
-}
-
 // ── 모달 ────────────────────────────────────────────────────────────────────
 // spec: {title, help?, fields:[{id,label,kind:'text'|'chips',options?,value?,required?}], save:async(vals)=>({ok,error?,result?})}
 // 반환: Promise<result|null>  (취소·닫기 = null)
@@ -71,7 +65,7 @@ async function hqNewParty(opts={}){
     }});
 }
 
-// ── 코드값(S10) ─────────────────────────────────────────────────────────────
+// ── 코드값(인력 코드) ───────────────────────────────────────────────────────
 // cat = role | industry | project_type. 이름만 입력받고 코드(RL-001 …)는 자동으로 붙인다. 반환: {name,code_id} 또는 null
 async function hqNewCode(cat,opts={}){
   const label=HQ_CODE_LABEL[cat]||cat;
@@ -79,18 +73,13 @@ async function hqNewCode(cat,opts={}){
     fields:[{id:'name',label:`${label} 이름`,kind:'text',required:true,value:opts.name||''}],
     save:async v=>{
       if(!S10_CODE_PREFIX[cat]) return {ok:false,error:'알 수 없는 코드군입니다.'};
-      const vals=await fetchSheetSafe(...R.S10); if(!vals||!vals.length) return {ok:false,error:'설정을 읽지 못해 등록하지 않았습니다. 다시 시도해 주세요.'};
-      const limit=parseInt(R.S10[1].split(':')[1].replace(/\D/g,''),10);
-      if(vals.length>=limit) return {ok:false,error:'설정 시트가 읽기 범위를 채워 등록할 수 없습니다. 관리자 확인이 필요합니다.'};
-      const headers=vals[0].map(String), rows=toObj(vals).filter(r=>r.category===cat);
-      const same=hqFindSame(rows,v.name,r=>r.setting_key);
-      if(same) return {ok:false,error:String(same.is_active??'Y').trim().toUpperCase()==='N'?`사용 중지된 같은 이름(${same.setting_key})이 있습니다. 설정 화면의 코드 관리에서 「다시 사용」으로 바꿔 주세요.`:`같은 이름(${same.setting_key})이 이미 있습니다. 목록에서 선택해 주세요.`};
-      const {rec,row}=hqCodeRow(headers,cat,v.name,rows.map(r=>r.code_id).filter(Boolean),kstToday());
-      const url=`${HR_API}/values/${encodeURIComponent(R.S10[0]+'!A:'+String.fromCharCode(64+Math.max(headers.length,7)))}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`;
-      const w=await hrSend('POST',url,{values:[row]});
-      if(!w.ok) return {ok:false,error:'저장하지 못했습니다. 다시 시도해 주세요.'};
+      // v4.6.0: 인력 코드는 DB(hr_code)에 등록한다(DB 함수 hr_code_add — 번호 발급과 같은 이름 확인을 DB 가 한다. 두 사람이 동시에 등록해도 번호가 겹치지 않는다).
+      let d;
+      try{ await authSbReady(); const r=await sb().rpc('hr_code_add',{p_cat:cat,p_name:v.name}); if(r.error){ const i=dbErrInfo(r.error); return {ok:false,error:i.kind==='perm'?'권한 없음 — '+i.msg:i.kind==='net'?'통신 오류 — 인터넷 연결을 확인한 뒤 다시 시도해 주세요.':'저장하지 못했습니다. 사유: '+i.msg}; } d=r.data||{}; }
+      catch(e){ return {ok:false,error:'통신 오류 — 인터넷 연결을 확인한 뒤 다시 시도해 주세요.'}; }
+      if(d.existed) return {ok:false,error:String(d.is_active??'Y').trim().toUpperCase()==='N'?`사용 중지된 같은 이름(${d.name})이 있습니다. 설정 화면의 코드 관리에서 「다시 사용」으로 바꿔 주세요.`:`같은 이름(${d.name})이 이미 있습니다. 목록에서 선택해 주세요.`};
       try{ await hrCodeMap(true); }catch(e){}                       // 코드 지도를 다시 읽어 새 코드가 바로 이름↔코드 변환에 쓰이게 한다
-      return {ok:true,result:{name:rec.setting_key,code_id:rec.code_id}};
+      return {ok:true,result:{name:d.name,code_id:d.code_id}};
     }});
 }
 

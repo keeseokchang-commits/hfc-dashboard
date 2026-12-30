@@ -17,6 +17,8 @@ async function open(file,sheets,opts={}){
   if(opts.cutover===undefined?(!opts.sbState&&(opts.who===undefined||opts.who==='admin')):opts.cutover){ const S10=(sheets.S10_SETTINGS||[]), h=S10[0]||[], iK=h.indexOf('setting_key'), iV=h.indexOf('setting_value'), calc={};
     if(iK>=0&&iV>=0) S10.slice(1).forEach(r=>{ if(['mm_round_digit','mm_mode','cut_unit','cut_mode','lab_ins_ei_rate','lab_ins_ia_rate','lab_ins_expense','lab_ins_min'].includes(r[iK])&&String(r[iV]??'')!=='') calc[r[iK]]=r[iV]; });
     SBM.cutoverFromSheets(sbState,sheets,calc); }
+  // v4.6.0: opts.hrCutover=true 이면 「인력 데이터 전환 확정」이 끝난 상태(시트 모의의 인력 자료를 DB 모의로 옮긴다). 기본은 전환 전 — 이전 도구 시험(pw_migrate_hr)이 전환 전 상태에서 시작한다.
+  if(opts.hrCutover) SBM.hrCutoverFromSheets(sbState,sheets);
   await ctx.addInitScript(SBM.initScript(sbState,opts.who===undefined?'admin':opts.who));
   const writes={};const page=await ctx.newPage();
   const errs=[];page.on('pageerror',e=>errs.push(e.message));

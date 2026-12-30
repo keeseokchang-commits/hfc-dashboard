@@ -1,4 +1,4 @@
-// HFC scr-request-detail.js v2.9.76 — STF-SCR-02 의뢰 상세 (개발 단계 ①: 영역 ①②③④⑦ + 실패·취소)
+// HFC scr-request-detail.js v4.6.0 — STF-SCR-02 의뢰 상세 (개발 단계 ①: 영역 ①②③④⑦ + 실패·취소)
 // 근거: 프로그램 설계서 §5(SCR-02). 한 의뢰를 접수 → 요청 라인 → 서치업체 발송 → 회신 관리 순서로 처리한다.
 // 사업기회 승격·견적에 반영은 js/scr-request-promote.js (v2.9.111)
 // 의존: schema.js, common.js, cmn-sheet.js, cmn-derive.js, cmn-msg.js, hr-ui.js
@@ -25,9 +25,10 @@ const optList=(items,sel,blank)=>(blank!==undefined?`<option value="">${hrEsc(bl
 // ── 읽기 ────────────────────────────────────────────────────────────────────
 async function readCodes(){
   CODES={role:[],industry:[],project_type:[],fail_reason:[]}; TEMPLATE=''; CODES_OK=true;
-  let rows; try{ rows=await fetchSheetSafe(...R.S10); }catch(e){ rows=null; }
-  if(!rows){ CODES_OK=false; return; }
-  toObj(rows).forEach(r=>{
+  // v4.6.0: 인력 코드와 발송 문구 틀은 DB 에서 읽는다(설정 시트를 읽지 않는다 — 직원 계정은 시트를 읽지 못한다)
+  const cr=await hrReadMany(['S10']);
+  if(cr.failed.length){ CODES_OK=false; return; }
+  cr.tabs.S10.rows.forEach(r=>{
     const cat=String(r.category??'').trim(), key=String(r.setting_key??'').trim(); if(!key) return;
     if(CODES[cat]) CODES[cat].push(key);
     else if(cat===S10_HR_SETTING_CAT&&key==='order_msg_template') TEMPLATE=String(r.setting_value??'');

@@ -64,7 +64,23 @@ function run() {
   }); });
   s.check(bad.length === 0, 'AT-SD-09 이전된 시트 5개에 대한 시트 기록 호출이 소스에 0건' + (bad.length ? ' — ' + bad.join(' | ') : ''));
   const common = fs.readFileSync(path.join(ROOT, 'js/common.js'), 'utf8'), cmn = fs.readFileSync(path.join(ROOT, 'js/cmn-sheet.js'), 'utf8');
-  s.check(/async function clearAndWrite[\s\S]{0,400}dbWriteBlock\(sheet\)/.test(common) && /async function hrSend[\s\S]{0,400}dbWriteBlock\(url\)/.test(cmn), '시트 전체 기록 · 행 기록 함수가 이전된 시트를 막는다(빠진 저장 코드는 오류로 드러난다)');
+  s.check(/async function clearAndWrite[\s\S]{0,400}dbWriteBlock\(sheet\)/.test(common), '시트 전체 기록 함수가 이전된 시트를 막는다(빠진 저장 코드는 오류로 드러난다)');
+  // ── AT-HD-10 (v4.6.0) 소스 점검: 인력 화면 · 공통 모듈에 인력 시트를 읽거나 쓰는 코드가 남아 있지 않다 ──
+  {
+    const HRK = '(2[0-9]|3[1-46-9])';   // 인력 시트 18개: S20~S29, S31~S34, S36~S39
+    const hrFiles = fs.readdirSync(path.join(ROOT, 'js')).filter(f => /^(cmn-|scr-|hr-)/.test(f)).map(f => 'js/' + f);
+    const bad2 = [];
+    hrFiles.forEach(f => { const src = fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\/\/[^\n]*/g, '');
+      if (/sheets\.googleapis\.com|SHEET_ID|\bfetchSheet(Raw)?\s*\(|\bclearAndWrite\s*\(|values:batch|:append/.test(src)) bad2.push(f + ' 구글 시트 호출');
+      if (/\b(hrGet|hrSend|hrFindRow|hrReadRow|hrReadIds|hrOverwrite|HR_API)\b/.test(src)) bad2.push(f + ' 옛 시트 함수'); });
+    files.forEach(f => { if (/^js\/(migrate-hr|integrity|schema|db|guide-data)\.js$/.test(f)) return;   // 이전 도구 · 데이터 점검은 시트를 읽는 것이 일이다(쓰지 않는다)
+      const src = fs.readFileSync(path.join(ROOT, f), 'utf8'); src.split('\n').forEach((line, i) => {
+        if (new RegExp('\\bW\\.S' + HRK + '\\b').test(line)) bad2.push(f + ':' + (i + 1) + ' 시트 전체 기록');
+        if (new RegExp('R\\.S' + HRK + '\\[0\\][^\\n]*:append').test(line)) bad2.push(f + ':' + (i + 1) + ' 행 추가'); }); });
+    s.check(bad2.length === 0, 'AT-HD-10 인력 시트 18개를 읽거나 쓰는 코드가 인력 화면 · 공통 모듈에 0건' + (bad2.length ? ' — ' + bad2.join(' | ') : ''));
+    s.check(!fs.existsSync(path.join(ROOT, 'js/cmn-init.js')) && !files.some(f => f.endsWith('.html') && fs.readFileSync(path.join(ROOT, f), 'utf8').includes('cmn-init.js')), '옛 인력 시트 준비 도구(cmn-init.js)가 남아 있지 않다');
+    s.check(call('dbWriteBlock', 'S20_PERSON') !== '' && call('dbWriteBlock', 'S39_PERSON_PRIVATE') !== '' && call('dbWriteBlock', 'S10_SETTINGS') === '', '인력 시트에 대한 시트 기록도 막는다(설정 시트는 막지 않는다)');
+  }
   const htmls = fs.readdirSync(ROOT).filter(f => f.endsWith('.html'));
   const noDb = htmls.filter(f => { const t = fs.readFileSync(path.join(ROOT, f), 'utf8'); return /js\/common\.js/.test(t) && !/js\/auth\.js[^\n]*\n<script src="js\/db\.js/.test(t); });
   s.check(noDb.length === 0, '시트 조회 함수를 쓰는 모든 화면이 DB 관문(js/db.js)을 로그인 모듈 다음에 읽는다' + (noDb.length ? ' — ' + noDb.join(',') : ''));

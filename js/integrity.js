@@ -64,7 +64,7 @@ function integGroupA(data){
 
 // ── B. 재무 ──
 // v4.4.0: 사업기회 · 프로젝트 · 견적 · 변경 이력(S01 · S03 · S12 · S14)은 DB 로 이전되어 읽기 한도가 없으므로 점검 대상에서 뺐다.
-const INTEG_LIMIT_KEYS=['S04','S05','S06','S07','S08_DETAIL','S10','S15','S16','S17',...INTEG_HR_KEYS];
+const INTEG_LIMIT_KEYS=['S04','S05','S06','S07','S08_DETAIL','S10','S15','S16','S17'];   // v4.6.0: 인력 시트 18개는 DB 로 이전되어 읽기 한도가 없다(설계서 phase3 §2.2 F11)
 function integGroupB(data){
   const items=[];
   const s04=integTable(data.S04), s05=integTable(data.S05), s06=integTable(data.S06), det=integTable(data.S08_DETAIL);

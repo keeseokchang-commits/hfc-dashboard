@@ -13,7 +13,7 @@ async function rsLoad(){
   if(r.failed.length){ RS.fail=true; return; }
   RS.s28=r.tabs.S28.rows; RS.hasOrderCol=(r.tabs.S28.headers||[]).includes('order_id');
   RS.names=new Map(r.tabs.S20.rows.map(p=>[p.person_id,p.name])); RS.merged=new Map(r.tabs.S20.rows.map(p=>[p.person_id,String(p.merged_into||'').trim()]));
-  if(driveHas()){ RS.drive=true; try{ RS.newFiles=await driveList(DRV.NEW); }catch(e){ RS.drive=false; RS.driveErr=e.message||DRV_MSG.api; } }
+  if(hrFileOk()&&driveHas()){ RS.drive=true; try{ RS.newFiles=await driveList(DRV.NEW); }catch(e){ RS.drive=false; RS.driveErr=e.message||DRV_MSG.api; } }
 }
 const rsPerson=pid=>{ let p=pid; for(let i=0;i<5&&RS.merged.get(p);i++) p=RS.merged.get(p); return p; };
 const rsName=pid=>RS.names.get(rsPerson(pid))||pid;
@@ -30,9 +30,10 @@ function rsStatus(o){
   return {files,pend,failed,people,todo:people.filter(x=>!x.done),regN:people.filter(x=>x.done).length};
 }
 function rsBlock(o){
-  const st=rsStatus(o); const pm=hrMap(D.S27,'party_id'); const can=RS.drive&&RS.hasOrderCol&&!(DER&&DER.closed);
+  // v4.6.0(결정 D4): 이력서 파일 올리기는 이력서 파일 처리(3-C) 전까지 관리자만 — 직원에게는 버튼을 끄고 사유를 버튼 옆에 적는다.
+  const st=rsStatus(o); const pm=hrMap(D.S27,'party_id'); const fileOk=hrFileOk(); const can=fileOk&&RS.drive&&RS.hasOrderCol&&!(DER&&DER.closed);
   const line=rsLine(o);
-  const why=can?'':(!RS.drive?'드라이브 권한이 없어 쓸 수 없습니다(위 안내에서 허용)':(!RS.hasOrderCol?'시트 S28_PERSON_FILE 에 order_id 열이 없어 쓸 수 없습니다(위 안내 참고)':'종료된 의뢰라 쓸 수 없습니다'));
+  const why=can?'':(!fileOk?HR_FILE_WHY:!RS.drive?'드라이브 권한이 없어 쓸 수 없습니다(위 안내에서 허용)':(!RS.hasOrderCol?'이력서 파일 기록에 발송 건 열(order_id)이 없어 쓸 수 없습니다':'종료된 의뢰라 쓸 수 없습니다'));
   const steps=`<span class="hr-sub" data-rs-steps>처리 단계: 읽기 대기 <b>${st.pend.length}</b>건 → 가져옴 <b>${st.people.length}</b>명 → 후보 등록 <b>${st.regN}</b>명</span>`;
   const badge=st.pend.length?'<span class="hr-badge amber">읽기 대기</span>':(st.todo.some(x=>!x.same)?'<span class="hr-badge blue">후보 등록 차례</span>':(st.people.length?'<span class="hr-badge green">등록 완료</span>':''));
   const list=st.todo.length?`<div style="margin-top:8px"><b>이 회신에서 가져온 후보 ${st.todo.length}명 — 후보로 등록</b>${st.todo.map(x=>`<div class="hr-row" style="margin-top:4px;align-items:center" data-rs-person="${hrEsc(x.pid)}"><span>${hrEsc(rsName(x.pid))} <span class="hr-sub">${hrEsc(x.pid)} · ${hrEsc(x.file||'')}</span></span>${x.same?'<span class="hr-badge blue">같은 사람 확인 필요</span> <a class="btn btn-secondary btn-sm" href="intake.html">이력서 등록에서 처리</a>'
@@ -42,7 +43,7 @@ function rsBlock(o){
   const link=st.pend.length?` <a href="intake.html" style="font-size:12px">이력서 등록 화면에서 읽기를 맡기세요</a>`:'';
   return `<div class="hr-row" style="margin-top:10px;align-items:center;border-top:1px dashed var(--border);padding-top:10px">
       <button class="btn btn-secondary btn-sm" data-rs="pick" data-order="${hrEsc(o.order_id)}"${can?'':' disabled'}>받은 이력서 올리기</button>
-      <input type="file" multiple accept=".pdf,.docx,.doc,.pptx" data-rs-file="${hrEsc(o.order_id)}" style="display:none">${badge} ${why?`<span class="hr-sub" data-rs-why style="color:var(--red,#c0392b)">${why}</span> `:''}${steps}${link}</div>
+      <input type="file" multiple accept=".pdf,.docx,.doc,.pptx" data-rs-file="${hrEsc(o.order_id)}" style="display:none">${badge} ${why?`<span class="hr-sub" data-rs-why style="color:${fileOk?'var(--red,#c0392b)':'var(--text3,#94A3B8)'}">${why}</span> `:''}${steps}${link}</div>
     <div class="prog" data-rs-prog style="display:none" role="status"><span class="spinner"></span><span data-rs-progtxt></span></div>
     <div data-rs-msg>${RS.msg[o.order_id]||''}</div>${suggest}${list}${fail}`;
 }
@@ -52,9 +53,10 @@ async function renderResumes(){
   await rsLoad();
   const n=hrQ('rsNotice'); let h='';
   if(RS.fail){ boxes.forEach(b=>{ b.innerHTML='<div class="hr-sub">받은 이력서 현황을 읽지 못했습니다. 새로고침해 주세요.</div>'; }); return; }
-  if(!driveHas()) h+=`<div class="hr-notice" style="margin-bottom:8px" id="rsNoDrive">받은 이력서를 이 화면에서 올리려면 드라이브 권한이 필요합니다. <button class="btn btn-primary btn-sm" data-rs="grant">드라이브 권한 허용</button></div>`;
+  if(!hrFileOk()) h+='';   // 직원: 구글 드라이브를 쓰지 않는다 — 드라이브 권한 안내를 띄우지 않는다(사유는 버튼 옆)
+  else if(!driveHas()) h+=`<div class="hr-notice" style="margin-bottom:8px" id="rsNoDrive">받은 이력서를 이 화면에서 올리려면 드라이브 권한이 필요합니다. <button class="btn btn-primary btn-sm" data-rs="grant">드라이브 권한 허용</button></div>`;
   else if(RS.driveErr) h+=`<div class="hr-notice err" style="margin-bottom:8px" id="rsDriveErr">${hrEsc(RS.driveErr)}</div>`;
-  if(!RS.hasOrderCol) h+=`<div class="hr-notice warn" style="margin-bottom:8px" id="rsNoCol">구글 시트 S28_PERSON_FILE 탭의 1행 맨 오른쪽 빈 칸(P1)에 <b>order_id</b> 를 입력해 주세요. 그때까지 「받은 이력서 올리기」는 쓸 수 없습니다.</div>`;
+
   if(n) n.innerHTML=h;
   boxes.forEach(b=>{ const o=ORDERS.find(x=>x.order_id===b.dataset.resume); b.innerHTML=o?rsBlock(o):''; });
   rsAutoReply();
@@ -73,7 +75,7 @@ function rsProg(orderId,t){ const c=document.querySelector(`[data-resume="${CSS.
 async function rsUpload(orderId,files){
   const o=ORDERS.find(x=>x.order_id===orderId); if(!o||!files.length) return;
   await rsLoad();
-  if(!RS.drive||!RS.hasOrderCol){ RS.msg[orderId]=`<div class="hr-err">${hrEsc(RS.driveErr||(RS.hasOrderCol?DRV_MSG.scope:'시트에 order_id 열이 없어 올릴 수 없습니다.'))}</div>`; await renderResumes(); return; }
+  if(!RS.drive||!RS.hasOrderCol){ RS.msg[orderId]=`<div class="hr-err">${hrEsc(RS.driveErr||(RS.hasOrderCol?DRV_MSG.scope:'올릴 수 없습니다.'))}</div>`; await renderResumes(); return; }
   const props={order:o.order_id,party:o.party_id,received:hrToday(),via:'hfc-request'}; const rows=[]; const seen=new Set(); let up=0, k=0;
   for(const f of files){
     rsProg(orderId,`이력서를 올리는 중… ${++k} / ${files.length} (${f.name})`);

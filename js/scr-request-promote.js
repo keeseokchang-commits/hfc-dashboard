@@ -1,7 +1,10 @@
-// HFC scr-request-promote.js v2.9.111 — STF-SCR-02 의뢰 상세: 사업기회 승격 · 견적에 반영 (개발 단계 ④-2, 사용자 승인 2026-10-21)
+// HFC scr-request-promote.js v4.6.0 — STF-SCR-02 의뢰 상세: 사업기회 승격 · 견적에 반영 (개발 단계 ④-2, 사용자 승인 2026-10-21)
 // 근거: 통합 설계서 v0.9 §3.3 불변식·§기존 시스템 연결(S01), §5.4 마진·재무 연결(S12).
 // 쓰는 곳: S32.pipeline_id(수정, CMN-01) · 사업기회(새 행 추가) · 견적(새 행 추가). 기존 사업기회·견적 행은 바꾸지 않는다.
-// v4.4.0(Phase 2 설계서 §5.2): 사업기회·견적은 DB 에 기록한다(DB 함수 sales_pipeline_save · sales_estimate_append, 번호는 DB 발급). 의뢰(S32)는 종전대로 시트.
+// v4.4.0(Phase 2 설계서 §5.2): 사업기회·견적은 DB 에 기록한다(번호는 DB 발급).
+// v4.6.0(Phase 3 설계서 결정 D3): 인사 역할 직원도 승격할 수 있다 — 승격 전용 DB 함수(hr_promote_list · hr_promote · hr_promote_est_info · hr_promote_estimate)만 쓴다.
+//   이 함수들은 정해진 동작(사업기회 1건 등록 또는 연결 + 의뢰에 번호 기록, 인건비 견적 행 추가)만 하고, 사업기회 등록과 의뢰 연결을 한 번에 저장한다(한쪽만 저장되지 않는다).
+//   영업 표(사업기회 · 견적 · 단가표)를 직접 읽거나 쓰지 않는다 — 인사 역할은 영업 자료 권한이 없다.
 // 정한 것(2026-10-21 승인한 기본값):
 //   · 승격은 인터뷰 이후(인터뷰·선정·계약) 사용자가 누르는 한 번의 동작. 이미 연결된 의뢰는 다시 만들지 않는다.
 //   · 새 사업기회: 계약금액 비움 · 상태 '기회' · 유형 '인력공급' · 확도 비움(0%로 집계되어 예상 매출에 섞이지 않음) · 이름=고객명(알면) 또는 별칭(고칠 수 있음).
@@ -15,6 +18,8 @@ const PRM_STAGES=['인터뷰','선정','계약'];
 const prmEsc=s=>hrEsc(String(s??''));
 const prmWon=v=>{ const n=parseFloat(String(v??'').replace(/,/g,'')); return isNaN(n)?0:n; };
 const prmNum=n=>Math.round(n).toLocaleString('ko-KR');
+// 견적 화면 링크 — 견적 화면 권한이 있을 때만 보인다(인사 역할은 영업 화면이 비표시)
+const prmEstLink=(pid,label)=>(typeof permCanView==='function'&&permCanView('estimate'))?`<a href="estimate.html?pid=${encodeURIComponent(pid)}" style="color:inherit;font-weight:600">${label}</a>`:'';
 
 // ── 날짜 ──
 function prmStart(){ return /^\d{4}-\d{2}$/.test(String(REQ.start_ym||'').trim())?String(REQ.start_ym).trim()+'-01':''; }
@@ -52,7 +57,7 @@ function renderPromote(){
   be.disabled=!(pid&&!closed&&ad.length);
   bp.title=pid?'이미 사업기회와 연결된 의뢰입니다.':(closed?'종료된 의뢰입니다.':(bp.disabled?'후보가 인터뷰 단계에 들어가면 사용할 수 있습니다.':''));
   be.title=!pid?'사업기회 승격 후 사용할 수 있습니다.':(closed?'종료된 의뢰입니다.':(!ad.length?'선정·계약 단계의 후보가 있으면 사용할 수 있습니다.':''));
-  if(pid) help.innerHTML=`사업기회 <b>${prmEsc(pid)}</b> 와 연결되어 있습니다. <a href="estimate.html?pid=${encodeURIComponent(pid)}" style="color:inherit;font-weight:600">견적 화면에서 보기</a>${ad.length?'':' · 선정·계약 단계의 후보가 생기면 「견적에 반영」을 쓸 수 있습니다.'}`;
+  if(pid) help.innerHTML=`사업기회 <b>${prmEsc(pid)}</b> 와 연결되어 있습니다. ${prmEstLink(pid,'견적 화면에서 보기')}${ad.length?'':' · 선정·계약 단계의 후보가 생기면 「견적에 반영」을 쓸 수 있습니다.'}`;
   else if(closed) help.textContent='종료(실패·취소)된 의뢰는 사업기회로 승격하지 않습니다.';
   else if(!PRM_STAGES.includes(st)) help.textContent='사업기회 승격은 후보가 인터뷰 단계에 들어간 뒤에 할 수 있습니다.';
   else help.textContent='후보가 인터뷰 단계에 들어갔습니다. 계약 가능성이 보이면 사업기회로 승격해 주세요(한 번만).';
@@ -62,8 +67,8 @@ function prmClose(){ prmQ('promotePanel').style.display='none'; }
 // ── 사업기회 승격 ──
 async function openPromote(){
   const box=prmQ('promotePanel'); box.style.display=''; box.innerHTML='<div class="hr-empty"><span class="spinner"></span></div>';
-  let rows; try{ rows=await fetchSheet(...R.S01); }catch(e){ box.innerHTML='<div class="hr-notice err">사업기회 목록을 읽지 못해 승격을 중단했습니다. 다시 시도해 주세요. <button class="btn btn-secondary btn-sm" onclick="prmClose()">닫기</button></div>'; return; }
-  PRM.opps=toObj(rows).filter(o=>o.pipeline_id); PRM.mode='new';
+  let rows; try{ rows=await dbRpc('hr_promote_list',{}); }catch(e){ box.innerHTML=`<div class="hr-notice err">사업기회 목록을 읽지 못해 승격을 중단했습니다. ${prmEsc(dbErrText(e))} <button class="btn btn-secondary btn-sm" onclick="prmClose()">닫기</button></div>`; return; }
+  PRM.opps=(rows||[]).filter(o=>o.pipeline_id).map(o=>({pipeline_id:String(o.pipeline_id),opportunity:String(o.opportunity??''),client:String(o.client??''),end_client:String(o.end_client??''),status:String(o.status??'')})); PRM.mode='new';
   const linked=new Set(D.S32.filter(r=>r.request_id!==REQ.request_id&&String(r.pipeline_id||'').trim()).map(r=>r.pipeline_id));
   const rq=prmRequesterName(), ec=prmEndClientName(), al=String(REQ.alias||'');
   const free=PRM.opps.filter(o=>!linked.has(o.pipeline_id));
@@ -97,24 +102,21 @@ async function doPromote(){
     const msg=prmQ('prmMsg'); msg.textContent=''; prmQ('prmNameErr')&&(prmQ('prmNameErr').textContent='');
     const cur=D.S32.find(r=>r.request_id===REQ.request_id);
     if(String((cur||REQ).pipeline_id||'').trim()){ msg.textContent='이미 사업기회와 연결된 의뢰입니다. 화면을 다시 불러옵니다.'; await loadAll(); return; }
-    let pid='', created=false;
+    // v4.6.0: 사업기회 등록(또는 연결)과 의뢰의 사업기회 번호 기록을 DB 함수 하나로 한 번에 한다. 번호는 DB 가 발급한다.
+    let linkId='', row=null;
     if(PRM.mode==='link'){
-      pid=prmQ('prmSel').value; if(!pid){ msg.textContent='연결할 사업기회를 고르세요.'; return; }
-      const fresh=await hrReadMany(['S32']); if(fresh.failed.length){ msg.textContent=HR_MSG.read('S32_REQUEST'); return; }
-      if(fresh.tabs.S32.rows.some(r=>r.request_id!==REQ.request_id&&String(r.pipeline_id||'').trim()===pid)){ msg.textContent='그 사업기회는 방금 다른 의뢰에 연결되었습니다. 다시 선택해 주세요.'; return; }
+      linkId=prmQ('prmSel').value; if(!linkId){ msg.textContent='연결할 사업기회를 고르세요.'; return; }
     }else{
       const name=prmQ('prmName').value.trim(); if(!name){ prmQ('prmNameErr').textContent='사업기회 이름을 입력해 주세요.'; return; }
-      // v4.4.0: 사업기회는 DB 에 등록한다. 번호는 DB 가 발급한다(일련번호는 이어서, 연도는 등록 연도) — 동시에 등록해도 같은 번호가 나오지 않는다.
-      const rec={pipeline_id:'',opportunity:name,client:prmQ('prmClient').value.trim(),end_client:prmQ('prmEndClient').value.trim(),probability:'',contract_amount:'',
-        expected_start:prmQ('prmStart').value,expected_end:prmQ('prmEnd').value,payment_cycle:'',status:'기회',memo:`의뢰 ${REQ.request_id} 에서 승격`,created_at:hrToday(),biz_type:'인력공급'};
-      try{ const res=await dbRpc('sales_pipeline_save',{p_row:rec,p_expected:null,p_hist:[]}); pid=res.pipeline_id; }
-      catch(e){ msg.textContent=dbErrText(e); return; }
-      if(!pid){ msg.textContent='사업기회 번호를 받지 못해 중단했습니다. 사업기회 화면에서 등록 여부를 확인해 주세요.'; return; }
-      created=true;
+      row={opportunity:name,client:prmQ('prmClient').value.trim(),end_client:prmQ('prmEndClient').value.trim(),expected_start:prmQ('prmStart').value,expected_end:prmQ('prmEnd').value};
     }
-    const u=await hrUpdate('S32',REQ.request_id,{pipeline_id:pid},{readUpdatedAt:REQ.updated_at});
-    if(!u.ok){ msg.textContent=(created?`사업기회 ${pid} 는 만들어졌지만 의뢰에 연결하지 못했습니다. 「기존 사업기회에 연결」로 다시 연결해 주세요. — `:'')+hrSaveFailText(u); return; }
-    toast(created?`✓ 사업기회 ${pid} 를 만들고 연결했습니다`:`✓ 사업기회 ${pid} 에 연결했습니다`); await loadAll();
+    if(typeof HR_STALE!=='undefined'&&HR_STALE){ msg.textContent=HR_MSG.stale; return; }
+    let res;
+    try{ res=await dbRpc('hr_promote',{p_request_id:REQ.request_id,p_base:String(REQ.updated_at??''),p_pipeline_id:linkId||null,p_row:row}); }
+    catch(e){ if(e.kind==='conflict'){ hrStaleOn(); msg.textContent=HR_MSG.conflict; } else msg.textContent=dbErrText(e); return; }
+    const pid=res&&res.pipeline_id;
+    if(!pid){ msg.textContent='사업기회 번호를 받지 못해 중단했습니다. 화면을 다시 불러와 연결 여부를 확인해 주세요.'; return; }
+    toast(res.created?`✓ 사업기회 ${pid} 를 만들고 연결했습니다`:`✓ 사업기회 ${pid} 에 연결했습니다`); await loadAll();
   });
 }
 
@@ -123,15 +125,14 @@ let PRM_EST=null;
 async function openEstimatePanel(){
   const box=prmQ('promotePanel'); box.style.display=''; box.innerHTML='<div class="hr-empty"><span class="spinner"></span></div>';
   const fail=m=>{ box.innerHTML=`<div class="hr-notice err">${prmEsc(m)} <button class="btn btn-secondary btn-sm" onclick="prmClose()">닫기</button></div>`; };
-  let s12, s11, s10; try{ [s12,s11,s10]=await Promise.all([fetchSheet(...R.S12),fetchSheet(...R.S11),fetchSheet(...R.S10).catch(()=>[])]); }catch(e){ fail('견적·단가표를 읽지 못해 중단했습니다. 다시 시도해 주세요.'); return; }
-  calcApplySettings(toObj(s10));
+  // v4.6.0: 연결된 사업기회의 인건비 견적 이름과 기본 단가 세트만 받는다(금액은 받지 않는다). 일할 계산 설정은 DB 의 계산 설정.
+  let info; try{ info=await dbRpc('hr_promote_est_info',{p_request_id:REQ.request_id}); calcApplySettings(await dbCalcRows()); }catch(e){ fail('견적 정보를 읽지 못해 중단했습니다. '+dbErrText(e)); return; }
   const pid=String(REQ.pipeline_id||'').trim();
-  const ests=toObj(s12).filter(e=>e.estimate_id&&e.pipeline_id===pid&&e.comp_type==='인건비');
-  const rates=toObj(s11).filter(r=>r.set_id), def=rates.find(r=>String(r.is_default).toUpperCase()==='Y')||rates[0];
-  PRM_EST={pid,setId:def?def.set_id:'',items:[]};
+  const have0=new Set((info&&info.names)||[]);
+  PRM_EST={pid,setId:(info&&info.set_id)||'',items:[]};
   const sd=prmStart(), ed=prmEnd();
   prmAdoptable().forEach((a,i)=>{
-    const name=pName(a.cand.person_id); const dup=ests.some(e=>e.item_name===name);
+    const name=pName(a.cand.person_id); const dup=have0.has(name);
     const reason=dup?'이미 견적에 있음':(!(a.sell>0)||!(a.buy>0)?'단가 없음(후보 단계 ⑤ 또는 요청 라인에서 매출·매입 단가 입력)':'');
     const row={comp_type:'인건비',item_name:name,grade:a.line.grade||'',grade_set_id:PRM_EST.setId,qty:'1',unit_price:String(a.sell),buy_price:String(a.buy),mm:'',start_date:sd,end_date:ed,memo:''};
     if(sd&&ed) row.mm=mmTotal(sd,ed); else if(parseInt(REQ.duration_months,10)>0) row.mm=String(parseInt(REQ.duration_months,10));
@@ -156,18 +157,14 @@ async function doEstimate(){
     const msg=prmQ('prmMsg'); msg.textContent='';
     const picked=[...document.querySelectorAll('.prmChk:checked')].map(c=>PRM_EST.items.find(x=>String(x.i)===c.dataset.i)).filter(Boolean);
     if(!picked.length){ msg.textContent='추가할 후보를 선택해 주세요.'; return; }
-    let rows; try{ rows=await fetchSheet(...R.S12); }catch(e){ msg.textContent='견적을 읽지 못해 중단했습니다. '+(e.message||''); return; }
-    const cur=toObj(rows).filter(e=>e.estimate_id);
-    const have=new Set(cur.filter(e=>e.pipeline_id===PRM_EST.pid&&e.comp_type==='인건비').map(e=>e.item_name));
-    const todo=picked.filter(it=>!have.has(it.name));
-    if(!todo.length){ msg.textContent='선택한 후보가 이미 견적에 있습니다.'; return; }
-    // v4.4.0: 견적 행은 DB 에 추가한다(번호는 DB 가 발급). 기존 견적 행은 바꾸지 않는다.
-    const today=hrToday();
-    const recs=todo.map(it=>({...dbRowFor('S12',{...it.row,created_at:today}),estimate_id:'',pipeline_id:PRM_EST.pid}));
-    try{ await dbRpc('sales_estimate_append',{p_pipeline_id:PRM_EST.pid,p_rows:recs}); }
+    // v4.6.0: 견적 행은 승격 전용 DB 함수가 추가한다(번호는 DB 가 발급). 같은 이름의 인건비 행이 이미 있으면 DB 가 건너뛴다. 기존 견적 행은 바꾸지 않는다.
+    const today=hrToday(); const todo=picked;
+    const recs=picked.map(it=>({...dbRowFor('S12',{...it.row,created_at:today}),estimate_id:'',pipeline_id:PRM_EST.pid}));
+    let res; try{ res=await dbRpc('hr_promote_estimate',{p_request_id:REQ.request_id,p_rows:recs}); }
     catch(e){ msg.textContent=dbErrText(e); return; }
-    const skipped=picked.length-todo.length;
-    toast(`✓ 견적에 ${todo.length}건을 추가했습니다`+(skipped?` (이미 있는 ${skipped}건 제외)`:''));
-    prmQ('promotePanel').innerHTML=`<div class="hr-notice ok">견적에 ${todo.length}건을 추가했습니다. <a href="estimate.html?pid=${encodeURIComponent(PRM_EST.pid)}" style="color:inherit;font-weight:600">견적 화면에서 확인</a></div>`;
+    const added=(res&&res.added)||0, skipped=(res&&res.skipped)||0;
+    if(!added){ msg.textContent='선택한 후보가 이미 견적에 있습니다.'; return; }
+    toast(`✓ 견적에 ${added}건을 추가했습니다`+(skipped?` (이미 있는 ${skipped}건 제외)`:''));
+    prmQ('promotePanel').innerHTML=`<div class="hr-notice ok">견적에 ${added}건을 추가했습니다. ${prmEstLink(PRM_EST.pid,'견적 화면에서 확인')||'견적은 영업 담당이 견적 화면에서 관리합니다.'}</div>`;
   });
 }

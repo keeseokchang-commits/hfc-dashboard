@@ -18,7 +18,7 @@ function view(){
   return cmnPersonViews(data,ASOF,settingsOf(D.S10),null)[PID]||null;
 }
 function say(r,ok='저장했습니다.'){ if(r&&r.ok){ toast(ok); return true; } toast(hrSaveFailText(r),true); return false; }
-async function save(btn,fn,okMsg){ return hrBusy(btn,async()=>{ const r=await fn(); if(say(r,okMsg)){ await reload(); return true; } if(r&&(r.code==='CONFLICT')) await reload(); return false; }); }
+async function save(btn,fn,okMsg){ return hrBusy(btn,async()=>{ const r=await fn(); if(say(r,okMsg)){ await reload(); return true; } return false; }); }   // v4.6.0: 동시 수정으로 거절되면 입력한 값을 남긴다(「최신 내용 보기」를 눌러야 다시 읽는다)
 
 // ── 읽기 ────────────────────────────────────────────────────────────────────
 async function loadAll(){
@@ -152,7 +152,7 @@ async function saveContact(btn){
   if((m||e)&&!(row&&String(row.contact_acquired_at||'').trim())) ch.contact_acquired_at=ASOF;
   await hrBusy(btn,async()=>{
     const r=row?await hrUpdate('S39',PID,ch,{readUpdatedAt:row.updated_at}):await hrAppend('S39',{person_id:PID,...ch});
-    if(!say(r)) { if(r&&r.code==='CONFLICT') await showContact({disabled:false}); return; }
+    if(!say(r)) return;
     const x=await hrReadMany(['S39']); contactState=x.failed.length?{fail:HR_MSG.read(HR_TABS.S39.tab)}:{row:x.tabs.S39.rows.find(z=>z.person_id===PID)||null}; render();
   });
 }
@@ -250,7 +250,7 @@ async function saveCar(btn){
   if(!bad&&s&&e&&cur!=='Y'&&e<s){ hrQ('eEndErr').textContent='종료 월이 시작 월보다 앞입니다.'; bad=true; }
   if(bad) return;
   const vals={employer:v('Employer'),client_name:v('Client'),project_name:v('Project'),industry:hrQ('eIndustry').value,project_type:v('Type'),role_codes:v('RoleCodes'),role_text:v('RoleText'),start_ym:s,end_ym:cur==='Y'?'':e,is_current:(cur==='N'&&!String(c.is_current??'').trim())?'':cur,duration_text:v('DurText'),tasks:v('Tasks'),env:v('Env'),tech:v('Tech')};
-  await hrBusy(btn,async()=>{ const r=await cmnLineSave(c,vals); if(r.unchanged){ toast('바뀐 내용이 없습니다.'); return; } if(say(r)){ editCar=''; await reload(); } else if(r.code==='CONFLICT') await reload(); });
+  await hrBusy(btn,async()=>{ const r=await cmnLineSave(c,vals); if(r.unchanged){ toast('바뀐 내용이 없습니다.'); return; } if(say(r)){ editCar=''; await reload(); } });
 }
 async function setExit(selEl){
   const c=D.S23.find(x=>x.career_id===selEl.dataset.exit); if(!c||!selEl.value||c.exit_reason===selEl.value) return;
@@ -259,7 +259,7 @@ async function setExit(selEl){
 async function revertCar(btn){
   const c=D.S23.find(x=>x.career_id===btn.dataset.car); if(!c) return;
   if(!confirm('이력서에서 읽은 원래 값으로 되돌립니다. 직접 수정한 내용은 사라집니다. 진행할까요?')) return;
-  await hrBusy(btn,async()=>{ const r=await cmnLineRevert(c); if(say(r,'이력서 값으로 되돌렸습니다.')) await reload(); else if(r.code==='CONFLICT') await reload(); });
+  await hrBusy(btn,async()=>{ const r=await cmnLineRevert(c); if(say(r,'이력서 값으로 되돌렸습니다.')) await reload(); });
 }
 
 // ── 의뢰·경로·이력서(SCR-10) ─────────────────────────────────────────────────
@@ -277,7 +277,7 @@ function routeHtml(){
   const routeT=routes.length?`<div class="hr-scroll"><table class="hr-table auto"><thead><tr><th>일자</th><th>경로</th><th>내용</th></tr></thead><tbody>${routes.map(r=>`<tr><td>${hrEsc(r.d||'-')}</td><td>${hrEsc(hrPartyLabel(PM,r.p))}</td><td>${hrEsc(r.t)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="hr-muted">경로 이력이 없습니다.</div>';
   const fs=files.slice().sort((a,b)=>(parseInt(b.version_no)||0)-(parseInt(a.version_no)||0)||String(b.received_at||'').localeCompare(String(a.received_at||'')));
   const fileT=fs.length?`<div class="hr-scroll"><table class="hr-table auto"><thead><tr><th>버전</th><th>파일</th><th>받은 날</th><th>경로</th><th>상태</th><th></th></tr></thead><tbody>${fs.map((f,i)=>`<tr data-file="${hrEsc(f.file_id)}"><td>v${hrEsc(f.version_no||'?')} ${i===0?'<span class="hr-badge blue">기준 이력서</span>':''}</td><td>${hrEsc(f.file_name||f.file_id)}</td><td>${hrEsc(f.received_at||'-')}</td><td>${hrEsc(f.source_party_id?hrPartyLabel(PM,f.source_party_id):'-')}</td><td>${hrEsc(f.parse_status||'-')}</td>
-    <td>${/^https:\/\//.test(String(f.drive_url||''))?`<a href="${hrEsc(f.drive_url)}" target="_blank" rel="noopener">열기</a>`:'<span class="hr-sub" data-nolink="1">파일을 열 수 없습니다. 보관 위치를 확인해 주세요.</span>'}</td></tr>`).join('')}</tbody></table></div>`:'<div class="hr-muted">등록된 이력서가 없습니다.</div>';
+    <td>${!hrFileOk()?`<button class="btn btn-secondary btn-sm" disabled data-file-off="1">열기</button><span class="perm-why" style="font-size:11px;color:var(--text3,#94A3B8);margin-left:6px;line-height:1.4">${i===0?hrEsc(HR_FILE_WHY):''}</span>`:/^https:\/\//.test(String(f.drive_url||''))?`<a href="${hrEsc(f.drive_url)}" target="_blank" rel="noopener">열기</a>`:'<span class="hr-sub" data-nolink="1">파일을 열 수 없습니다. 보관 위치를 확인해 주세요.</span>'}</td></tr>`).join('')}</tbody></table></div>`:'<div class="hr-muted">등록된 이력서가 없습니다.</div>';
   return `<div class="card"><div class="card-title">의뢰 참여</div>${reqRows}</div><div class="card"><div class="card-title">경로 이력</div>${routeT}</div><div class="card"><div class="card-title">이력서 버전</div>${fileT}</div>`+reviewHtml();
 }
 

@@ -411,6 +411,10 @@ const HR_DB_GROUPS=[
   {name:'거래처 · 담당자',keys:['S27','S36']},{name:'의뢰 · 라인 · 발송',keys:['S32','S33','S34']},{name:'후보 · 단계 기록',keys:['S31','S38']},
   {name:'인력 · 연락처 · 경력 등',keys:['S20','S39','S21','S22','S24','S23','S25','S26','S28','S29']},{name:'이력서 읽기 요청',keys:['S37']},{name:'인력 코드',keys:['CODE']},
 ];
+// v4.6.0 인력 설정값 6종(설계서 phase3 §4.4) — 전환 뒤 원본은 DB(app_setting 의 hr.* 키). 화면에는 설정 시트(S10)의 hr_setting 줄과 같은 모양으로 돌려준다(js/db.js).
+const HR_SETTING_KEYS=['short_tenure_months','exit_alert_days','reconfirm_days','grade_rule','order_msg_template','claude_prompt_template'];
+// 전환 확정 때 권한표대로 열리는 인력 화면 6개(db/009 hr_cutover 와 같은 목록). 「이력서 등록」(stf_intake)은 이력서 파일 처리(3-C) 전까지 관리자만 이용한다.
+const HR_DB_SCREENS=['stf_req','stf_req_detail','stf_cand_add','candidate','stf_cand_detail','party'];
 // 시트 열 형태(HR_TABS) → DB 형식: text 글자 / int 정수 / num 소수 / date 날짜 / ym 연-월 / dt 일시(글자로 보관 — 수정 일시는 동시 수정 판정에 글자 그대로 쓴다) / enum 정해진 값
 function hrDbType(t){ return t==='N0'?'int':t==='N1'?'num':t==='D'?'date':t==='M'?'ym':t==='DT'?'dt':(t==='E'||t==='YN')?'enum':'text'; }
-if(typeof module!=='undefined'&&module.exports) module.exports={SALES_TABS,CALC_SETTING_KEYS,HR_TABS,HR_COLS,HEADERS,R,HR_DB,HR_DB_ORDER,HR_CODE_DB,HR_DB_GROUPS,hrDbType,HR_DELETABLE,HR_CODE_COLS,HR_CODE_RE,hrCodeMapOf,hrCellToCodes,ZERO_DEFAULT_COLS,ST};
+if(typeof module!=='undefined'&&module.exports) module.exports={SALES_TABS,CALC_SETTING_KEYS,HR_SETTING_KEYS,HR_DB_SCREENS,S10_HR_SETTING_CAT,NUMERIC_COLS,HR_TABS,HR_COLS,HEADERS,R,HR_DB,HR_DB_ORDER,HR_CODE_DB,HR_DB_GROUPS,hrDbType,HR_DELETABLE,HR_CODE_COLS,HR_CODE_RE,hrCodeMapOf,hrCellToCodes,ZERO_DEFAULT_COLS,ST};

@@ -3,7 +3,7 @@
 // 하는 일: 회신 지연·연락처 요청·인터뷰 대기·철수 예정·재확인 필요·생일 알림의 목록과 건수를 한 곳에서 계산한다.
 // 이 파일은 S39(민감·연락 정보)를 읽는 유일한 코드다. 휴대폰·이메일·요청일 열만 읽어 "있다/없다"만 돌려주고 값은 돌려주지 않는다.
 // 주민번호 앞자리(rid_head7) 등 다른 열은 읽지 않는다. 읽기가 실패하면 연락처 요청 알림만 "확인 불가"로 하고 나머지는 정상 표시한다.
-// 의존: cmn-derive.js(날짜·파생 계산), cmn-sheet.js(hrHeader·hrGet·hrRangeUrl), schema.js(HR_TABS·colLetter·R)
+// 의존: cmn-derive.js(날짜·파생 계산), cmn-sheet.js(HR_MSG), schema.js(HR_DB), sb.js(sb), auth.js(authSbReady)
 
 const CMN_ALERT_MSG={empty:'확인할 알림이 없습니다.',contactUnknown:'확인 불가'};
 const CMN_BIRTHDAY_WINDOW=14;   // 생일·일정 창(일) — 설계서 §23.2 고정값
@@ -13,21 +13,23 @@ const CMN_BIRTHDAY_WINDOW=14;   // 생일·일정 창(일) — 설계서 §23.2 
 async function cmnContactPresence(personIds){
   const ids=[...new Set((personIds||[]).filter(Boolean))];
   if(!ids.length) return {ok:true,map:{}};
-  const h=await hrHeader('S39'); if(!h.ok) return {ok:false,message:h.message};
-  const need=['person_id','mobile','email','contact_requested_at'];
-  const L=Object.fromEntries(need.map(n=>[n,colLetter(h.header.indexOf(n)+1)]));
-  const t=HR_TABS.S39; const last=t.rows;
-  const qs=need.map(n=>'ranges='+encodeURIComponent(`${t.tab}!${L[n]}1:${L[n]}${last}`)).join('&');
-  const r=await hrGet(`${HR_API}/values:batchGet?${qs}&key=${API_KEY}`);
-  if(!r.ok) return {ok:false,message:HR_MSG.read(t.tab)};
-  const cols=need.map((n,i)=>((r.json.valueRanges||[])[i]||{}).values||[]);
+  // v4.6.0: 연락처 표(hr_person_private)에서 필요한 열만 읽는다. 값은 화면에 돌려주지 않고 유무만 계산한다.
+  let rows=[];
+  try{
+    await authSbReady();
+    for(let guard=0;guard<200;guard++){
+      const r=await sb().from(HR_DB.S39.table).select('person_id,mobile,email,contact_requested_at',{count:'exact'}).order('person_id').range(rows.length,rows.length+999);
+      if(r.error) return {ok:false,message:HR_MSG.read('S39')};
+      const got=r.data||[]; rows=rows.concat(got);
+      if(!got.length||(typeof r.count==='number'?rows.length>=r.count:got.length<1000)) break;
+    }
+  }catch(e){ return {ok:false,message:HR_MSG.read('S39')}; }
   const want=new Set(ids); const map={};
-  const rows=Math.max(...cols.map(c=>c.length));
-  for(let i=1;i<rows;i++){
-    const pid=String((cols[0][i]||[])[0]??'').trim(); if(!pid||!want.has(pid)) continue;
-    const mobile=String((cols[1][i]||[])[0]??'').trim(), email=String((cols[2][i]||[])[0]??'').trim();
-    map[pid]={has:mobile!==''||email!=='',requested_at:String((cols[3][i]||[])[0]??'').trim()};
-  }
+  rows.forEach(x=>{
+    const pid=String(x.person_id??'').trim(); if(!pid||!want.has(pid)) return;
+    const mobile=String(x.mobile??'').trim(), email=String(x.email??'').trim();
+    map[pid]={has:mobile!==''||email!=='',requested_at:String(x.contact_requested_at??'').trim().slice(0,10)};
+  });
   ids.forEach(id=>{ if(!map[id]) map[id]={has:false,requested_at:''}; });
   return {ok:true,map};
 }

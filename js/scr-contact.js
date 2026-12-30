@@ -1,4 +1,4 @@
-// HFC scr-contact.js v2.9.88 — STF-SCR-09 후보 상세 · 접촉·현행 프로젝트 (candidate-detail.html 의 "접촉·현행 프로젝트" 탭)
+// HFC scr-contact.js v4.6.0 — STF-SCR-09 후보 상세 · 접촉·현행 프로젝트 (candidate-detail.html 의 "접촉·현행 프로젝트" 탭)
 // 근거: 프로그램 설계서 §13(SCR-09). 사용 탭: S26(접촉 이력 추가·수정·삭제), S25(투입·현행 프로젝트 추가·수정, 삭제 없음), S27·S03(읽기만), S23(이력서 "진행 중" 참고 표시)
 // 정한 것(2026-10-15):
 //   · 현행 프로젝트의 시작·종료는 월(YYYY-MM)로 받는다. 일까지 쓰면 월로 자른다(설계서 "월로 자름"). 종료 월은 필수.
@@ -127,7 +127,7 @@ async function onKind(selEl){
 function onProj(selEl){
   const p=selEl.dataset.curproj, pr=(touch.s03||[]).find(x=>x.project_id===selEl.value); if(!pr) return;
   if(!hrQ(p+'Project').value.trim()) hrQ(p+'Project').value=pr.project_name||'';
-  if(!hrQ(p+'Client').value.trim()) hrQ(p+'Client').value=pr.end_client||pr.client||'';
+  if(!hrQ(p+'Client').value.trim()&&(pr.end_client||pr.client)) hrQ(p+'Client').value=pr.end_client||pr.client;   // v4.6.0: 프로젝트 목록은 번호 · 이름 · 기간만 돌려준다(설계서 §4.5) — 고객사는 직접 입력한다
 }
 function onParty(selEl){
   const p=selEl.dataset.curparty, pt=PM.get(selEl.value); if(pt&&!hrQ(p+'Client').value.trim()) hrQ(p+'Client').value=pt.name;
@@ -150,47 +150,46 @@ async function saveTouch(btn){
   if(useCur&&old&&!same&&!confirm(`진행 중인 프로젝트(${[old.client_name,old.project_name].filter(Boolean).join(' · ')})를 종료로 바꾸고 새로 등록합니다.`)) return;
   await hrBusy(btn,async()=>{
     if(!useCur){ const r=await hrAppend('S26',{person_id:PID,...c}); if(!r.ok){ failMsg(r); return; } touch.notice=''; toast('접촉을 저장했습니다.'); await reload(); return; }
-    const ci=await hrNextIds('S26',1); if(!ci.ok){ failMsg(ci); return; }
-    const ctId=ci.ids[0]; let asgId;
+    // v4.6.0: 접촉 이력과 현행 프로젝트를 한 번에 저장한다(DB 함수 hr_tx — 전부 성공 또는 전부 취소. 한쪽만 저장되어 되돌리는 처리가 필요 없다).
+    //   접촉 번호와 투입 번호는 DB 가 발급한다 — 서로를 가리키는 칸은 자리 표시('@@c' · '@@a')로 보낸다.
+    const ops=[];
     if(same){
-      asgId=old.assign_id; const r=await hrUpdate('S25',asgId,{...cv,source_contact_id:ctId},{readUpdatedAt:old.updated_at});
-      if(!r.ok){ failMsg(r); if(r.code==='CONFLICT') await reload(); return; }
+      ops.push({t:'a',k:'S26',ref:'c',row:{person_id:PID,...c,assign_id:old.assign_id}});
+      ops.push({t:'u',k:'S25',id:old.assign_id,ch:{...cv,source_contact_id:'@@c'},base:old.updated_at});
     } else {
-      if(old){ const r=await hrUpdate('S25',old.assign_id,{status:'종료'},{readUpdatedAt:old.updated_at}); if(!r.ok){ failMsg(r); if(r.code==='CONFLICT') await reload(); return; } }
-      const ai=await hrNextIds('S25',1); if(!ai.ok){ failMsg(ai); if(old) await hrUpdate('S25',old.assign_id,{status:'진행'},{readUpdatedAt:await hrFresh('S25',old.assign_id)}); await reload(); return; }
-      asgId=ai.ids[0]; const r=await hrAppend('S25',{assign_id:asgId,person_id:PID,...cv,status:'진행',source_contact_id:ctId});
-      if(!r.ok){ failMsg(r); if(old) await hrUpdate('S25',old.assign_id,{status:'진행'},{readUpdatedAt:await hrFresh('S25',old.assign_id)}); await reload(); return; }
+      if(old) ops.push({t:'u',k:'S25',id:old.assign_id,ch:{status:'종료'},base:old.updated_at});
+      ops.push({t:'a',k:'S25',ref:'a',row:{person_id:PID,...cv,status:'진행'}});
+      ops.push({t:'a',k:'S26',ref:'c',row:{person_id:PID,...c,assign_id:'@@a'}});
+      ops.push({t:'u',k:'S25',id:'@@a',ch:{source_contact_id:'@@c'}});
     }
-    const r2=await hrAppend('S26',{contact_id:ctId,person_id:PID,...c,assign_id:asgId});
-    if(!r2.ok){ toast('현행 프로젝트는 저장했지만 접촉 이력 저장에 실패했습니다. 접촉을 다시 입력해 주세요.',true); await hrUpdate('S25',asgId,{source_contact_id:''},{readUpdatedAt:await hrFresh('S25',asgId)}); await reload(); return; }
+    const r=await hrTx(ops);
+    if(!r.ok){ failMsg(r); return; }
     touch.notice=''; toast('접촉과 현행 프로젝트를 저장했습니다.'); await reload();
   });
 }
-// 저장 직후 행의 수정일시를 다시 읽는다(롤백 보정용)
-async function hrFresh(k,id){ const row=await hrFindRow(k,id); const h=await hrHeader(k); const cur=row>0&&h.ok?await hrReadRow(k,row,h.header):null; return cur?cur.updated_at:''; }
 
 async function saveCur(btn){
   const row=D.S25.find(x=>x.assign_id===btn.dataset.assign); if(!row) return; const cv=readCur('e'); if(!cv) return;
   await hrBusy(btn,async()=>{ const r=await hrUpdate('S25',row.assign_id,cv,{readUpdatedAt:row.updated_at});
-    if(r.ok){ touch.editCur=false; toast('현행 프로젝트를 수정했습니다.'); await reload(); } else { failMsg(r); if(r.code==='CONFLICT') await reload(); } });
+    if(r.ok){ touch.editCur=false; toast('현행 프로젝트를 수정했습니다.'); await reload(); } else failMsg(r); });
 }
 async function endCur(btn){
   const row=D.S25.find(x=>x.assign_id===btn.dataset.assign); if(!row) return; const st=btn.dataset.st;
   if(!confirm(`진행 중인 프로젝트를 ${st}로 바꿉니다. 기록은 과거 투입 이력에 남습니다.`)) return;
   await hrBusy(btn,async()=>{ const r=await hrUpdate('S25',row.assign_id,{status:st},{readUpdatedAt:row.updated_at});
-    if(r.ok){ touch.editCur=false; toast(`${st} 처리했습니다.`); await reload(); } else { failMsg(r); if(r.code==='CONFLICT') await reload(); } });
+    if(r.ok){ touch.editCur=false; toast(`${st} 처리했습니다.`); await reload(); } else failMsg(r); });
 }
 async function saveCt(btn){
   const row=D.S26.find(x=>x.contact_id===btn.dataset.contact); if(!row) return; const c=readContact('x'); if(!c) return;
   await hrBusy(btn,async()=>{ const r=await hrUpdate('S26',row.contact_id,c,{readUpdatedAt:row.updated_at});
-    if(r.ok){ touch.editContact=''; touch.notice=String(row.assign_id||'').trim()?'접촉 내용이 바뀌었으니 현행 정보를 확인하세요.':''; toast('접촉을 수정했습니다.'); await reload(); } else { failMsg(r); if(r.code==='CONFLICT') await reload(); } });
+    if(r.ok){ touch.editContact=''; touch.notice=String(row.assign_id||'').trim()?'접촉 내용이 바뀌었으니 현행 정보를 확인하세요.':''; toast('접촉을 수정했습니다.'); await reload(); } else failMsg(r); });
 }
 async function delCt(btn){
   const row=D.S26.find(x=>x.contact_id===btn.dataset.contact); if(!row) return;
   if(!confirm('접촉 이력을 삭제합니다.')) return;
   await hrBusy(btn,async()=>{
     const r=await hrDelete('S26',row.contact_id,{readUpdatedAt:row.updated_at});
-    if(!r.ok){ failMsg(r); if(r.code==='CONFLICT'||r.code==='NOT_FOUND') await reload(); return; }
+    if(!r.ok){ failMsg(r); if(r.code==='NOT_FOUND') await reload(); return; }
     // 연결된 현행 프로젝트(S25)는 그대로 두고 연결만 비운다
     const x=await hrReadMany(['S25']); const linked=x.failed.length?[]:x.tabs.S25.rows.filter(a=>a.source_contact_id===row.contact_id);
     for(const a of linked){ const u=await hrUpdate('S25',a.assign_id,{source_contact_id:''},{readUpdatedAt:a.updated_at}); if(!u.ok){ failMsg(u); break; } }

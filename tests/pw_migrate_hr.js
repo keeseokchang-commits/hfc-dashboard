@@ -20,9 +20,9 @@ const near=(p,a,b)=>p.evaluate(([a,b])=>{ const x=document.getElementById(a).get
   let sh=F.byTab(d), st=newState(); let t=await open('settings.html',sh,{sbState:st,wait:3000}); let p=t.page;
   let confirms=[]; p.on('dialog',x=>{ confirms.push(x.message()); x.accept(); });
   chk((await txt(p,'#hmBadge'))==='전환 전 · 연습 단계','상태 표시: 전환 전 · 연습 단계');
-  let s=await steps(p); chk(s[0]==='next:1단계 · 다음 할 일'&&s[1]==='wait:2단계 · 대기'&&s[2]==='wait:3단계 · 대기'&&s[3]==='wait:4단계 · 3-B에서 제공','단계 줄: 다음 할 일 = 미리보기, 4단계는 3-B에서 제공');
+  let s=await steps(p); chk(s[0]==='next:1단계 · 다음 할 일'&&s[1]==='wait:2단계 · 대기'&&s[2]==='wait:3단계 · 대기'&&s[3]==='wait:4단계 · 대기','단계 줄: 다음 할 일 = 미리보기, 4단계는 대기');
   chk(!(await p.locator('#hmPrev').isDisabled())&&await p.locator('#hmRun').isDisabled()&&await p.locator('#hmCmp').isDisabled()&&await p.locator('#hmFix').isDisabled(),'미리보기만 켜짐');
-  chk((await txt(p,'#hmRunWhy')).includes('미리보기를 먼저')&&(await txt(p,'#hmCmpWhy')).includes('이전을 실행한 뒤')&&(await txt(p,'#hmFixWhy')).includes('3-B(v4.6.0)에서 제공'),'꺼진 버튼의 사유를 버튼 옆에 표시');
+  chk((await txt(p,'#hmRunWhy')).includes('미리보기를 먼저')&&(await txt(p,'#hmCmpWhy')).includes('이전을 실행한 뒤')&&(await txt(p,'#hmFixWhy')).includes('「이전 실행」을 먼저'),'꺼진 버튼의 사유를 버튼 옆에 표시');
   chk(await near(p,'hmRun','hmRunWhy')&&await near(p,'hmCmp','hmCmpWhy')&&await near(p,'hmFix','hmFixWhy'),'사유가 각 버튼과 같은 줄, 버튼 오른쪽에 있음');
   chk((await grp(p,0)).join('|')==='▸ 거래처 · 담당자 (2)|-|-|-|-'&&await p.locator('#hmBody tr.hm-grp').count()===6,'묶음 6줄, 미리보기 전에는 값 없음');
   chk((await txt(p,'#mgBadge')).length>0&&await p.locator('#mgCard').count()===1,'기존 「영업 데이터 이전」 카드는 그대로 있음');
@@ -72,11 +72,30 @@ const near=(p,a,b)=>p.evaluate(([a,b])=>{ const x=document.getElementById(a).get
   chk(st.t.hr_request_line.find(x=>x.line_id==='LN-0002').role_codes==='RL-001'&&st.t.hr_request.find(x=>x.request_id==='REQ-2026-003').closed_state===null&&st.t.hr_request_line[0].rate_sell===12000000,'보낸 값: 이름 → 코드, 빈 값 → null, 쉼표 든 금액 → 숫자');
   chk((await grp(p,3)).join('|')==='▾ 인력 · 연락처 · 경력 등 (10)|13|13|13|코드 이름 1건 변환'&&(await sub(p,'S20')).join('|')==='인력|3|3|3|번호가 비어 건너뛴 행 1건','이전 뒤 DB 행 수 표시(묶음 · 시트)');
   let cb=await txt(p,'#hmCmpBox'); chk(cb.includes('행 수일치')&&cb.includes('모든 행의 모든 열일치')&&cb.includes('연락처)일치')&&cb.includes('대표'),'AT-HM-02 이전 뒤 대조 자동 실행: 3단계 전부 일치');
-  s=await steps(p); chk(s[1].startsWith('done:2단계 · 완료')&&s[2]==='done:3단계 · 전부 일치'&&s[3]==='wait:4단계 · 3-B에서 제공','단계 줄: 이전 · 대조 완료');
+  s=await steps(p); chk(s[1].startsWith('done:2단계 · 완료')&&s[2]==='done:3단계 · 전부 일치'&&s[3]==='next:4단계 · 다음 할 일','단계 줄: 이전 · 대조 완료, 다음 할 일 = 전환 확정');
   chk(!!JSON.parse(set2(st,'hr_migrate_last')).counts&&JSON.parse(set2(st,'hr_compare_last')).ok===true&&set2(st,'hr_source')==='sheet','결과 저장(마지막 이전 · 대조), 전환 상태는 그대로 sheet');
   chk(st.t.app_audit_log.some(x=>x.action==='인력 데이터 이전'),'관리 기록에 남음');
-  chk(!(await p.locator('#hmCmp').isDisabled())&&await p.locator('#hmFix').isDisabled(),'「대조」 켜짐, 「전환 확정」은 3-A 에서 꺼짐');
+  chk(!(await p.locator('#hmCmp').isDisabled())&&!(await p.locator('#hmFix').isDisabled()),'「대조」 · 「전환 확정」 켜짐(이전 · 대조 전부 일치 뒤)');
   chk(Object.keys(t.writes).length===0,'이전은 시트에 기록하지 않음');
+  // ── v4.6.0 전환 확정 · 해제(사용자가 누르는 순서 그대로) ──
+  await p.click('#hmFix'); await wait(p,()=>!!document.getElementById('hmFixGo'));
+  let fb=await txt(p,'#hmFixBox'); chk(fb.includes('전환을 확정합니다')&&fb.includes('「이전 실행」은 잠깁니다')&&fb.includes('다음 배포(3-C)까지 관리자만')&&fb.includes('구글 시트는 변경하지 않습니다'),'전환 확정 상자: 바뀌는 내용과 이력서 파일 제한을 안내');
+  chk(await p.locator('#hmFixGo').isDisabled()&&(await txt(p,'#hmFixGoWhy')).includes('확인 문구를 입력'),'확인 문구를 입력하기 전에는 실행 버튼 꺼짐(사유 표시)');
+  await p.fill('#hmFixGoWord','확정'); chk(await p.locator('#hmFixGo').isDisabled(),'다른 문구로는 실행할 수 없음');
+  await p.fill('#hmFixGoWord','전환'); await p.click('#hmFixGo'); await wait(p,()=>document.getElementById('hmUndoRow').style.display!=='none');
+  chk(set2(st,'hr_source')==='db'&&!!JSON.parse(set2(st,'hr_cutover_last')).at,'AT-HM-03 전환 확정: 전환 상태 = db, 확정 일시 기록');
+  { const scr=c=>st.t.app_screen.find(x=>x.screen_code===c).data_source;
+    chk(S.HR_DB_SCREENS.length===6&&S.HR_DB_SCREENS.every(c=>scr(c)==='db')&&scr('stf_intake')==='sheet','인력 화면 6개가 권한표대로 열림(이력서 등록 화면은 3-C 까지 관리자만)',JSON.stringify(S.HR_DB_SCREENS.map(scr))); }
+  chk(set2(st,'hr.short_tenure_months')==='3','인력 설정값을 설정 시트에서 DB 로 옮김');
+  chk(st.t.app_audit_log.some(x=>x.action==='인력 데이터 전환 확정'),'전환 확정이 관리 기록에 남음');
+  s=await steps(p); chk(s[3].startsWith('done:4단계 · 완료'),'단계 줄: 4단계 완료',s[3]);
+  chk(await p.locator('#hmRun').isDisabled()&&(await txt(p,'#hmRunWhy')).includes('전환이 확정되어 잠겼습니다')&&await p.locator('#hmPrev').isDisabled()&&await p.locator('#hmCmp').isDisabled()&&await p.locator('#hmFix').isDisabled()&&(await txt(p,'#hmFixWhy')).includes('전환이 확정되어 있습니다'),'확정 뒤 「이전 실행」 잠김 — 꺼진 버튼마다 사유 표시');
+  { const r=await p.evaluate(async()=>{ const x=await sb().rpc('hr_migrate_begin',{}); return x.error?String(x.error.message||x.error):'ok'; }); chk(r!=='ok','확정 뒤에는 이전 함수도 거절(화면을 거치지 않은 호출)',r); }
+  chk(Object.keys(t.writes).length===0,'전환 확정은 시트에 기록하지 않음');
+  await p.click('#hmUndo'); await wait(p,()=>!!document.getElementById('hmUndoGo'));
+  chk((await txt(p,'#hmUndoBox')).includes('이전 버전의 소스로 되돌려야')&&await p.locator('#hmUndoGo').isDisabled(),'전환 해제 상자: 되돌리는 방법 안내, 확인 문구 전에는 꺼짐');
+  await p.fill('#hmUndoGoWord','해제'); await p.click('#hmUndoGo'); await wait(p,()=>document.getElementById('hmUndoRow').style.display==='none');
+  chk(set2(st,'hr_source')==='sheet'&&S.HR_DB_SCREENS.every(c=>st.t.app_screen.find(x=>x.screen_code===c).data_source==='sheet')&&st.t.hr_person.length>0&&st.t.app_audit_log.some(x=>x.action==='인력 데이터 전환 해제'),'전환 해제: 전환 상태 · 화면 이용 범위를 되돌림(DB 의 인력 표는 지우지 않음, 관리 기록)');
   chk(t.errs.length===0,'화면 오류 없음'+(t.errs.length?' — '+t.errs.join(' | '):''));
   await t.close();
 

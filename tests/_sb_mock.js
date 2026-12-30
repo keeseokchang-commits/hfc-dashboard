@@ -21,6 +21,7 @@ function seedFromSql(){
   return {groups,screens,perms,bk};
 }
 const HMM=require('../js/migrate-hr.js');   // v4.5.0 인력 데이터 이전(표 이름 · 열 형식)
+const SCHM=require('../js/schema.js');     // v4.6.0 인력 표 정의(열 · 허용값 · 참조 · 삭제 허용 표)
 function newState(){
   const seed=seedFromSql();
   const u=(id,login,name,role,o={})=>({user_id:id,login_id:login,user_name:name,role_code:role,is_active:true,must_change_pw:false,memo:'',created_at:'2026-12-01T00:00:00Z',updated_at:'2026-12-01T00:00:00Z',deactivated_at:null,...o});
@@ -32,7 +33,7 @@ function newState(){
        app_role:[{role_code:'ADMIN',role_name:'관리자',is_system:true,is_active:true,sort:1},{role_code:'SALES',role_name:'영업',is_system:false,is_active:true,sort:2},{role_code:'HR',role_name:'인사',is_system:false,is_active:true,sort:3},{role_code:'MGMT',role_name:'경영지원',is_system:false,is_active:true,sort:4}],
        app_setting:[{setting_key:'lock_minutes',setting_value:'10',updated_at:''},{setting_key:'backup_last_at',setting_value:'',updated_at:''},{setting_key:'backup_last_result',setting_value:'',updated_at:''},
                     {setting_key:'sales_source',setting_value:'sheet',updated_at:''},{setting_key:'sales_migrate_last',setting_value:'',updated_at:''},{setting_key:'sales_compare_last',setting_value:'',updated_at:''},
-                    {setting_key:'sales_cutover_last',setting_value:'',updated_at:''},{setting_key:'hr_source',setting_value:'sheet',updated_at:''},{setting_key:'hr_migrate_last',setting_value:'',updated_at:''},{setting_key:'hr_compare_last',setting_value:'',updated_at:''},...['mm_round_digit','mm_mode','cut_unit','cut_mode','lab_ins_ei_rate','lab_ins_ia_rate','lab_ins_expense','lab_ins_min'].map(k=>({setting_key:'calc.'+k,setting_value:'',updated_at:''}))],   // v4.4.0 db/007   // v4.3.0 db/006
+                    {setting_key:'sales_cutover_last',setting_value:'',updated_at:''},{setting_key:'hr_source',setting_value:'sheet',updated_at:''},{setting_key:'hr_migrate_last',setting_value:'',updated_at:''},{setting_key:'hr_compare_last',setting_value:'',updated_at:''},{setting_key:'hr_cutover_last',setting_value:'',updated_at:''},...SCHM.HR_SETTING_KEYS.map(k=>({setting_key:'hr.'+k,setting_value:'',updated_at:''})),...['mm_round_digit','mm_mode','cut_unit','cut_mode','lab_ins_ei_rate','lab_ins_ia_rate','lab_ins_expense','lab_ins_min'].map(k=>({setting_key:'calc.'+k,setting_value:'',updated_at:''}))],   // v4.4.0 db/007   // v4.3.0 db/006
        sales_pipeline:[],sales_project:[],sales_estimate:[],sales_history:[],sales_grade_rate:[],sales_followup:[],
        ...Object.fromEntries(HMM.HM_KEYS.map(k=>[HMM.hmTable(k),[]])),   // v4.5.0 db/008 인력 표 19개
        app_backup_table:seed.bk,
@@ -138,6 +139,9 @@ async function handleRoute(route,S){
     const r=mgLoadMock(S,body&&body.p_data,row); if(r.error) await J(route,400,{code:'P0001',message:r.error.message}); else await J(route,200,r.data); return true; }
   if(p.startsWith('/rest/v1/rpc/hr_migrate_')){   // v4.5.0: 인력 이전 함수(db/008)의 간이 모의 — 실제 SQL 은 tests/db_hr.mjs 가 PostgreSQL 엔진에서 확인한다
     const r=hrMigrateRpc(S,p.slice(13),body||{},row,role); if(r.error) await J(route,400,{code:'P0001',message:r.error}); else await J(route,200,r.data); return true; }
+  if(p.startsWith('/rest/v1/rpc/hr_')){   // v4.6.0: 인력 저장 · 전환 · 승격 함수(db/008 · db/009)의 간이 모의 — 실제 SQL 은 tests/db_hr.mjs · db_hr_cutover.mjs 가 PostgreSQL 엔진에서 확인한다
+    const r=hrRpc(S,p.slice(13),body||{},row,role);
+    if(r.error) await J(route,r.status||400,{code:r.code||'P0001',message:r.error}); else await J(route,200,r.data); return true; }
   if(p.startsWith('/rest/v1/rpc/sales_')){   // v4.4.0: 영업 저장 함수(db/006 · db/007)의 간이 모의 — 실제 SQL 은 tests/db_sales.mjs · db_cutover.mjs 가 PostgreSQL 엔진에서 확인한다
     const r=salesRpc(S,p.slice(13),body||{},row,role);
     if(r.error) await J(route,r.status||400,{code:r.code||'P0001',message:r.error}); else await J(route,200,r.data); return true; }
@@ -205,6 +209,157 @@ function hrMigrateRpc(S,name,a,who,role){
     const res={at:new Date().toISOString(),by:who.user_name,counts}; set('hr_migrate_last').setting_value=JSON.stringify(res);
     S.t.app_audit_log.push({log_id:++S.seq,logged_at:res.at,actor_id:who.user_id,actor_name:who.user_name,action:'인력 데이터 이전',target:'시트 → DB',before_value:'',after_value:JSON.stringify(counts)}); return {data:res}; }
   return {error:'no rpc '+name};
+}
+// ── 인력 저장 · 전환 · 승격 함수의 간이 모의(v4.6.0) ── 값은 DB 가 돌려주는 모양(정수 · 소수 = 숫자, 빈 값 = null). 실제 DB 가 거절하는 것은 같은 뜻으로 거절한다:
+// 권한(보기 역할 · 중지 계정), 동시 수정(수정 일시), 없는 번호, 허용되지 않은 표의 삭제, 단계 기록의 수정 · 삭제, 참조가 끊기는 추가 · 삭제, 허용값, 표에 없는 열.
+// 묶음 저장은 전부 성공 또는 전부 취소다(사본에서 실행해 끝까지 성공하면 반영). 시험이 S.rpcHook(name, args) 로 정한 호출을 실패시킬 수 있다.
+function hrRpc(S,name,a,who,role){
+  if(!who||!role) return {error:'permission denied for function '+name,code:'42501',status:403};
+  const admin=role==='ADMIN', lv=g=>admin?'E':((S.t.app_role_perm.find(x=>x.role_code===role&&x.group_code===g)||{}).perm_level||'N');
+  const canE=lv('G-HR')==='E', canV=lv('G-HR')!=='N', set=k=>S.t.app_setting.find(x=>x.setting_key===k);
+  const kst=()=>new Date(Date.now()+9*3600*1000).toISOString(), today=()=>kst().slice(0,10);
+  const stamp=old=>{ let n=kst().slice(0,19).replace('T',' '); if(old&&/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(old)&&old>=n){ const d=new Date(old.replace(' ','T')+'Z'); d.setUTCSeconds(d.getUTCSeconds()+1); n=d.toISOString().slice(0,19).replace('T',' '); } return n; };
+  const E=(error,code)=>({error,code:code||'P0001',status:code==='PT403'?403:code==='PT409'?409:400});
+  const tblOf=k=>SCHM.HR_DB[k]&&SCHM.HR_DB[k].table, pkOf=k=>SCHM.HEADERS[k][0], colsOf=k=>SCHM.HR_COLS[k];
+  const year=today().slice(0,4), tail=id=>{ const m=String(id||'').match(/(\d+)$/); return m?parseInt(m[1],10):0; };
+  if(S.rpcFail&&S.rpcFail[name]) return {error:S.rpcFail[name]};
+  if(S.rpcHook){ const m=S.rpcHook(name,a); if(m) return typeof m==='string'?{error:m}:m; }
+  const nextIds=(T,k,count,yr)=>{ const sp=SCHM.HR_TABS[k].id; if(!sp) throw E('번호를 발급하지 않는 표입니다: '+k);
+    const head=sp.prefix+(sp.yearly?String(yr||year)+'-':''); let max=0;
+    T[tblOf(k)].forEach(r=>{ const id=String(r[pkOf(k)]||''); if(id.startsWith(head)&&/^\d+$/.test(id.slice(head.length))) max=Math.max(max,parseInt(id.slice(head.length),10)); });
+    return Array.from({length:count},(_,i)=>head+String(max+i+1).padStart(sp.digits,'0')); };
+  const typed=(k,c,v)=>{ if(v===null||v===undefined||v==='') return null; const col=colsOf(k).find(x=>x.name===c), ty=SCHM.hrDbType(col.type);
+    if(ty==='int'){ if(!/^-?\d+$/.test(String(v))) throw E('invalid input syntax for type bigint: "'+v+'"','22P02'); return Number(v); }
+    if(ty==='num'){ if(!/^-?\d+(\.\d+)?$/.test(String(v))) throw E('invalid input syntax for type numeric: "'+v+'"','22P02'); return Number(v); }
+    if(ty==='date'&&!/^\d{4}-\d{2}-\d{2}$/.test(String(v))) throw E('invalid input syntax for type date: "'+v+'"','22007');
+    if(ty==='enum'&&col.enum&&!col.enum.includes(String(v))) throw E('new row for relation "'+tblOf(k)+'" violates check constraint "'+tblOf(k)+'_'+c+'_check"','23514');
+    return String(v); };
+  const refCheck=(T,k,row)=>{ Object.entries(SCHM.HR_DB[k].ref).forEach(([c,to])=>{ const v=row[c]; if(v===null||v===undefined) return; if(!T[tblOf(to)].some(x=>x[pkOf(to)]===v)) throw E('insert or update on table "'+tblOf(k)+'" violates foreign key constraint "'+tblOf(k)+'_'+c+'_fkey"','23503'); });
+    (SCHM.HR_DB[k].req||[]).forEach(c=>{ if(row[c]===null||row[c]===undefined) throw E('null value in column "'+c+'" of relation "'+tblOf(k)+'" violates not-null constraint','23502'); }); };
+  try{
+    if(name==='hr_next_ids'){ if(!canE&&!canV) return E('permission denied','42501'); return {data:nextIds(S.t,a.p_key,a.p_count||1,a.p_year)}; }
+    if(name==='hr_tx'){
+      if(!canE) return E('인력 화면의 수정 권한이 없습니다.','PT403');
+      if(set('hr_source').setting_value!=='db') return E('인력 데이터 전환이 확정되지 않았습니다.');
+      if(!Array.isArray(a.p_ops)) return E('저장할 내용이 없습니다.');
+      const T={}; Object.keys(SCHM.HR_DB).forEach(k=>{ T[tblOf(k)]=S.t[tblOf(k)].map(r=>({...r})); });   // 사본에서 실행(전부 성공해야 반영)
+      const map={}, out=[]; const rs=v=>typeof v==='string'&&v.slice(0,2)==='@@'&&map[v.slice(2)]!==undefined?map[v.slice(2)]:v;
+      for(const op of a.p_ops){
+        const k=op.k; if(!tblOf(k)) throw E('알 수 없는 표입니다: '+(k||'')); const t=T[tblOf(k)], pk=pkOf(k), names=colsOf(k).map(c=>c.name), hasUpd=names.includes('updated_at'), hasCrt=names.includes('created_at');
+        if(op.t==='a'){
+          const row={}; names.forEach(c=>{ row[c]=null; });
+          Object.keys(op.row||{}).forEach(c=>{ if(!names.includes(c)) throw E(tblOf(k)+' 표에 없는 열입니다: '+c); row[c]=typed(k,c,rs(op.row[c])); });
+          if(!row[pk]){ if(k==='S39') throw E('연락처는 인력 번호가 있어야 합니다.'); row[pk]=nextIds(T,k,1,op.year||(row.received_at?String(row.received_at).slice(0,4):undefined))[0]; }
+          if(t.some(x=>x[pk]===row[pk])) throw E('duplicate key value violates unique constraint "'+tblOf(k)+'_pkey"','23505');
+          if(hasCrt&&!row.created_at) row.created_at=today();
+          if(hasUpd&&!row.updated_at) row.updated_at=stamp(null);
+          refCheck(T,k,row); t.push(row); if(op.ref) map[op.ref]=row[pk];
+          out.push({id:row[pk],updated_at:hasUpd?row.updated_at:null});
+        }else if(op.t==='u'||op.t==='d'){
+          const id=rs(op.id); if(!id) throw E('대상 번호가 없습니다.');
+          const cur=t.find(x=>x[pk]===id); if(!cur) throw E('대상 행을 찾을 수 없습니다. 다시 불러와 주세요.','PT404');
+          if(hasUpd&&Object.prototype.hasOwnProperty.call(op,'base')&&String(cur.updated_at??'')!==String(op.base??'')) throw E('다른 사용자가 먼저 수정했습니다.','PT409');
+          if(op.t==='u'){
+            if(k==='S38') throw E('permission denied for table hr_cand_stage_log','42501');
+            const ch=op.ch||{}; Object.keys(ch).forEach(c=>{ if(c===pk) return; if(!names.includes(c)) throw E(tblOf(k)+' 표에 없는 열입니다: '+c); cur[c]=typed(k,c,rs(ch[c])); });
+            if(hasUpd) cur.updated_at=ch.updated_at?String(ch.updated_at):stamp(cur.updated_at);
+            refCheck(T,k,cur); out.push({id,updated_at:hasUpd?cur.updated_at:null});
+          }else{
+            if(!SCHM.HR_DELETABLE.has(k)) throw E('permission denied for table '+tblOf(k),'42501');
+            Object.keys(SCHM.HR_DB).forEach(k2=>Object.entries(SCHM.HR_DB[k2].ref).forEach(([c,to])=>{ if(to===k&&T[tblOf(k2)].some(x=>x[c]===id)) throw E('update or delete on table "'+tblOf(k)+'" violates foreign key constraint "'+tblOf(k2)+'_'+c+'_fkey" on table "'+tblOf(k2)+'"','23503'); }));
+            t.splice(t.indexOf(cur),1); out.push({id,updated_at:null});
+          }
+        }else throw E('알 수 없는 작업입니다: '+(op.t||''));
+      }
+      Object.assign(S.t,T); return {data:out};
+    }
+    if(name==='hr_code_add'){
+      if(!canE) return E('인력 화면의 수정 권한이 없습니다.','PT403');
+      const pre={role:'RL',industry:'IN',project_type:'PT',fail_reason:'FR'}[a.p_cat]; if(!pre) return E('알 수 없는 코드 분류입니다: '+(a.p_cat||''));
+      const nm=String(a.p_name||'').trim(); if(!nm) return E('이름을 입력해 주세요.'); const z=x=>String(x||'').replace(/\s+/g,'').toLowerCase();
+      const cur=S.t.hr_code.filter(c=>c.category===a.p_cat).sort((x,y)=>x.sort-y.sort).find(c=>z(c.setting_key)===z(nm));
+      if(cur) return {data:{code_id:cur.code_id,name:cur.setting_key,existed:true,is_active:cur.is_active||'Y'}};
+      const no=S.t.hr_code.filter(c=>new RegExp('^'+pre+'-\\d+$').test(c.code_id)).reduce((m,c)=>Math.max(m,tail(c.code_id)),0)+1, id=pre+'-'+String(no).padStart(3,'0');
+      S.t.hr_code.push({code_id:id,category:a.p_cat,setting_key:nm,setting_value:null,description:null,updated_at:today(),is_active:'Y',sort:S.t.hr_code.reduce((m,c)=>Math.max(m,c.sort||0),0)+1});
+      return {data:{code_id:id,name:nm,existed:false,is_active:'Y'}};
+    }
+    if(name==='hr_code_save'){
+      if(!admin) return E('관리자만 실행할 수 있습니다.','PT403');
+      if(!Array.isArray(a.p_rows)) return E('저장할 코드가 없습니다.'); const ids=new Set();
+      const next=a.p_rows.map((e,i)=>{ if(!e.code_id||!String(e.setting_key||'').trim()) throw E('코드 번호와 이름이 있어야 합니다.'); if(!['role','industry','project_type','fail_reason'].includes(e.category)) throw E('인력 코드가 아닌 분류입니다: '+(e.category||''));
+        if(ids.has(e.code_id)) throw E('같은 코드 번호가 두 번 있습니다: '+e.code_id); ids.add(e.code_id); const old=S.t.hr_code.find(c=>c.code_id===e.code_id);
+        const o={code_id:e.code_id,category:e.category,setting_key:String(e.setting_key).trim(),setting_value:e.setting_value||null,description:e.description||null,is_active:String(e.is_active||'Y').toUpperCase()==='N'?'N':'Y',sort:i+1};
+        o.updated_at=old&&old.setting_key===o.setting_key&&old.is_active===o.is_active?old.updated_at:today(); return o; });
+      S.t.hr_code=next; return {data:next.length};
+    }
+    if(name==='hr_project_list'){ if(!canV) return E('인력 화면의 보기 권한이 없습니다.','PT403'); return {data:S.t.sales_project.slice().sort((x,y)=>x.project_id<y.project_id?-1:1).map(p=>({project_id:p.project_id,project_name:p.project_name,start_date:p.start_date,end_date:p.end_date}))}; }
+    if(name==='hr_promote_list'){ if(!canV) return E('인력 화면의 보기 권한이 없습니다.','PT403'); return {data:S.t.sales_pipeline.slice().sort((x,y)=>x.pipeline_id<y.pipeline_id?-1:1).map(p=>({pipeline_id:p.pipeline_id,opportunity:p.opportunity,client:p.client,end_client:p.end_client,status:p.status}))}; }
+    if(name==='hr_promote'){
+      if(!canE) return E('인력 화면의 수정 권한이 없습니다.','PT403');
+      if(set('hr_source').setting_value!=='db') return E('인력 데이터 전환이 확정되지 않았습니다.');
+      const rq=S.t.hr_request.find(x=>x.request_id===a.p_request_id); if(!rq) return E('대상 행을 찾을 수 없습니다. 다시 불러와 주세요.','PT404');
+      if(String(rq.updated_at??'')!==String(a.p_base??'')) return E('다른 사용자가 먼저 수정했습니다.','PT409');
+      if(rq.pipeline_id) return E('이미 사업기회와 연결된 의뢰입니다.');
+      let pid=String(a.p_pipeline_id||'').trim(), created=false;
+      if(pid){ if(!S.t.sales_pipeline.some(p=>p.pipeline_id===pid)) return E('사업기회를 찾지 못했습니다: '+pid);
+        if(S.t.hr_request.some(x=>x.pipeline_id===pid&&x.request_id!==a.p_request_id)) return E('그 사업기회는 방금 다른 의뢰에 연결되었습니다. 다시 선택해 주세요.'); }
+      else{ const e=a.p_row||{}; if(!String(e.opportunity||'').trim()) return E('사업기회 이름을 입력해 주세요.');
+        pid='PL-'+year+'-'+String(S.t.sales_pipeline.reduce((m,p)=>Math.max(m,tail(p.pipeline_id)),0)+1).padStart(3,'0'); const now=new Date(Date.now()+(S.seq++)).toISOString();
+        S.t.sales_pipeline.push({pipeline_id:pid,opportunity:String(e.opportunity).trim(),client:e.client||'',end_client:e.end_client||'',probability:0,contract_amount:0,expected_start:e.expected_start||null,expected_end:e.expected_end||null,payment_cycle:'',status:'기회',memo:'의뢰 '+a.p_request_id+' 에서 승격',created_at:today(),biz_type:'인력공급',updated_at:now,updated_by:who.user_name});
+        S.t.sales_history.push({hist_id:'H-'+String(S.t.sales_history.reduce((m,h)=>Math.max(m,tail(h.hist_id)),0)+1).padStart(4,'0'),changed_at:today()+' 10:00',pipeline_id:pid,target:'사업기회',old_value:'',new_value:'등록',reason:'의뢰 '+a.p_request_id+' 에서 승격',source:'request'});
+        created=true; }
+      rq.pipeline_id=pid; rq.updated_at=stamp(rq.updated_at); return {data:{pipeline_id:pid,created,updated_at:rq.updated_at}};
+    }
+    if(name==='hr_promote_est_info'){ if(!canV) return E('인력 화면의 보기 권한이 없습니다.','PT403');
+      const rq=S.t.hr_request.find(x=>x.request_id===a.p_request_id); if(!rq||!rq.pipeline_id) return E('사업기회와 연결되지 않은 의뢰입니다.');
+      const def=S.t.sales_grade_rate.slice().sort((x,y)=>(String(y.is_default).toUpperCase()==='Y')-(String(x.is_default).toUpperCase()==='Y')||(x.sort||0)-(y.sort||0))[0];
+      return {data:{pipeline_id:rq.pipeline_id,names:S.t.sales_estimate.filter(e=>e.pipeline_id===rq.pipeline_id&&e.comp_type==='인건비').map(e=>e.item_name),set_id:def?def.set_id:''}}; }
+    if(name==='hr_promote_estimate'){
+      if(!canE) return E('인력 화면의 수정 권한이 없습니다.','PT403');
+      const rq=S.t.hr_request.find(x=>x.request_id===a.p_request_id); if(!rq||!rq.pipeline_id) return E('사업기회와 연결되지 않은 의뢰입니다.');
+      const pid=rq.pipeline_id; if(!S.t.sales_pipeline.some(p=>p.pipeline_id===pid)) return E('연결된 사업기회('+pid+')를 찾지 못했습니다. 영업 담당에게 확인해 주세요.');
+      let no=S.t.sales_estimate.reduce((m,e)=>Math.max(m,tail(e.estimate_id)),0), added=0, skipped=0; const ids=[];
+      for(const e of a.p_rows||[]){ if(!String(e.item_name||'').trim()) return E('견적 행의 이름이 없습니다.');
+        if(S.t.sales_estimate.some(x=>x.pipeline_id===pid&&x.comp_type==='인건비'&&x.item_name===e.item_name)){ skipped++; continue; }
+        no++; const id='EST-'+year+'-'+String(no).padStart(3,'0'), num=v=>v===''||v===undefined||v===null?null:Number(v);
+        S.t.sales_estimate.push({...Object.fromEntries(BK_COLS.sales_estimate.map(c=>[c,e[c]===undefined||e[c]===''?null:e[c]])),estimate_id:id,pipeline_id:pid,comp_type:'인건비',qty:num(e.qty),unit_price:Number(e.unit_price||0),buy_price:Number(e.buy_price||0),amount:Number(e.amount||0),mm:num(e.mm),created_at:e.created_at||today(),updated_at:new Date(Date.now()+(S.seq++)).toISOString(),updated_by:who.user_name});
+        ids.push(id); added++; }
+      return {data:{added,skipped,ids}};
+    }
+    if(name==='hr_cutover'){
+      if(!admin) return E('관리자만 실행할 수 있습니다.','PT403');
+      const src=set('hr_source'), parse=k=>{ try{ return JSON.parse(set(k).setting_value||'null'); }catch(e){ return null; } };
+      if(a.p_on){
+        if(src.setting_value==='db') return E('이미 전환이 확정되어 있습니다.');
+        const lastM=parse('hr_migrate_last'), cmp=parse('hr_compare_last');
+        if(!lastM) return E('이전을 실행한 기록이 없습니다. 「이전 실행」을 먼저 실행해 주세요.');
+        if(!cmp||cmp.ok!==true) return E('마지막 대조 결과가 전부 일치가 아닙니다. 「대조」를 다시 실행해 주세요.');
+        if(new Date(cmp.at)<new Date(lastM.at)) return E('대조한 뒤에 이전을 다시 실행했습니다. 「대조」를 다시 실행해 주세요.');
+        for(const k of HMM.HM_KEYS){ if(S.t[HMM.hmTable(k)].length!==((cmp.tabs[k]||{}).dbN)) return E('대조한 뒤에 DB 의 내용이 바뀌었습니다. 「대조」를 다시 실행해 주세요.'); }
+        Object.keys(a.p_settings||{}).forEach(k=>{ const x=set('hr.'+k); if(x) x.setting_value=String(a.p_settings[k]??''); });
+        src.setting_value='db'; S.t.app_screen.filter(x=>SCHM.HR_DB_SCREENS.includes(x.screen_code)).forEach(x=>{ x.data_source='db'; });
+      }else{
+        if(src.setting_value!=='db') return E('전환이 확정된 상태가 아닙니다.');
+        src.setting_value='sheet'; S.t.app_screen.filter(x=>SCHM.HR_DB_SCREENS.includes(x.screen_code)).forEach(x=>{ x.data_source='sheet'; });
+      }
+      const res={at:new Date().toISOString(),by:who.user_name,on:!!a.p_on}; set('hr_cutover_last').setting_value=JSON.stringify(res);
+      S.t.app_audit_log.push({log_id:++S.seq,logged_at:res.at,actor_id:who.user_id,actor_name:who.user_name,action:a.p_on?'인력 데이터 전환 확정':'인력 데이터 전환 해제',target:'화면의 인력 데이터',before_value:a.p_on?'시트':'DB',after_value:a.p_on?'DB':'시트'});
+      return {data:res};
+    }
+  }catch(e){ if(e&&e.error) return e; return {error:e.message||String(e),code:'XX000'}; }
+  return {error:'모의에 없는 함수 '+name};
+}
+// 시험 준비: 「인력 데이터 전환 확정」이 끝난 상태로 만든다 — 시트 모의 자료(sheets, 탭 이름 기준)를 실제 이전 도구의 점검 함수(hmCheck · hmPayload)로 바꿔 DB 모의에 넣는다.
+function hrCutoverFromSheets(S,sheets){
+  const R=SCHM.R, s10=(sheets||{})[R.S10[0]]||[SCHM.HEADERS.S10.slice()], head=(s10[0]||[]).map(x=>String(x??'').trim());
+  const s10rows=s10.slice(1).map(r=>Object.fromEntries(head.map((h,i)=>[h,r[i]??'']))), codeMap=SCHM.hrCodeMapOf(s10rows);
+  HMM.HM_KEYS.forEach(k=>{ const values=k==='CODE'?s10:((sheets||{})[R[k][0]]||[SCHM.HEADERS[k].slice()]);
+    const c=k==='CODE'?HMM.hmCodeCheck(values):HMM.hmCheck(k,values,codeMap), cols=HMM.hmCols(k);
+    S.t[HMM.hmTable(k)]=HMM.hmPayload(k,c.rows).map(r=>{ const o={}; cols.forEach(col=>{ const v=r[col.name]; o[col.name]=v===null||v===undefined?null:(col.type==='int'||col.type==='num')?Number(v):String(v); }); return o; }); });
+  const set=k=>S.t.app_setting.find(x=>x.setting_key===k);
+  set('hr_source').setting_value='db'; set('hr_cutover_last').setting_value=JSON.stringify({at:'2026-12-30T06:00:00Z',by:'대표',on:true});
+  S.t.app_screen.filter(x=>SCHM.HR_DB_SCREENS.includes(x.screen_code)).forEach(x=>{ x.data_source='db'; });
+  s10rows.forEach(r=>{ if(String(r.category||'')==='hr_setting'&&SCHM.HR_SETTING_KEYS.includes(r.setting_key)) set('hr.'+r.setting_key).setting_value=String(r.setting_value??''); });
 }
 // ── 영업 저장 함수의 간이 모의(v4.4.0) ──
 function salesRpc(S,name,a,who,role){
@@ -333,4 +488,4 @@ function initScript(S,who){
   const me={user_id:r.user_id,login_id:r.login_id,user_name:r.user_name,role_code:r.role_code,is_active:r.is_active,must_change_pw:r.must_change_pw,role_name:rn,lock_minutes:10,perms:permsOf(S,r.role_code)};
   return `try{if(!sessionStorage.getItem('hfc_test_init')){sessionStorage.setItem('hfc_test_init','1');sessionStorage.setItem('hfc_me',${JSON.stringify(JSON.stringify(me))});sessionStorage.setItem('hfc_sb',${JSON.stringify(JSON.stringify(session(a)))});}}catch(e){}`;
 }
-module.exports={SB_TEST_URL,UID,newState,handleRoute,initScript,umdPath,fakeAdmin,fnHandle,permsOf,bkDeps,cutoverFromSheets,salesRpc};
+module.exports={SB_TEST_URL,UID,newState,handleRoute,initScript,umdPath,fakeAdmin,fnHandle,permsOf,bkDeps,cutoverFromSheets,salesRpc,hrRpc,hrCutoverFromSheets};
