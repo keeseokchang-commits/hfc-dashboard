@@ -1,4 +1,4 @@
--- HFC 경영관리 DB 010 — 자금 데이터(매출·매입·고정비·통장 거래·부가세·지급 스케줄 등 표 10개 + 자금 코드·설정값) (Phase 4 설계서 phase4-fin-db-migration-design v0.1 §4, 승인 2026-12-30, 4-A / v4.7.0)
+-- HFC 경영관리 DB 010 — 자금 데이터(매출·매입·고정비·통장 거래·부가세·지급 스케줄 등 표 10개 + 자금 코드·설정값) (Phase 4 설계서 phase4-fin-db-migration-design v0.1 §4, 승인 2026-12-30, 4-A / v4.7.0, v4.7.1 수정)
 -- 변경 문서: db-physical-change-013 / 실행 위치: Supabase SQL Editor(운영 프로젝트). 여러 번 실행해도 같은 결과가 된다.
 -- 이 파일은 js/schema.js 의 자금 정의에서 만든다(tests/gen_db_fin.js). 직접 고치지 않는다.
 -- 내용: ① 표 11개(열 이름은 시트의 열 이름 그대로 + 최종 변경 일시 · 변경자) ② 접근 규칙 ③ 번호 발급 함수 ④ 시트 → DB 이전 함수 ⑤ 백업 대상 등록
@@ -20,7 +20,7 @@ create table if not exists public.fin_revenue(          -- S04_REVENUE 매출
   invoice_plan_date date,
   invoice_date date,
   matched_txn_id text,
-  recv_actual_date date,
+  recv_actual_date text check (recv_actual_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}'),
   touched_at timestamptz,
   touched_by text
 );
@@ -40,7 +40,7 @@ create table if not exists public.fin_cost(          -- S05_COST 매입
   invoice_plan_date date,
   invoice_date date,
   matched_txn_id text,
-  pay_actual_date date,
+  pay_actual_date text check (pay_actual_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}'),
   touched_at timestamptz,
   touched_by text
 );
@@ -70,7 +70,7 @@ create table if not exists public.fin_payout(          -- S15_PAYOUT 지급 스�
   date_edited text,
   memo text,
   matched_txn_id text,
-  pay_actual_date date,
+  pay_actual_date text check (pay_actual_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}'),
   updated_at text,
   touched_at timestamptz,
   touched_by text
@@ -108,7 +108,7 @@ create table if not exists public.fin_fixed_cost(          -- S06_FIXED_COST 고
   has_tax_invoice text,
   vat_amt bigint,
   matched_txn_id text,
-  pay_actual_date date,
+  pay_actual_date text check (pay_actual_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}'),
   item_code text,
   touched_at timestamptz,
   touched_by text
@@ -173,6 +173,22 @@ create table if not exists public.fin_dash(          -- S09_DASHBOARD 추정 대
   touched_at timestamptz,
   touched_by text
 );
+-- 일시(dtp) 열: 글자로 보관하고 날짜로 시작하는지만 검사한다. v4.7.0 에서 날짜 형식으로 만든 열(실제 입금일 · 실제 지급일)을 글자로 고친다. 여러 번 실행해도 같은 결과.
+alter table public.fin_revenue alter column recv_actual_date type text using recv_actual_date::text;
+alter table public.fin_revenue drop constraint if exists fin_revenue_recv_actual_date_check;
+alter table public.fin_revenue add constraint fin_revenue_recv_actual_date_check check (recv_actual_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}');
+alter table public.fin_cost alter column pay_actual_date type text using pay_actual_date::text;
+alter table public.fin_cost drop constraint if exists fin_cost_pay_actual_date_check;
+alter table public.fin_cost add constraint fin_cost_pay_actual_date_check check (pay_actual_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}');
+alter table public.fin_payout alter column pay_actual_date type text using pay_actual_date::text;
+alter table public.fin_payout drop constraint if exists fin_payout_pay_actual_date_check;
+alter table public.fin_payout add constraint fin_payout_pay_actual_date_check check (pay_actual_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}');
+alter table public.fin_fixed_cost alter column pay_actual_date type text using pay_actual_date::text;
+alter table public.fin_fixed_cost drop constraint if exists fin_fixed_cost_pay_actual_date_check;
+alter table public.fin_fixed_cost add constraint fin_fixed_cost_pay_actual_date_check check (pay_actual_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}');
+alter table public.fin_bank_txn alter column txn_date type text using txn_date::text;
+alter table public.fin_bank_txn drop constraint if exists fin_bank_txn_txn_date_check;
+alter table public.fin_bank_txn add constraint fin_bank_txn_txn_date_check check (txn_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}');
 create table if not exists public.fin_setting(          -- S10_SETTINGS 의 남은 항목(자금 코드 7종 · 설정값 · 월마감 기준 값). sid = 분류/항목 키
   sid text primary key,
   setting_key text not null,

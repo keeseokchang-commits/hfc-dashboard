@@ -420,21 +420,22 @@ function hrDbType(t){ return t==='N0'?'int':t==='N1'?'num':t==='D'?'date':t==='M
 // v4.7.0 자금 데이터(DB 이전 대상 시트 10개 + 설정 시트의 남은 항목)의 표 이름 · 이름 · 기본키 · 열 형식 — 한 곳(설계서 phase4-fin-db-migration-design v0.1 §4, 4-A).
 // 열 이름과 순서는 위 HEADERS 가 원본이다. db/010_fin.sql 은 이 정의에서 만든다(tests/gen_db_fin.js — tests/db_fin.mjs 가 일치를 확인).
 // 열 형식: int 정수(금액 · 건수 · 연도) / num 숫자(M/M · 정합도) / date 날짜(YYYY-MM-DD) / ym 연-월(YYYY-MM) / dtp 일시(앞 10자가 날짜 — 통장 거래의 시분초를 글자 그대로 보존) / 그 밖은 글자.
+// v4.7.1: 실제 입금일 · 실제 지급일(recv_actual_date · pay_actual_date)은 dtp 다 — 통장 대사가 통장 거래의 일시(시분초 포함)를 그대로 적는다(cashflow.html). 날짜만 있는 값도 있다(지급 스케줄의 지급완료 기록).
 // 빈 값은 모두 null 로 보관한다(0 으로 바꾸지 않는다) — 화면이 「빈 값」과 「0」을 구분하는 열이 있다(실잔액 · 실납부액 · 단가).
 // req: 비어 있으면 안 되는 열(기본키 제외). proj: 프로젝트 번호 열(DB 가 참조를 강제하지 않는다 — 삭제된 프로젝트의 행을 빼면 자금수지 합계가 달라진다). match: 통장 대사 연결 열(matched_txn_id)이 있는 표.
 // S08(월 실적)은 읽는 화면이 없어 이전하지 않는다(설계서 §2.2 F6).
 const FIN_DB={
   S04:{table:'fin_revenue',name:'매출',pk:'revenue_id',req:[],proj:'project_id',match:true,
-    types:{year_month:'ym',tax_invoice_amt:'int',cash_recv_amt:'int',cash_recv_date:'date',vat_amt:'int',invoice_plan_date:'date',invoice_date:'date',recv_actual_date:'date'}},
+    types:{year_month:'ym',tax_invoice_amt:'int',cash_recv_amt:'int',cash_recv_date:'date',vat_amt:'int',invoice_plan_date:'date',invoice_date:'date',recv_actual_date:'dtp'}},
   S05:{table:'fin_cost',name:'매입',pk:'cost_id',req:[],proj:'project_id',match:true,
-    types:{year_month:'ym',unit_price:'int',mm:'num',amount:'int',payment_date:'date',vat_amt:'int',invoice_plan_date:'date',invoice_date:'date',pay_actual_date:'date'}},
+    types:{year_month:'ym',unit_price:'int',mm:'num',amount:'int',payment_date:'date',vat_amt:'int',invoice_plan_date:'date',invoice_date:'date',pay_actual_date:'dtp'}},
   S17:{table:'fin_milestone',name:'마일스톤',pk:'project_id',req:[],proj:'project_id',match:false,types:{rounds:'int'}},
   S15:{table:'fin_payout',name:'지급 스케줄',pk:'payout_id',req:[],proj:'project_id',match:true,
-    types:{year_month:'ym',gross_amt:'int',withheld_amt:'int',ins_emp_amt:'int',employer_amt:'int',net_amt:'int',payment_date:'date',pay_actual_date:'date'}},
+    types:{year_month:'ym',gross_amt:'int',withheld_amt:'int',ins_emp_amt:'int',employer_amt:'int',net_amt:'int',payment_date:'date',pay_actual_date:'dtp'}},
   S18:{table:'fin_project_change',name:'프로젝트 변경 건',pk:'change_id',req:[],proj:'project_id',match:false,
     types:{effective_date:'date',sell_before:'int',sell_after:'int',buy_before:'int',buy_after:'int'}},
   S06:{table:'fin_fixed_cost',name:'고정비',pk:'fixed_id',req:[],proj:'',match:true,
-    types:{year_month:'ym',amount:'int',payment_date:'date',vat_amt:'int',pay_actual_date:'date'}},
+    types:{year_month:'ym',amount:'int',payment_date:'date',vat_amt:'int',pay_actual_date:'dtp'}},
   S13:{table:'fin_vat',name:'부가세',pk:'vat_id',req:[],proj:'',match:false,
     types:{year:'int',period_start:'date',period_end:'date',due_date:'date',sales_vat:'int',purchase_vat:'int',estimated_payment:'int',actual_payment:'int',paid_date:'date',other_deduct_vat:'int',carry_offset:'int',declared_tax:'int'}},
   S08_DETAIL:{table:'fin_bank_txn',name:'통장 거래',pk:'txn_id',req:['txn_date'],proj:'',match:false,

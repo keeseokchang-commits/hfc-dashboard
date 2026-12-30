@@ -21,6 +21,8 @@ chk(fs.readFileSync(R+'010_fin.sql','utf8')===G.gen(),'db/010_fin.sql 이 js/sch
 await run('001_auth_permission.sql');
 await db.exec(`insert into auth.users values ('${A}','ceo01@hfc.internal'),('${SA}','hong01@hfc.internal'),('${H}','kim02@hfc.internal'),('${MG}','lee03@hfc.internal'),('${X}','off04@hfc.internal');`);
 for(const f of ['002_first_admin.sql','003_perms_screen.sql','004_backup.sql','006_sales.sql','007_sales_cutover.sql','008_hr.sql','009_hr_cutover.sql']) await run(f);
+// v4.7.1: v4.7.0 의 SQL 로 만든 DB(실제 입금 · 지급일이 날짜 형식)에서 새 SQL 을 실행해도 열이 글자로 고쳐지는지 — 운영 DB 가 이 상태다
+await db.exec(`create table public.fin_revenue(revenue_id text primary key, project_id text, year_month text check (year_month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'), tax_invoice_amt bigint, cash_recv_amt bigint, cash_recv_date date, is_received text, memo text, vat_amt bigint, invoice_plan_date date, invoice_date date, matched_txn_id text, recv_actual_date date, touched_at timestamptz, touched_by text);`);
 await run('010_fin.sql'); await run('010_fin.sql');   // 두 번 실행해도 같은 결과
 await db.exec(`insert into app_user(user_id,login_id,user_name,role_code,must_change_pw,is_active) values ('${SA}','hong01','홍길동','SALES',false,true),('${H}','kim02','김영희','HR',false,true),('${MG}','lee03','이철수','MGMT',false,true),('${X}','off04','중지자','MGMT',false,false);`);
 const n=async q=>(await db.query(q)).rows;
@@ -39,6 +41,7 @@ chk((await n("select setting_value v from app_setting where setting_key='fin_sou
 { let same=true; for(const k of S.FIN_DB_ORDER){ const cols=(await n(`select column_name c from information_schema.columns where table_schema='public' and table_name='${S.FIN_DB[k].table}' order by ordinal_position`)).map(x=>x.c); if(cols.join()!==S.HEADERS[k].concat(['touched_at','touched_by']).join()) same=false; }
   chk(same,'모든 자금 표의 열 이름과 순서가 시트의 열과 같음(끝에 최종 변경 일시 · 변경자)'); }
 chk((await n("select column_name c from information_schema.columns where table_schema='public' and table_name='fin_setting' order by ordinal_position")).map(x=>x.c).join()===S.FIN_SET_DB.cols.concat(['touched_at','touched_by']).join(),'자금 코드 · 설정값 표의 열 = 정의의 열');
+chk((await n("select data_type t from information_schema.columns where table_schema='public' and column_name in ('recv_actual_date','pay_actual_date') and table_name like 'fin\\_%'")).every(x=>x.t==='text')&&(await n("select count(*)::int c from information_schema.columns where table_schema='public' and column_name in ('recv_actual_date','pay_actual_date') and table_name like 'fin\\_%'"))[0].c===4,'v4.7.1 실제 입금 · 지급일 열 4개는 글자 형식 — v4.7.0 에서 날짜 형식으로 만든 표(fin_revenue)도 고쳐짐');
 chk((await n("select count(*)::int c from information_schema.tables where table_schema='public' and table_name like 'fin\\_%' and table_name like '%cash\\_act%'"))[0].c===0,'월 실적(S08)의 표는 만들지 않음(설계서 F6)');
 { let ok=true; for(const t of T){ const r=await as('anon','',`select * from ${t}`); if(!r.err) ok=false; } chk(ok,'AT-FD-02 로그인 없는 호출: 11개 표 모두 조회 거절'); }
 
@@ -63,6 +66,7 @@ chk((await n("select tax_invoice_amt::text v from fin_revenue where revenue_id='
 chk((await n("select count(*)::int c from fin_dash where act_balance is null"))[0].c===1&&(await n("select count(*)::int c from fin_vat where actual_payment is null"))[0].c===1&&(await n("select count(*)::int c from fin_cost where unit_price is null"))[0].c===2&&(await n("select vat_amt::text v from fin_fixed_cost where fixed_id='FIX-2026-002'"))[0].v==='0','빈 금액은 null, 0 은 0 으로 구분해 저장(실잔액 · 실납부액 · 단가)');
 chk((await n("select memo v from fin_revenue where revenue_id='REV-2026-004'"))[0].v==="삭제된 프로젝트, '따옴표' \"큰따옴표\"\n줄바꿈",'따옴표 · 줄바꿈이 든 글자 그대로 저장');
 chk((await n("select txn_date v from fin_bank_txn where txn_id='TXN-20261130-001'"))[0].v==='2026-11-30 15:30:00'&&(await n("select txn_date v from fin_bank_txn where txn_id='TXN-20261210-001'"))[0].v==='2026-12-10','통장 거래 일시: 시분초를 글자 그대로, 날짜만 있는 값도 저장');
+chk((await n("select recv_actual_date v from fin_revenue where revenue_id='REV-2026-001'"))[0].v==='2026-11-30 15:30:00'&&(await n("select pay_actual_date v from fin_fixed_cost where fixed_id='FIX-2026-001'"))[0].v==='2026-11-25 10:02:11'&&(await n("select pay_actual_date v from fin_payout where payout_id like '%2026-11-BIZ%'"))[0].v==='2026-12-10','v4.7.1 실제 입금 · 지급일: 통장 거래의 일시를 글자 그대로 저장, 날짜만 있는 값도 저장');
 chk((await n("select count(*)::int c from fin_revenue where project_id='PRJ-2026-999'"))[0].c===1&&(await n("select matched_txn_id v from fin_revenue where revenue_id='REV-2026-004'"))[0].v==='TXN-20261031-009','프로젝트가 없는 행 · 통장 거래가 없는 대사 연결도 그대로 저장(참조를 강제하지 않음)');
 chk((await n("select count(*)::int c from fin_revenue where matched_txn_id='TXN-20261130-001'"))[0].c===2,'합산 매칭(거래 1건에 매출 2건) 그대로 저장');
 chk((await n("select sort::text||setting_key v from fin_setting order by sort limit 2")).map(x=>x.v).join()==='1매출입금,2매입지급'&&(await n("select count(*)::int c from fin_setting where category is null"))[0].c===1,'자금 코드 · 설정값의 순서(sort) = 시트의 줄 순서, 분류 없는 줄은 null');
@@ -83,6 +87,7 @@ r=await rpc(A,'fin_migrate_put','S08',[]); chk(!!r.err&&r.err.includes('알 수 
 r=await rpc(A,'fin_migrate_put','S04',[{revenue_id:'REV-Z',year_month:'2026-13'}]); chk(!!r.err&&/check constraint/.test(r.err),'연-월 형식이 아닌 값은 DB 가 거절(2026-13)');
 r=await rpc(A,'fin_migrate_put','S08_DETAIL',[{txn_id:'TXN-Z',txn_date:'11/30 15:30'}]); chk(!!r.err&&/check constraint/.test(r.err),'날짜로 시작하지 않는 거래 일시는 DB 가 거절');
 r=await rpc(A,'fin_migrate_put','S08_DETAIL',[{txn_id:'TXN-Z'}]); chk(!!r.err&&/null value|not-null/.test(r.err),'거래 일시가 빈 통장 거래는 DB 가 거절');
+r=await rpc(A,'fin_migrate_put','S04',[{revenue_id:'REV-Z2',recv_actual_date:'10/07 14:05'}]); chk(!!r.err&&/check constraint/.test(r.err),'v4.7.1 날짜로 시작하지 않는 실제 입금일은 DB 가 거절');
 r=await rpc(A,'fin_migrate_put','S04',[{revenue_id:'REV-2026-001'}]); chk(!!r.err&&/duplicate key/.test(r.err),'같은 번호는 DB 가 거절');
 await db.exec("update app_setting set setting_value='db' where setting_key='fin_source'");
 r=await rpc(A,'fin_migrate_begin'); chk(!!r.err&&r.err.includes('전환이 확정되어'),'AT-FM-03 전환 확정 뒤에는 이전을 다시 실행할 수 없음');

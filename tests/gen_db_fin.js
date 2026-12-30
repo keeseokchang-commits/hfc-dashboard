@@ -14,7 +14,7 @@ const ALL=FIN_DB_ORDER.map(k=>FIN_DB[k].table).concat([FIN_SET_DB.table]);
 
 function gen(){
   const L=[];
-  L.push(`-- HFC 경영관리 DB 010 — 자금 데이터(매출·매입·고정비·통장 거래·부가세·지급 스케줄 등 표 10개 + 자금 코드·설정값) (Phase 4 설계서 phase4-fin-db-migration-design v0.1 §4, 승인 2026-12-30, 4-A / v4.7.0)
+  L.push(`-- HFC 경영관리 DB 010 — 자금 데이터(매출·매입·고정비·통장 거래·부가세·지급 스케줄 등 표 10개 + 자금 코드·설정값) (Phase 4 설계서 phase4-fin-db-migration-design v0.1 §4, 승인 2026-12-30, 4-A / v4.7.0, v4.7.1 수정)
 -- 변경 문서: db-physical-change-013 / 실행 위치: Supabase SQL Editor(운영 프로젝트). 여러 번 실행해도 같은 결과가 된다.
 -- 이 파일은 js/schema.js 의 자금 정의에서 만든다(tests/gen_db_fin.js). 직접 고치지 않는다.
 -- 내용: ① 표 11개(열 이름은 시트의 열 이름 그대로 + 최종 변경 일시 · 변경자) ② 접근 규칙 ③ 번호 발급 함수 ④ 시트 → DB 이전 함수 ⑤ 백업 대상 등록
@@ -37,6 +37,10 @@ function gen(){
     L.push(`create table if not exists public.${D.table}(          -- ${R[k][0]} ${D.name}\n${lines.join(',\n')}\n);`);
     if(D.proj&&D.proj!==D.pk) L.push(`create index if not exists ${D.table}_${D.proj} on public.${D.table}(${D.proj});`);
   }
+  // v4.7.1: 날짜(date)로 만들었던 일시 열을 글자로 고친다 — v4.7.0 의 SQL 을 이미 실행한 DB 를 위한 구문이며, 새로 만드는 DB 에서는 아무것도 바꾸지 않는다.
+  L.push('-- 일시(dtp) 열: 글자로 보관하고 날짜로 시작하는지만 검사한다. v4.7.0 에서 날짜 형식으로 만든 열(실제 입금일 · 실제 지급일)을 글자로 고친다. 여러 번 실행해도 같은 결과.');
+  for(const k of FIN_DB_ORDER){ const D=FIN_DB[k];
+    HEADERS[k].filter(c=>D.types[c]==='dtp').forEach(c=>L.push(`alter table public.${D.table} alter column ${c} type text using ${c}::text;\nalter table public.${D.table} drop constraint if exists ${D.table}_${c}_check;\nalter table public.${D.table} add constraint ${D.table}_${c}_check check (${c} ~ ${RE_DTP});`)); }
   L.push(`create table if not exists public.${FIN_SET_DB.table}(          -- S10_SETTINGS 의 남은 항목(자금 코드 7종 · 설정값 · 월마감 기준 값). sid = 분류/항목 키
   sid text primary key,
   setting_key text not null,

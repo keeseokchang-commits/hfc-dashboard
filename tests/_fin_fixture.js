@@ -1,6 +1,6 @@
 // tests/_fin_fixture.js — 자금 시트 10개 + 설정 시트(S10)의 시험용 자료(v4.7.0). 시트에서 읽은 모양(글자, 쉼표가 든 숫자, 뒤쪽 빈 칸 생략, 빈 줄)으로 만든다.
 // 일부러 넣은 것: 쉼표가 든 금액, 빈 금액(0 과 구분), 프로젝트가 없는 매출 · 매입 행, 통장 거래가 없는 대사 연결, 합산 매칭(거래 1건 ↔ 매출 2건), 코드가 없는 거래 유형 이름,
-//   설정에 없는 고정비 항목 코드, 2027년 지급분(원천징수율 변경), 실잔액이 빈 정합도 줄, 따옴표 · 줄바꿈, 번호가 빈 줄, 이미 DB 로 옮긴 설정 줄(인력 코드 · 계산 설정 · 인력 설정값), 항목 키가 빈 줄.
+//   설정에 없는 고정비 항목 코드, 2027년 지급분(원천징수율 변경), 통장 거래의 일시가 든 실제 입금 · 지급일(통장 대사가 적는 값), 실잔액이 빈 정합도 줄, 따옴표 · 줄바꿈, 번호가 빈 줄, 이미 DB 로 옮긴 설정 줄(인력 코드 · 계산 설정 · 인력 설정값), 항목 키가 빈 줄.
 const S=require('../js/schema.js');
 function make(){
   const H=k=>S.HEADERS[k].slice();
@@ -19,13 +19,13 @@ function make(){
     ['PM','','','role','','RL-001','Y'],['보험','','','industry','','IN-001','Y'],['mm_round_digit','3','','hr_setting'],['short_tenure_months','3','','hr_setting'],
     ['','값만 있고 항목 키가 빈 줄','','parameter'],[]];
   d.S04=tab('S04',[
-    {revenue_id:'REV-2026-001',project_id:'PRJ-2026-001',year_month:'2026-11',tax_invoice_amt:'11,000,000',cash_recv_amt:'12,100,000',cash_recv_date:'2026-11-30',is_received:'Y',memo:'11월분',vat_amt:'1,100,000',invoice_plan_date:'2026-11-30',invoice_date:'2026-11-28',matched_txn_id:'TXN-20261130-001',recv_actual_date:'2026-11-30'},
+    {revenue_id:'REV-2026-001',project_id:'PRJ-2026-001',year_month:'2026-11',tax_invoice_amt:'11,000,000',cash_recv_amt:'12,100,000',cash_recv_date:'2026-11-30',is_received:'Y',memo:'11월분',vat_amt:'1,100,000',invoice_plan_date:'2026-11-30',invoice_date:'2026-11-28',matched_txn_id:'TXN-20261130-001',recv_actual_date:'2026-11-30 15:30:00'},
     {revenue_id:'REV-2026-002',project_id:'PRJ-2026-001',year_month:'2026-12',tax_invoice_amt:'11000000',cash_recv_amt:'12100000',cash_recv_date:'2026-12-31',is_received:'Y',vat_amt:'1100000',invoice_plan_date:'2026-12-31',invoice_date:'2026-12-01',matched_txn_id:'TXN-20261130-001',recv_actual_date:'2026-11-30'},   // 합산 매칭: 두 달치를 한 번에 입금
     {revenue_id:'REV-2026-003',project_id:'PRJ-2026-001',year_month:'2027-01',tax_invoice_amt:'11000000',cash_recv_amt:'12100000',cash_recv_date:'2027-01-31',is_received:'N',vat_amt:'1100000',invoice_plan_date:'2027-01-31'},
     {revenue_id:'REV-2026-004',project_id:'PRJ-2026-999',year_month:'2026-10',tax_invoice_amt:'5000000',cash_recv_amt:'5500000',cash_recv_date:'2026-10-31',is_received:'Y',memo:"삭제된 프로젝트, '따옴표' \"큰따옴표\"\n줄바꿈",vat_amt:'500000',invoice_date:'2026-10-30',matched_txn_id:'TXN-20261031-009',recv_actual_date:'2026-10-31'},   // 프로젝트 없음 + 통장 거래 없음
     ['','번호가 빈 줄'],[]]);
   d.S05=tab('S05',[
-    {cost_id:'COST-2026-001',project_id:'PRJ-2026-001',year_month:'2026-11',cost_type:'외주비',person_name:'',unit_price:'',mm:'',amount:'8,000,000',payment_date:'2026-11-30',vat_amt:'800,000',invoice_plan_date:'2026-11-30',invoice_date:'2026-11-29',matched_txn_id:'TXN-20261130-002',pay_actual_date:'2026-11-30'},
+    {cost_id:'COST-2026-001',project_id:'PRJ-2026-001',year_month:'2026-11',cost_type:'외주비',person_name:'',unit_price:'',mm:'',amount:'8,000,000',payment_date:'2026-11-30',vat_amt:'800,000',invoice_plan_date:'2026-11-30',invoice_date:'2026-11-29',matched_txn_id:'TXN-20261130-002',pay_actual_date:'2026-11-30 16:00:00'},
     {cost_id:'COST-2026-002',project_id:'PRJ-2026-001',year_month:'2026-12',cost_type:'인건비(계산서없음)',person_name:'홍길동',unit_price:'7000000',mm:'0.55',amount:'3850000',payment_date:'2027-01-10',memo:'계산서없음',vat_amt:'0'},
     {cost_id:'COST-2026-003',project_id:'PRJ-2026-999',year_month:'2026-10',cost_type:'외주비',amount:'4000000',payment_date:'2026-10-31',vat_amt:'400000'}]);
   d.S17=tab('S17',[{project_id:'PRJ-2026-002',rounds:'3',items_json:'[["선금",30,"2026-12-15"],["중도금",40,"2027-02-15"],["잔금",30,"2027-04-15"]]',updated_at:'2026-12-01'}]);
@@ -36,7 +36,7 @@ function make(){
     {payout_id:'PO-PRJ-2026-001-2026-12-SAL-c3d4',project_id:'PRJ-2026-001',year_month:'2026-12',pay_type:'급여',person_name:'김직원',est_item:'김직원|2026-12-01|2027-03-31',gross_amt:'4000000',withheld_amt:'120000',ins_emp_amt:'180000',employer_amt:'400000',net_amt:'3700000',payment_date:'2027-01-10',est_status:'추정'}]);
   d.S18=tab('S18',[{change_id:'CHG-2026-001',project_id:'PRJ-2026-001',pipeline_id:'PL-2026-001',change_type:'구성변경',target_item:'홍길동',effective_date:'2026-12-16',reason_code:'',reason_memo:'고객 요청으로 기간 단축',status:'적용완료',steps_done:'S12,S15,S04,S05,PRJ',impact_json:'{"S04":[{"revenue_id":"REV-2026-003","tax_invoice_amt":5500000}]}',amend_json:'[]',sell_before:'66000000',sell_after:'60500000',buy_before:'42000000',buy_after:'38500000',created_at:'2026-12-15 14:30'}]);
   d.S06=tab('S06',[
-    {fixed_id:'FIX-2026-001',year_month:'2026-11',category:'임대료',amount:'1,500,000',payment_date:'2026-11-25',memo:'',has_tax_invoice:'Y',vat_amt:'150,000',matched_txn_id:'TXN-20261125-001',pay_actual_date:'2026-11-25',item_code:'FX-001'},
+    {fixed_id:'FIX-2026-001',year_month:'2026-11',category:'임대료',amount:'1,500,000',payment_date:'2026-11-25',memo:'',has_tax_invoice:'Y',vat_amt:'150,000',matched_txn_id:'TXN-20261125-001',pay_actual_date:'2026-11-25 10:02:11',item_code:'FX-001'},
     {fixed_id:'FIX-2026-002',year_month:'2026-12',category:'기본급여',amount:'3000000',payment_date:'2026-12-10',has_tax_invoice:'N',vat_amt:'0',item_code:'FX-002'},
     {fixed_id:'FIX-2026-003',year_month:'2026-12',category:'보험료',amount:'200000',payment_date:'2026-12-20',has_tax_invoice:'N'},                         // 코드가 없는 이름
     {fixed_id:'FIX-2026-004',year_month:'2026-12',category:'옛 항목',amount:'100000',payment_date:'2026-12-20',has_tax_invoice:'N',vat_amt:'',item_code:'FX-099'}]);   // 설정에 없는 코드
