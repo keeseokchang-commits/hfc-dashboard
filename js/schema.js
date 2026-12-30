@@ -379,4 +379,38 @@ const SALES_TABS={
 };
 // 계산 설정(견적 · 프로젝트 화면이 쓰는 값) — 전환 뒤에는 DB(app_setting 의 calc.<키>)가 원본이다. 설정 시트(S10 hr_setting)의 같은 키를 대신한다.
 const CALC_SETTING_KEYS=['mm_round_digit','mm_mode','cut_unit','cut_mode','lab_ins_ei_rate','lab_ins_ia_rate','lab_ins_expense','lab_ins_min'];
-if(typeof module!=='undefined'&&module.exports) module.exports={SALES_TABS,CALC_SETTING_KEYS};
+// v4.5.0 인력 데이터(DB 이전 대상 시트 18개 + 인력 코드)의 표 이름 · 이름 · 참조 · 필수 열 — 한 곳(설계서 phase3-hr-db-migration-design v0.1 §4).
+// 열 이름 · 형태 · 허용값은 위 HR_TABS 가 원본이다(hrDbType 이 DB 형식으로 옮긴다). db/008_hr.sql 은 이 정의에서 만든다(tests/gen_db_hr.js — tests/db_hr.mjs 가 일치를 확인).
+// ref: {열: 참조하는 시트} — DB 가 강제하는 참조. req: 비어 있으면 안 되는 열(기본키 제외). 순서(HR_DB_ORDER)는 참조되는 표가 먼저 온다.
+// 강제하지 않는 참조: S32.pipeline_id · S25.project_id(영업 자료 — 삭제 · 포기되어도 번호를 유지한다), S25.source_contact_id(S26 과 서로 참조).
+const HR_DB={
+  S27:{table:'hr_party',name:'거래처',ref:{},req:[]},
+  S36:{table:'hr_party_contact',name:'거래처 담당자',ref:{party_id:'S27'},req:['party_id']},
+  S32:{table:'hr_request',name:'인력 의뢰',ref:{requester_party_id:'S27',end_client_party_id:'S27'},req:[]},
+  S33:{table:'hr_request_line',name:'의뢰 라인',ref:{request_id:'S32'},req:['request_id']},
+  S34:{table:'hr_search_order',name:'서치업체 발송',ref:{request_id:'S32',line_id:'S33',party_id:'S27'},req:['request_id']},
+  S20:{table:'hr_person',name:'인력',ref:{merged_into:'S20'},req:[]},
+  S39:{table:'hr_person_private',name:'연락처',ref:{person_id:'S20'},req:[]},
+  S37:{table:'hr_agent_run',name:'이력서 읽기 요청',ref:{},req:[]},
+  S28:{table:'hr_person_file',name:'이력서 파일 기록',ref:{person_id:'S20',source_party_id:'S27',match_person_id:'S20',run_id:'S37',order_id:'S34'},req:[]},
+  S31:{table:'hr_candidacy',name:'후보',ref:{line_id:'S33',person_id:'S20',via_party_id:'S27',order_id:'S34',resume_file_id:'S28'},req:['line_id','person_id']},
+  S38:{table:'hr_cand_stage_log',name:'후보 단계 기록',ref:{cand_id:'S31'},req:['cand_id']},
+  S21:{table:'hr_person_role',name:'인력 역할',ref:{person_id:'S20'},req:['person_id']},
+  S22:{table:'hr_person_skill',name:'인력 기술',ref:{person_id:'S20'},req:['person_id']},
+  S24:{table:'hr_person_cert',name:'학력 · 자격',ref:{person_id:'S20'},req:['person_id']},
+  S23:{table:'hr_person_career',name:'경력',ref:{person_id:'S20',client_party_id:'S27',file_id:'S28'},req:['person_id']},
+  S25:{table:'hr_assignment',name:'투입 · 현행 프로젝트',ref:{person_id:'S20',client_party_id:'S27',via_party_id:'S27'},req:['person_id']},
+  S26:{table:'hr_contact_log',name:'접촉 이력',ref:{person_id:'S20',assign_id:'S25'},req:['person_id']},
+  S29:{table:'hr_rating',name:'평가',ref:{person_id:'S20'},req:['person_id']},
+};
+const HR_DB_ORDER=Object.keys(HR_DB);
+// 인력 코드(S10 의 4개 분류) → hr_code. 열 이름은 S10 과 같고, sort 는 시트의 행 순서(DB 는 행 순서를 보관하지 않는다).
+const HR_CODE_DB={table:'hr_code',name:'인력 코드',cats:['role','industry','project_type','fail_reason'],cols:['code_id','category','setting_key','setting_value','description','updated_at','is_active','sort']};
+// 화면에 묶어 보여 주는 단위(설정 화면 「인력 데이터 이전」 카드). CODE = 인력 코드.
+const HR_DB_GROUPS=[
+  {name:'거래처 · 담당자',keys:['S27','S36']},{name:'의뢰 · 라인 · 발송',keys:['S32','S33','S34']},{name:'후보 · 단계 기록',keys:['S31','S38']},
+  {name:'인력 · 연락처 · 경력 등',keys:['S20','S39','S21','S22','S24','S23','S25','S26','S28','S29']},{name:'이력서 읽기 요청',keys:['S37']},{name:'인력 코드',keys:['CODE']},
+];
+// 시트 열 형태(HR_TABS) → DB 형식: text 글자 / int 정수 / num 소수 / date 날짜 / ym 연-월 / dt 일시(글자로 보관 — 수정 일시는 동시 수정 판정에 글자 그대로 쓴다) / enum 정해진 값
+function hrDbType(t){ return t==='N0'?'int':t==='N1'?'num':t==='D'?'date':t==='M'?'ym':t==='DT'?'dt':(t==='E'||t==='YN')?'enum':'text'; }
+if(typeof module!=='undefined'&&module.exports) module.exports={SALES_TABS,CALC_SETTING_KEYS,HR_TABS,HR_COLS,HEADERS,R,HR_DB,HR_DB_ORDER,HR_CODE_DB,HR_DB_GROUPS,hrDbType,HR_DELETABLE,HR_CODE_COLS,HR_CODE_RE,hrCodeMapOf,hrCellToCodes,ZERO_DEFAULT_COLS,ST};

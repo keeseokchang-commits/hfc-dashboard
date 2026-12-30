@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 시스템 설정</title>
-<link rel="stylesheet" href="css/common.css?v=4.4.0">
+<link rel="stylesheet" href="css/common.css?v=4.5.0">
 <style>
   :root {
     --bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;
@@ -136,6 +136,15 @@
   .mg-issues-t{font-weight:600;font-size:13px;margin-bottom:2px}
   .mg-excl{background:var(--bg);color:var(--text2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-size:12px;line-height:1.7;margin:8px 0;word-break:break-word}
   .mg-excl-t{font-weight:600;font-size:13px;margin-bottom:2px}
+  /* v4.5.0 인력 데이터 이전 카드 — 묶음 줄과 펼친 시트 줄 */
+  .hm-tgl{background:none;border:0;padding:0;margin:0;font:inherit;color:inherit;cursor:pointer;text-align:left}
+  .hm-caret{display:inline-block;width:12px;color:var(--text3)}
+  .hm-tbl td.l{white-space:normal;word-break:keep-all}
+  .hm-grp td{border-top:1px solid var(--border)}
+  .hm-sub td{background:var(--bg);font-size:12px}
+  .hm-sub td.l:first-child{padding-left:26px}
+  .hm-warn{color:#92400E}
+  .hm-why-bad{color:#991B1B}
   .mg-cmp{margin-top:12px;padding-top:12px;border-top:1px solid var(--border)}
   .mg-cmp-row{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:4px 0;border-bottom:1px dashed var(--border)}
   #mgCard .set-btn{min-width:150px}
@@ -433,6 +442,31 @@
     </div>
   </div>
 
+  <!-- ── 인력 데이터 이전 (v4.5.0: Phase 3 설계서 §6, 3-A — 미리보기·이전 실행·대조. 전환 확정은 3-B) ── -->
+  <div class="card" id="hmCard">
+    <div class="card-title"><span>🚚 인력 데이터 이전 <small style="font-weight:500;color:var(--text3)">(시트 → DB)</small></span><span class="mg-badge warn" id="hmBadge">확인 중</span></div>
+    <div class="set-help">의뢰 · 후보 · 인력 · 거래처 등 인력 시트 18개와 인력 코드를 DB로 이전합니다. 전환 확정 전에는 반복 실행할 수 있으며, 시트는 변경하지 않습니다. 인력 화면은 전환을 확정할 때까지 구글 시트를 이용합니다.</div>
+    <div id="hmBody"><div class="bk-state" style="margin-top:10px">이전 상태를 확인하는 중입니다…</div></div>
+    <div class="set-block">
+      <div class="set-row">
+        <button class="btn btn-primary set-btn" id="hmPrev" onclick="hmPreview()" disabled>미리보기</button>
+        <div class="set-help bk-why" id="hmPrevWhy">시트 18개와 인력 코드를 읽어 행 수와 점검 결과를 표시합니다. DB 는 변경하지 않습니다.</div>
+      </div>
+      <div class="set-row" style="margin-top:10px">
+        <button class="btn btn-primary set-btn" id="hmRun" onclick="hmRun()" disabled>이전 실행</button>
+        <div class="set-help bk-why" id="hmRunWhy">미리보기를 먼저 실행해 주세요.</div>
+      </div>
+      <div class="set-row" style="margin-top:10px">
+        <button class="btn btn-secondary set-btn bk-sec" id="hmCmp" onclick="hmCompareNow()" disabled>대조</button>
+        <div class="set-help bk-why" id="hmCmpWhy">이전을 실행한 뒤에 사용할 수 있습니다.</div>
+      </div>
+      <div class="set-row" style="margin-top:10px">
+        <button class="btn btn-primary set-btn" id="hmFix" disabled>전환 확정</button>
+        <div class="set-help bk-why" id="hmFixWhy">3-B(v4.6.0)에서 제공합니다. 그때까지 인력 화면은 구글 시트를 이용합니다.</div>
+      </div>
+    </div>
+  </div>
+
   <!-- ── 시스템 정보 ── -->
   <div class="card">
     <div class="card-title">ℹ️ 시스템 정보</div>
@@ -457,19 +491,20 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=4.4.0"></script>
-<script src="js/common.js?v=4.4.0"></script>
+<script src="js/schema.js?v=4.5.0"></script>
+<script src="js/common.js?v=4.5.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=4.4.0"></script>
-<script src="js/perm.js?v=4.4.0"></script>
-<script src="js/auth.js?v=4.4.0"></script>
-<script src="js/db.js?v=4.4.0"></script>
-<script src="js/cmn-sheet.js?v=4.4.0"></script>
-<script src="js/cmn-init.js?v=4.4.0"></script>
-<script src="js/integrity.js?v=4.4.0"></script>
-<script src="js/migrate.js?v=4.4.0"></script>
-<script src="js/calc.js?v=4.4.0"></script>
-<script src="js/nav.js?v=4.4.0"></script>
+<script src="js/sb.js?v=4.5.0"></script>
+<script src="js/perm.js?v=4.5.0"></script>
+<script src="js/auth.js?v=4.5.0"></script>
+<script src="js/db.js?v=4.5.0"></script>
+<script src="js/cmn-sheet.js?v=4.5.0"></script>
+<script src="js/cmn-init.js?v=4.5.0"></script>
+<script src="js/integrity.js?v=4.5.0"></script>
+<script src="js/migrate.js?v=4.5.0"></script>
+<script src="js/migrate-hr.js?v=4.5.0"></script>
+<script src="js/calc.js?v=4.5.0"></script>
+<script src="js/nav.js?v=4.5.0"></script>
 <script>
 let rateRows=[];      // S11 전체 행 (객체 배열)
 let currentSetId=null;
@@ -942,6 +977,7 @@ async function saveSecMin(){ const r=await secSetIdle(document.getElementById('s
 // ── v4.2.0 DB 백업·복원 카드 (설계서 auth-permission-phase1-design v0.1 §9). 실제 처리는 서버 기능 backup, 화면은 호출과 표시만 한다 ──
 const BK_TABLE_NAME={app_role:'역할',app_screen_group:'화면 묶음',app_screen:'화면',app_role_perm:'역할별 권한',app_user:'사용자',app_setting:'시스템 설정',app_audit_log:'관리 기록',
   sales_pipeline:'사업기회',sales_grade_rate:'등급 단가표',sales_project:'프로젝트',sales_estimate:'견적',sales_history:'변경 이력',sales_followup:'자금 후속 처리 대기'};   // v4.3.0: 영업 표(db/006)
+Object.keys(HR_DB).forEach(k=>{ BK_TABLE_NAME[HR_DB[k].table]=HR_DB[k].name; }); BK_TABLE_NAME[HR_CODE_DB.table]=HR_CODE_DB.name;   // v4.5.0: 인력 표(db/008) — 이름은 js/schema.js 한 곳
 const BK_CONFIRM='복원';   // 서버 기능의 확인 문구와 같은 값
 const bkName=t=>BK_TABLE_NAME[t]||t;
 const bkEsc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1034,6 +1070,7 @@ async function bkRestore(){
 }
 window.addEventListener('load',bkLoad);
 window.addEventListener('load',mgLoad);   // v4.3.0 영업 데이터 이전 카드(js/migrate.js)
+window.addEventListener('load',hmLoad);   // v4.5.0 인력 데이터 이전 카드(js/migrate-hr.js)
 window.addEventListener('load',loadSec);
 </script>
 <script src="https://accounts.google.com/gsi/client" async defer onload="initOAuth()"></script>

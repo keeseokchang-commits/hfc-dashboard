@@ -29,6 +29,22 @@ async function open(file,sheets,opts={}){
       const key=Object.keys(sheets).find(k=>d.includes('/'+k+'!')||d.includes('/'+k+'?')||d.includes(k+'!'));
       if(m!=='GET'){let body=null;try{body=JSON.parse(route.request().postData());}catch(e){}
         const wk=Object.keys(sheets).find(k=>d.includes(k));if(wk&&body&&body.values){writes[wk]=body.values;if(opts.liveSheets&&!d.includes(':append'))sheets[wk]=body.values;}   /* v4.4.0 opts.liveSheets: 전체 기록을 시트 모의에 반영(기록한 뒤 다시 읽는 흐름 — 프로젝트 변경의 「이어서 적용」) */return route.fulfill({status:200,contentType:'application/json',body:'{}'});}
+      // v4.5.0 인력 데이터 이전 도구가 쓰는 호출 — 실제 구글의 응답을 흉내 낸다.
+      // ① 여러 범위 읽기(values:batchGet): 범위 안의 행만 돌려준다. 없는 탭이 하나라도 있으면 전체가 400. opts.batchFail = {status,message} 이면 그대로 실패.
+      if(d.includes('/values:batchGet')){ const rs=new URL(u).searchParams.getAll('ranges');
+        if(opts.batchFail) return route.fulfill({status:opts.batchFail.status,contentType:'application/json',body:JSON.stringify({error:{code:opts.batchFail.status,message:opts.batchFail.message}})});
+        const miss=rs.find(r=>!(r.split('!')[0] in sheets)); if(miss) return route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:{code:400,message:'Unable to parse range: '+miss,status:'INVALID_ARGUMENT'}})});
+        const gridOf=tab=>(opts.grid&&opts.grid[tab])||Math.max(1000,(sheets[tab]||[]).length);
+        const pr=r=>{ const [tab,rg]=r.split('!'), mm=rg.match(/^([A-Z]+)(\d+):([A-Z]+)(\d+)$/); return {tab,a:mm?parseInt(mm[2],10):1,b:mm?parseInt(mm[4],10):1e9,one:!!mm&&mm[1]===mm[3]}; };
+        const out=rs.find(r=>pr(r).a>gridOf(pr(r).tab)); if(out) return route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:{code:400,message:'Range ('+out+') exceeds grid limits. Max rows: '+gridOf(pr(out).tab),status:'INVALID_ARGUMENT'}})});   // 시작 행이 시트 크기 밖이면 전체가 400
+        return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({valueRanges:rs.map(r=>{ const x=pr(r); let v=(sheets[x.tab]||[]).slice(x.a-1,x.b); if(x.one) v=v.map(q=>[(q||[])[0]??'']); while(v.length&&!(v[v.length-1]||[]).some(c=>String(c??'')!=='')) v.pop(); return v.length?{range:r,majorDimension:'ROWS',values:v}:{range:r,majorDimension:'ROWS'}; })})}); }
+      // ② 시트 목록과 크기(spreadsheets.get): 전체 행 수 = opts.grid[탭] 또는 1,000행(값이 더 많으면 그만큼).
+      if(/\/spreadsheets\/[^/?]+\?fields=/.test(d)) return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({sheets:Object.keys(sheets).map((t,i)=>({properties:{sheetId:i+1,title:t,gridProperties:{rowCount:(opts.grid&&opts.grid[t])||Math.max(1000,(sheets[t]||[]).length)}}}))})});
+      // ③ 한도 아래 구간 읽기(A{한도+1}:A{전체 행 수}): 시작 행이 시트 크기 밖이면 400.
+      const om=d.match(/\/values\/([^/!?]+)!A(\d+):A(\d+)(\?|$)/);
+      if(om&&om[2]!==om[3]&&om[1] in sheets){ const g=(opts.grid&&opts.grid[om[1]])||Math.max(1000,(sheets[om[1]]||[]).length), a=parseInt(om[2],10);
+        if(a>g) return route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:{code:400,message:'Range ('+om[1]+'!A'+om[2]+':A'+om[3]+') exceeds grid limits. Max rows: '+g,status:'INVALID_ARGUMENT'}})});
+        const v=(sheets[om[1]]||[]).slice(a-1,parseInt(om[3],10)).map(r=>[(r||[])[0]??'']); return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(v.length?{values:v}:{})}); }
       const lm=d.match(/!A(\d+):A\1(\?|$)/);
       if(lm){   // 읽기 한도 초과 행 확인(writeGuard · mgOverLimit). v4.3.1: 실제 구글의 응답을 흉내 낸다 —
         // opts.grid[탭] = 시트의 전체 행 수: 요청한 행이 그보다 크면 400(시트 크기 밖). opts.over[탭] = 한도 아래 칸에 값이 있음. opts.limitFail[탭] = 그 밖의 실패(상태·사유).
