@@ -417,4 +417,42 @@ const HR_SETTING_KEYS=['short_tenure_months','exit_alert_days','reconfirm_days',
 const HR_DB_SCREENS=['stf_req','stf_req_detail','stf_cand_add','candidate','stf_cand_detail','party'];
 // 시트 열 형태(HR_TABS) → DB 형식: text 글자 / int 정수 / num 소수 / date 날짜 / ym 연-월 / dt 일시(글자로 보관 — 수정 일시는 동시 수정 판정에 글자 그대로 쓴다) / enum 정해진 값
 function hrDbType(t){ return t==='N0'?'int':t==='N1'?'num':t==='D'?'date':t==='M'?'ym':t==='DT'?'dt':(t==='E'||t==='YN')?'enum':'text'; }
-if(typeof module!=='undefined'&&module.exports) module.exports={SALES_TABS,CALC_SETTING_KEYS,HR_SETTING_KEYS,HR_DB_SCREENS,S10_HR_SETTING_CAT,NUMERIC_COLS,HR_TABS,HR_COLS,HEADERS,R,HR_DB,HR_DB_ORDER,HR_CODE_DB,HR_DB_GROUPS,hrDbType,HR_DELETABLE,HR_CODE_COLS,HR_CODE_RE,hrCodeMapOf,hrCellToCodes,ZERO_DEFAULT_COLS,ST};
+// v4.7.0 자금 데이터(DB 이전 대상 시트 10개 + 설정 시트의 남은 항목)의 표 이름 · 이름 · 기본키 · 열 형식 — 한 곳(설계서 phase4-fin-db-migration-design v0.1 §4, 4-A).
+// 열 이름과 순서는 위 HEADERS 가 원본이다. db/010_fin.sql 은 이 정의에서 만든다(tests/gen_db_fin.js — tests/db_fin.mjs 가 일치를 확인).
+// 열 형식: int 정수(금액 · 건수 · 연도) / num 숫자(M/M · 정합도) / date 날짜(YYYY-MM-DD) / ym 연-월(YYYY-MM) / dtp 일시(앞 10자가 날짜 — 통장 거래의 시분초를 글자 그대로 보존) / 그 밖은 글자.
+// 빈 값은 모두 null 로 보관한다(0 으로 바꾸지 않는다) — 화면이 「빈 값」과 「0」을 구분하는 열이 있다(실잔액 · 실납부액 · 단가).
+// req: 비어 있으면 안 되는 열(기본키 제외). proj: 프로젝트 번호 열(DB 가 참조를 강제하지 않는다 — 삭제된 프로젝트의 행을 빼면 자금수지 합계가 달라진다). match: 통장 대사 연결 열(matched_txn_id)이 있는 표.
+// S08(월 실적)은 읽는 화면이 없어 이전하지 않는다(설계서 §2.2 F6).
+const FIN_DB={
+  S04:{table:'fin_revenue',name:'매출',pk:'revenue_id',req:[],proj:'project_id',match:true,
+    types:{year_month:'ym',tax_invoice_amt:'int',cash_recv_amt:'int',cash_recv_date:'date',vat_amt:'int',invoice_plan_date:'date',invoice_date:'date',recv_actual_date:'date'}},
+  S05:{table:'fin_cost',name:'매입',pk:'cost_id',req:[],proj:'project_id',match:true,
+    types:{year_month:'ym',unit_price:'int',mm:'num',amount:'int',payment_date:'date',vat_amt:'int',invoice_plan_date:'date',invoice_date:'date',pay_actual_date:'date'}},
+  S17:{table:'fin_milestone',name:'마일스톤',pk:'project_id',req:[],proj:'project_id',match:false,types:{rounds:'int'}},
+  S15:{table:'fin_payout',name:'지급 스케줄',pk:'payout_id',req:[],proj:'project_id',match:true,
+    types:{year_month:'ym',gross_amt:'int',withheld_amt:'int',ins_emp_amt:'int',employer_amt:'int',net_amt:'int',payment_date:'date',pay_actual_date:'date'}},
+  S18:{table:'fin_project_change',name:'프로젝트 변경 건',pk:'change_id',req:[],proj:'project_id',match:false,
+    types:{effective_date:'date',sell_before:'int',sell_after:'int',buy_before:'int',buy_after:'int'}},
+  S06:{table:'fin_fixed_cost',name:'고정비',pk:'fixed_id',req:[],proj:'',match:true,
+    types:{year_month:'ym',amount:'int',payment_date:'date',vat_amt:'int',pay_actual_date:'date'}},
+  S13:{table:'fin_vat',name:'부가세',pk:'vat_id',req:[],proj:'',match:false,
+    types:{year:'int',period_start:'date',period_end:'date',due_date:'date',sales_vat:'int',purchase_vat:'int',estimated_payment:'int',actual_payment:'int',paid_date:'date',other_deduct_vat:'int',carry_offset:'int',declared_tax:'int'}},
+  S08_DETAIL:{table:'fin_bank_txn',name:'통장 거래',pk:'txn_id',req:['txn_date'],proj:'',match:false,
+    types:{txn_date:'dtp',inflow_amt:'int',outflow_amt:'int',balance:'int',year_month:'ym'}},
+  S02:{table:'fin_cash_est',name:'추정 자금수지',pk:'year_month',req:[],proj:'',match:false,
+    types:{year_month:'ym',est_inflow:'int',est_outflow:'int',est_vat:'int',est_balance:'int'}},
+  S09:{table:'fin_dash',name:'추정 대비 실적',pk:'year_month',req:[],proj:'',match:false,
+    types:{year_month:'ym',est_balance:'int',act_balance:'int',diff_amount:'int',accuracy_pct:'num'}},
+};
+const FIN_DB_ORDER=Object.keys(FIN_DB);
+// 설정 시트(S10)의 남은 항목 → fin_setting. 인력 코드 4종(hr_code)과 계산 설정 · 인력 설정값(app_setting)은 Phase 2 · 3 에서 옮겼으므로 뺀다.
+// sid = 분류 + '/' + 항목 키(이전 도구가 만든다 — 시트에는 없는 열), sort = 시트의 줄 순서(DB 는 행 순서를 보관하지 않는다).
+const FIN_SET_DB={table:'fin_setting',name:'자금 코드 · 설정값',cols:['sid','setting_key','setting_value','description','category','updated_at','code_id','is_active','sort']};
+// 화면에 묶어 보여 주는 단위(설정 화면 「자금 데이터 이전」 카드). SET = 자금 코드 · 설정값.
+const FIN_DB_GROUPS=[
+  {name:'매출 · 매입 · 마일스톤',keys:['S04','S05','S17']},{name:'지급 스케줄 · 프로젝트 변경 건',keys:['S15','S18']},{name:'고정비 · 부가세',keys:['S06','S13']},
+  {name:'통장 거래',keys:['S08_DETAIL']},{name:'추정 자금수지 · 정합도',keys:['S02','S09']},{name:'자금 코드 · 설정값',keys:['SET']},
+];
+// 번호 형식(DB 가 발급 — 4-B 의 저장 함수가 쓴다). 모두 「접두-연도-일련 3자리」.
+const FIN_ID_SPEC={S04:'REV-',S05:'COST-',S06:'FIX-',S18:'CHG-'};
+if(typeof module!=='undefined'&&module.exports) module.exports={FIN_DB,FIN_DB_ORDER,FIN_SET_DB,FIN_DB_GROUPS,FIN_ID_SPEC,S10_CODE_CATS,SALES_TABS,CALC_SETTING_KEYS,HR_SETTING_KEYS,HR_DB_SCREENS,S10_HR_SETTING_CAT,NUMERIC_COLS,HR_TABS,HR_COLS,HEADERS,R,HR_DB,HR_DB_ORDER,HR_CODE_DB,HR_DB_GROUPS,hrDbType,HR_DELETABLE,HR_CODE_COLS,HR_CODE_RE,hrCodeMapOf,hrCellToCodes,ZERO_DEFAULT_COLS,ST};

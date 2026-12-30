@@ -17,11 +17,12 @@ function seedFromSql(){
   const groups=[...sql.matchAll(/\('(G-[A-Z]+)','([^']*)',(true|false),(\d+)\)/g)].map(m=>({group_code:m[1],group_name:m[2],is_fixed:m[3]==='true',sort:+m[4]}));
   const screens=[...sql.matchAll(/\('([a-z_]+)','([^']*)','(G-[A-Z]+)','(sheet|db)'\)/g)].map(m=>({screen_code:m[1],screen_name:m[2],group_code:m[3],data_source:m[4]}));
   const perms=[...sql.matchAll(/\('([A-Z]+)','(G-[A-Z]+)','([NVE])','초기 값'\)/g)].map(m=>({role_code:m[1],group_code:m[2],perm_level:m[3],updated_at:'2026-12-01T00:00:00Z',updated_by:'초기 값'}));
-  const bk=[...sql.matchAll(/\('((?:app|sales|hr)_[a-z_]+)',(\d+)\)/g)].map(m=>({table_name:m[1],sort:+m[2]})).sort((a,b)=>a.sort-b.sort);   // db/004 백업 대상 목록
+  const bk=[...sql.matchAll(/\('((?:app|sales|hr|fin)_[a-z_]+)',(\d+)\)/g)].map(m=>({table_name:m[1],sort:+m[2]})).sort((a,b)=>a.sort-b.sort);   // db/004 백업 대상 목록
   return {groups,screens,perms,bk};
 }
 const HMM=require('../js/migrate-hr.js');   // v4.5.0 인력 데이터 이전(표 이름 · 열 형식)
 const SCHM=require('../js/schema.js');     // v4.6.0 인력 표 정의(열 · 허용값 · 참조 · 삭제 허용 표)
+const FMM=require('../js/migrate-fin.js');   // v4.7.0 자금 데이터 이전(표 이름 · 열 형식)
 function newState(){
   const seed=seedFromSql();
   const u=(id,login,name,role,o={})=>({user_id:id,login_id:login,user_name:name,role_code:role,is_active:true,must_change_pw:false,memo:'',created_at:'2026-12-01T00:00:00Z',updated_at:'2026-12-01T00:00:00Z',deactivated_at:null,...o});
@@ -33,9 +34,10 @@ function newState(){
        app_role:[{role_code:'ADMIN',role_name:'관리자',is_system:true,is_active:true,sort:1},{role_code:'SALES',role_name:'영업',is_system:false,is_active:true,sort:2},{role_code:'HR',role_name:'인사',is_system:false,is_active:true,sort:3},{role_code:'MGMT',role_name:'경영지원',is_system:false,is_active:true,sort:4}],
        app_setting:[{setting_key:'lock_minutes',setting_value:'10',updated_at:''},{setting_key:'backup_last_at',setting_value:'',updated_at:''},{setting_key:'backup_last_result',setting_value:'',updated_at:''},
                     {setting_key:'sales_source',setting_value:'sheet',updated_at:''},{setting_key:'sales_migrate_last',setting_value:'',updated_at:''},{setting_key:'sales_compare_last',setting_value:'',updated_at:''},
-                    {setting_key:'sales_cutover_last',setting_value:'',updated_at:''},{setting_key:'hr_source',setting_value:'sheet',updated_at:''},{setting_key:'hr_migrate_last',setting_value:'',updated_at:''},{setting_key:'hr_compare_last',setting_value:'',updated_at:''},{setting_key:'hr_cutover_last',setting_value:'',updated_at:''},...SCHM.HR_SETTING_KEYS.map(k=>({setting_key:'hr.'+k,setting_value:'',updated_at:''})),...['mm_round_digit','mm_mode','cut_unit','cut_mode','lab_ins_ei_rate','lab_ins_ia_rate','lab_ins_expense','lab_ins_min'].map(k=>({setting_key:'calc.'+k,setting_value:'',updated_at:''}))],   // v4.4.0 db/007   // v4.3.0 db/006
+                    {setting_key:'sales_cutover_last',setting_value:'',updated_at:''},{setting_key:'hr_source',setting_value:'sheet',updated_at:''},{setting_key:'hr_migrate_last',setting_value:'',updated_at:''},{setting_key:'hr_compare_last',setting_value:'',updated_at:''},{setting_key:'hr_cutover_last',setting_value:'',updated_at:''},{setting_key:'fin_source',setting_value:'sheet',updated_at:''},{setting_key:'fin_migrate_last',setting_value:'',updated_at:''},{setting_key:'fin_compare_last',setting_value:'',updated_at:''},...SCHM.HR_SETTING_KEYS.map(k=>({setting_key:'hr.'+k,setting_value:'',updated_at:''})),...['mm_round_digit','mm_mode','cut_unit','cut_mode','lab_ins_ei_rate','lab_ins_ia_rate','lab_ins_expense','lab_ins_min'].map(k=>({setting_key:'calc.'+k,setting_value:'',updated_at:''}))],   // v4.4.0 db/007   // v4.3.0 db/006
        sales_pipeline:[],sales_project:[],sales_estimate:[],sales_history:[],sales_grade_rate:[],sales_followup:[],
        ...Object.fromEntries(HMM.HM_KEYS.map(k=>[HMM.hmTable(k),[]])),   // v4.5.0 db/008 인력 표 19개
+       ...Object.fromEntries(FMM.FM_KEYS.map(k=>[FMM.fmTable(k),[]])),   // v4.7.0 db/010 자금 표 11개
        app_backup_table:seed.bk,
        app_screen_group:seed.groups,app_screen:seed.screens,app_role_perm:seed.perms,
        app_audit_log:[]},
@@ -71,7 +73,7 @@ function mgLoadMock(S,data,who){
   S.t.app_audit_log.push({log_id:++S.seq,logged_at:now,actor_id:who.user_id,actor_name:who.user_name,action:'영업 데이터 이전',target:'시트 → DB',before_value:'',after_value:JSON.stringify(counts)});
   return {data:res};
 }
-function bkCols(S,t){ const r=(S.t[t]||[])[0]; if(r) return Object.keys(r); if(BK_COLS[t]) return BK_COLS[t]; const k=HMM.HM_KEYS.find(x=>HMM.hmTable(x)===t); return k?HMM.hmCols(k).map(c=>c.name):[]; }   // v4.5.0: 인력 표의 열은 js/schema.js 에서
+function bkCols(S,t){ const r=(S.t[t]||[])[0]; if(r) return Object.keys(r); if(BK_COLS[t]) return BK_COLS[t]; const k=HMM.HM_KEYS.find(x=>HMM.hmTable(x)===t); if(k) return HMM.hmCols(k).map(c=>c.name); const f=FMM.FM_KEYS.find(x=>FMM.fmTable(x)===t); return f?FMM.fmCols(f).map(c=>c.name).concat(['touched_at','touched_by']):[]; }   // v4.5.0: 인력 표의 열은 js/schema.js 에서
 function fakeAdmin(S){
   const q=(table)=>{ const st={f:[],op:'select',val:null,single:false};
     const run=()=>{ const rows=S.t[table]||(S.t[table]=[]); const hit=r=>st.f.every(([k,v])=>String(r[k])===String(v));
@@ -137,6 +139,8 @@ async function handleRoute(route,S){
   if(p==='/rest/v1/rpc/sales_migrate_load'){   // v4.3.0: 관리자만(db/006)
     if(role!=='ADMIN'){ await J(route,400,{code:'P0001',message:'관리자만 실행할 수 있습니다.'}); return true; }
     const r=mgLoadMock(S,body&&body.p_data,row); if(r.error) await J(route,400,{code:'P0001',message:r.error.message}); else await J(route,200,r.data); return true; }
+  if(p.startsWith('/rest/v1/rpc/fin_migrate_')){   // v4.7.0: 자금 이전 함수(db/010)의 간이 모의 — 실제 SQL 은 tests/db_fin.mjs 가 PostgreSQL 엔진에서 확인한다
+    const r=finMigrateRpc(S,p.slice(13),body||{},row,role); if(r.error) await J(route,400,{code:'P0001',message:r.error}); else await J(route,200,r.data); return true; }
   if(p.startsWith('/rest/v1/rpc/hr_migrate_')){   // v4.5.0: 인력 이전 함수(db/008)의 간이 모의 — 실제 SQL 은 tests/db_hr.mjs 가 PostgreSQL 엔진에서 확인한다
     const r=hrMigrateRpc(S,p.slice(13),body||{},row,role); if(r.error) await J(route,400,{code:'P0001',message:r.error}); else await J(route,200,r.data); return true; }
   if(p.startsWith('/rest/v1/rpc/hr_')){   // v4.6.0: 인력 저장 · 전환 · 승격 함수(db/008 · db/009)의 간이 모의 — 실제 SQL 은 tests/db_hr.mjs · db_hr_cutover.mjs 가 PostgreSQL 엔진에서 확인한다
@@ -150,6 +154,7 @@ async function handleRoute(route,S){
     // 접근 규칙 간이 모의(db/001 과 같은 뜻): app_user = 본인 또는 관리자, app_audit_log = 관리자, 그 밖 = 역할이 있는 사용자
     if(!me) rows=[]; else if(table==='app_user') rows=rows.filter(r=>r.user_id===me.id||role==='ADMIN'); else if(table==='app_audit_log') rows=role==='ADMIN'?rows:[]; else if(!role) rows=[];
     else if(table.startsWith('hr_')&&role!=='ADMIN'){ const lv=g=>(S.t.app_role_perm.find(x=>x.role_code===role&&x.group_code===g)||{}).perm_level||'N'; if(lv('G-HR')==='N'&&!(table==='hr_code'&&lv('G-SALES')!=='N')) rows=[]; }   // v4.5.0 db/008
+    else if(table.startsWith('fin_')&&role!=='ADMIN'){ const lv=g=>(S.t.app_role_perm.find(x=>x.role_code===role&&x.group_code===g)||{}).perm_level||'N'; if(lv('G-FIN')==='N'&&lv('G-DASH')==='N'&&!(table==='fin_setting'&&lv('G-SALES')!=='N')) rows=[]; }   // v4.7.0 db/010 fin_can_view
     else if(table.startsWith('sales_')&&role!=='ADMIN'){ const lv=g=>(S.t.app_role_perm.find(x=>x.role_code===role&&x.group_code===g)||{}).perm_level||'N'; if(!['G-SALES','G-FIN','G-DASH'].some(g=>lv(g)!=='N')) rows=[]; }   // v4.3.0 db/006 sales_can_view
     for(const [k,v] of url.searchParams){ if(['select','order','limit','offset'].includes(k)) continue; if(v.startsWith('eq.')) rows=rows.filter(r=>String(r[k])===v.slice(3)); else if(v.startsWith('in.(')){ const set=v.slice(4,-1).split(',').map(x=>x.replace(/^"|"$/g,'')); rows=rows.filter(r=>set.includes(String(r[k]))); } }
     // v4.1.0 권한표·역할 이름 변경(db/001 접근 규칙과 기록 트리거, db/003 역할 이름 기록과 같은 뜻)
@@ -208,6 +213,26 @@ function hrMigrateRpc(S,name,a,who,role){
   if(name==='hr_migrate_end'){ const counts={}; for(const k of HMM.HM_KEYS){ counts[k]=S.t[HMM.hmTable(k)].length; if(Number((a.p_counts||{})[k])!==counts[k]) return {error:k+' : 보낸 행 수('+((a.p_counts||{})[k]??'없음')+')와 기록된 행 수('+counts[k]+')가 다릅니다. 이전을 다시 실행해 주세요.'}; }
     const res={at:new Date().toISOString(),by:who.user_name,counts}; set('hr_migrate_last').setting_value=JSON.stringify(res);
     S.t.app_audit_log.push({log_id:++S.seq,logged_at:res.at,actor_id:who.user_id,actor_name:who.user_name,action:'인력 데이터 이전',target:'시트 → DB',before_value:'',after_value:JSON.stringify(counts)}); return {data:res}; }
+  return {error:'no rpc '+name};
+}
+// ── 자금 이전 함수의 간이 모의(v4.7.0) ── 값은 DB 가 돌려주는 모양으로 둔다(정수 · 숫자 = 숫자, 빈 값 = null). 같은 번호와 빈 거래 일시는 실제 DB 처럼 거절한다.
+// 시험이 S.fmFail = {fn, message} 를 주면 그 함수가 실패한다(통신 · DB 오류 상황).
+function finMigrateRpc(S,name,a,who,role){
+  if(role!=='ADMIN') return {error:'관리자만 실행할 수 있습니다.'};
+  const set=k=>S.t.app_setting.find(x=>x.setting_key===k);
+  if(set('fin_source').setting_value==='db') return {error:'전환이 확정되어 이전을 다시 실행할 수 없습니다.'};
+  if(S.fmFail&&S.fmFail.fn===name) return {error:S.fmFail.message};
+  if(name==='fin_migrate_begin'){ FMM.FM_KEYS.forEach(k=>{ S.t[FMM.fmTable(k)]=[]; }); set('fin_migrate_last').setting_value=''; set('fin_compare_last').setting_value=''; return {data:{ok:true}}; }
+  if(name==='fin_migrate_put'){ const k=a.p_key; if(!FMM.FM_KEYS.includes(k)) return {error:'알 수 없는 표입니다: '+k}; if(!Array.isArray(a.p_rows)) return {error:k+' : 이전할 내용이 없습니다.'};
+    const cols=FMM.fmCols(k), pk=FMM.fmPk(k), t=S.t[FMM.fmTable(k)], req=k==='SET'?['setting_key']:SCHM.FIN_DB[k].req;
+    for(const r of a.p_rows){
+      if(t.some(x=>x[pk]===r[pk])) return {error:'duplicate key value violates unique constraint "'+FMM.fmTable(k)+'_pkey"'};
+      for(const c of req){ if(r[c]===null||r[c]===undefined) return {error:'null value in column "'+c+'" of relation "'+FMM.fmTable(k)+'" violates not-null constraint'}; }
+      const o={}; cols.forEach(c=>{ const v=r[c.name]; o[c.name]=v===null||v===undefined?null:(c.type==='int'||c.type==='num')?Number(v):String(v); }); o.touched_at=new Date().toISOString(); o.touched_by=who.user_name; t.push(o); }
+    return {data:a.p_rows.length}; }
+  if(name==='fin_migrate_end'){ const counts={}; for(const k of FMM.FM_KEYS){ counts[k]=S.t[FMM.fmTable(k)].length; if(Number((a.p_counts||{})[k])!==counts[k]) return {error:k+' : 보낸 행 수('+((a.p_counts||{})[k]??'없음')+')와 기록된 행 수('+counts[k]+')가 다릅니다. 이전을 다시 실행해 주세요.'}; }
+    const res={at:new Date().toISOString(),by:who.user_name,counts}; set('fin_migrate_last').setting_value=JSON.stringify(res);
+    S.t.app_audit_log.push({log_id:++S.seq,logged_at:res.at,actor_id:who.user_id,actor_name:who.user_name,action:'자금 데이터 이전',target:'시트 → DB',before_value:'',after_value:JSON.stringify(counts)}); return {data:res}; }
   return {error:'no rpc '+name};
 }
 // ── 인력 저장 · 전환 · 승격 함수의 간이 모의(v4.6.0) ── 값은 DB 가 돌려주는 모양(정수 · 소수 = 숫자, 빈 값 = null). 실제 DB 가 거절하는 것은 같은 뜻으로 거절한다:
