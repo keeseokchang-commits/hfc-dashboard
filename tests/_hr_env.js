@@ -78,7 +78,7 @@ async function open(env,file,opts={}){
   await ctx.addInitScript(()=>{ window.Chart=function(){ return {destroy(){},update(){}}; }; window.Chart.register=()=>{}; window.Chart.defaults={font:{},plugins:{legend:{labels:{}}}}; });   // v4.8.0: 대시보드 · 자금수지의 그래프 도구(외부 파일)를 대신한다
   await ctx.addInitScript(env.SBM.initScript(env.sb,opts.who===undefined?'admin':opts.who));
   const page=await ctx.newPage(); const errs=[]; page.on('pageerror',e=>{ errs.push(e.message); env.pageErrors.push(file+': '+e.message); });
-  page.on('dialog',d=>d.accept().catch(()=>{}));
+  page.on('dialog',d=>{ if(opts.onDialog) return Promise.resolve(opts.onDialog(d)).catch(()=>{}); return d.accept().catch(()=>{}); });   // v4.9.0: opts.onDialog 로 확인 창을 시험이 직접 처리할 수 있다
   await ctx.route('**/*',async route=>{ const u=route.request().url();
     if(u.startsWith('http://localhost')||u.startsWith('http://127.0.0.1')) return route.continue();
     if(u.includes('@supabase/supabase-js')) return route.fulfill({status:200,contentType:'text/javascript',body:fs.readFileSync(env.SBM.umdPath())});

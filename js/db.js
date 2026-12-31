@@ -1,4 +1,4 @@
-// HFC db.js v4.8.0 — 영업 · 인력 · 자금 데이터의 DB 조회 관문 · 저장 호출 · 계산 설정 · 인력 설정값
+// HFC db.js v4.9.0 — 영업 · 인력 · 자금 데이터의 DB 조회 관문 · 저장 호출 · 계산 설정 · 인력 설정값
 // (설계서 phase2-sales-db-migration-design v0.1 §4.4·§5, 2-B / phase3-hr-db-migration-design v0.1 §4.4·§5.1, 사용자 승인 2026-12-29, 3-B)
 // 구성: ① 값 변환(순수 함수 — tests/calc_db.js 가 단독 실행) ② 전환 상태와 계산 설정 조회 ③ 조회 관문(시트 조회 함수 fetchSheet 가 부른다)
 //       ④ 저장(DB 함수 호출과 거절 사유 구분) ⑤ 포기 · 실주의 청구 일정 정리(관리자, 시트)
@@ -91,12 +91,13 @@ function dbErrInfo(err){
   const code=String((err&&err.code)||''), msg=String((err&&err.message)||err||'');
   if(code==='PT403'||code==='42501'||/permission denied|row-level security|수정 권한이 없습니다|보기 권한이 없습니다|관리자만/.test(msg)) return {kind:'perm',msg};
   if(code==='PT404') return {kind:'gone',msg};
+  if(code==='PT423') return {kind:'closed',msg};   // v4.9.0 마감된 달(db/012 close_guard) — 사유 문구를 그대로 보인다
   if(code==='PT409'||/다른 사용자가 먼저 (저장|수정)/.test(msg)) return {kind:'conflict',msg};
   if(!code&&/Failed to fetch|NetworkError|Load failed|network|timeout|fetch/i.test(msg)) return {kind:'net',msg};
   return {kind:'etc',msg};
 }
 const DB_ERR_LABEL={perm:'권한 없음',conflict:'동시 수정',gone:'대상 없음',net:'통신 오류',etc:'저장하지 못했습니다'};
-function dbErrText(e){ const i=e&&e.kind?e:dbErrInfo(e); return i.kind==='net'?'통신 오류 — 인터넷 연결을 확인한 뒤 다시 저장해 주세요. ('+i.msg+')':i.kind==='etc'?'저장하지 못했습니다. 사유: '+i.msg:DB_ERR_LABEL[i.kind]+' — '+i.msg; }
+function dbErrText(e){ const i=e&&e.kind?e:dbErrInfo(e); return i.kind==='closed'?i.msg:i.kind==='net'?'통신 오류 — 인터넷 연결을 확인한 뒤 다시 저장해 주세요. ('+i.msg+')':i.kind==='etc'?'저장하지 못했습니다. 사유: '+i.msg:DB_ERR_LABEL[i.kind]+' — '+i.msg; }
 // 포기 · 실주 전환 때 지울 청구 일정: 그 사업기회의 프로젝트에 속한 미발행 매출 · 미수취 매입만. 발행 · 수취 · 입금 · 지급 완료 건은 남긴다.
 function dbCleanupPlan(plId,prjs,revs,costs){
   const set=new Set((prjs||[]).filter(p=>p.pipeline_id===plId).map(p=>p.project_id));
@@ -418,6 +419,8 @@ function dbFinFail(e){
 // 작업 목록을 DB 에 한 번에 기록하고, 성공하면 보관 내용을 새 값으로 바꾼다. parts: [{key, ops, now}]
 async function dbFinCommit(parts){
   const ops=[].concat(...parts.map(p=>p.ops)); if(!ops.length) return true;
+  // v4.9.0 마감 잠금(js/close.js): 잠긴 달을 건드리는 저장이면 직원에게는 사유를 알리고 멈추고, 관리자에게는 확인을 받는다. 실제 차단은 DB 가 한다.
+  if(typeof clGuard==='function'){ let go=true; try{ go=await clGuard(parts); }catch(e){ go=true; } if(!go){ if(typeof toast==='function') toast('저장하지 않았습니다.',true); return false; } }
   let res; try{ res=await dbRpc('fin_tx',{p_ops:ops}); }catch(e){ dbFinFail(e); return false; }
   let i=0;
   parts.forEach(p=>{ const snap=DBF.snap[p.key]||(DBF.snap[p.key]=new Map());

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 월마감 리포트</title>
-<link rel="stylesheet" href="css/common.css?v=4.8.0">
+<link rel="stylesheet" href="css/common.css?v=4.9.0">
 <style>
   :root{--bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;--border:#E2E8F0;--text:#1A202C;--text2:#4A5568;--text3:#A0AEC0;--blue:#2563EB;--blue-lt:#EBF4FF;--green:#059669;--green-lt:#ECFDF5;--amber:#D97706;--amber-lt:#FFFBEB;--red:#DC2626;--red-lt:#FEF2F2;--nav-h:56px;--radius:12px;--shadow:0 1px 4px rgba(0,0,0,.08)}
   *{box-sizing:border-box;margin:0;padding:0}
@@ -131,6 +131,7 @@
 <main class="main" style="max-width:900px">
   <div class="card" id="ctlCard">
     <div style="font-size:12px;margin-bottom:8px"><a href="guide.html#B" style="color:var(--blue);text-decoration:none">📖 월마감 순서 보기 →</a></div>
+    <div id="clLine" style="font-size:12px;color:var(--text2);margin-bottom:8px"></div>
     <div class="card-title">기준 잔액 <span style="font-size:11px;color:var(--text3);font-weight:400">통장 앱에서 본 현재 잔액을 넣으면 그날 이후의 입출금을 계산합니다</span></div>
     <div class="rp-ctl">
       <div><label>기준일</label><input class="fi" type="date" id="baseDate" onchange="recalc()"></div>
@@ -152,16 +153,17 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=4.8.0"></script>
-<script src="js/common.js?v=4.8.0"></script>
+<script src="js/schema.js?v=4.9.0"></script>
+<script src="js/common.js?v=4.9.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=4.8.0"></script>
-<script src="js/perm.js?v=4.8.0"></script>
-<script src="js/auth.js?v=4.8.0"></script>
-<script src="js/db.js?v=4.8.0"></script>
-<script src="js/calc.js?v=4.8.0"></script>
-<script src="js/payout.js?v=4.8.0"></script>
-<script src="js/nav.js?v=4.8.0"></script>
+<script src="js/sb.js?v=4.9.0"></script>
+<script src="js/perm.js?v=4.9.0"></script>
+<script src="js/auth.js?v=4.9.0"></script>
+<script src="js/db.js?v=4.9.0"></script>
+<script src="js/close.js?v=4.9.0"></script>
+<script src="js/calc.js?v=4.9.0"></script>
+<script src="js/payout.js?v=4.9.0"></script>
+<script src="js/nav.js?v=4.9.0"></script>
 <script>
 let cutoff='',showDone=false;
 let D={},s10=[],skips={},items=[],okPrj=new Set(),prjName={},csvBal=null,usedCsv=false;
@@ -352,6 +354,7 @@ async function clearSkips(){
   recalc();
 }
 window.addEventListener('load',loadAll);
+window.addEventListener('load',()=>{ if(typeof clReportLine==='function') authSbReady().then(()=>clReportLine(document.getElementById('clLine'))).catch(()=>{}); });   // v4.9.0 재무마감 한 줄(js/close.js)
 </script>
 <script src="https://accounts.google.com/gsi/client" async defer onload="initOAuth()"></script>
 </body>

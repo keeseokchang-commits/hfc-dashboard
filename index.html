@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 경영관리</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-<link rel="stylesheet" href="css/common.css?v=4.8.0">
+<link rel="stylesheet" href="css/common.css?v=4.9.0">
 <style>
   :root {
     --bg:        #F2F4F7;
@@ -242,6 +242,23 @@
   .follow-act .btn-primary{background:var(--blue);border-color:var(--blue);color:#fff}
   .follow-act .btn:disabled{opacity:.55;cursor:not-allowed}
   @media(max-width:600px){.follow-act .btn{flex:1 1 auto}.follow-why{flex-basis:100%}}
+  /* v4.9.0: 마감 현황 카드(js/close.js clDashRender) */
+  .cl-card{margin-bottom:14px}
+  .cl-row{display:flex;align-items:center;gap:10px;padding:10px 0 4px;border-top:1px solid var(--border)}
+  .cl-row:first-of-type{border-top:none}
+  .cl-no{flex:0 0 24px;width:24px;height:24px;border-radius:50%;background:var(--surface2);color:var(--text2);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600}
+  .cl-main{flex:1 1 0%;min-width:0}
+  .cl-name{font-size:13px;font-weight:600;color:var(--text)}
+  .cl-sub{font-size:12px;color:var(--text2);line-height:1.5}
+  .cl-sub a{color:var(--text2);text-decoration:none}
+  .cl-badge{flex:0 0 auto;font-size:11px;font-weight:600;padding:3px 10px;border-radius:12px;white-space:nowrap;background:var(--surface2);color:var(--text2)}
+  .cl-badge.ok{background:#ECFDF5;color:#065F46}
+  .cl-badge.warn{background:#FEF3C7;color:#92400E}
+  .cl-badge.bad{background:var(--red-lt);color:#991B1B}
+  .cl-act{margin:0 0 8px 34px}
+  .cl-link{text-decoration:none;display:inline-block}
+  .cl-foot{font-size:11px;color:var(--text3);line-height:1.5;border-top:1px solid var(--border);padding-top:8px;margin-top:4px}
+  @media(max-width:600px){.cl-row{flex-wrap:wrap}.cl-main{flex-basis:calc(100% - 34px)}.cl-badge{margin-left:34px}.cl-act{margin-left:0}}
 </style>
 </head>
 <body data-page="dash">
@@ -282,16 +299,17 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=4.8.0"></script>
-<script src="js/common.js?v=4.8.0"></script>
+<script src="js/schema.js?v=4.9.0"></script>
+<script src="js/common.js?v=4.9.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=4.8.0"></script>
-<script src="js/perm.js?v=4.8.0"></script>
-<script src="js/auth.js?v=4.8.0"></script>
-<script src="js/db.js?v=4.8.0"></script>
-<script src="js/cmn-drive.js?v=4.8.0"></script>
-<script src="js/calc.js?v=4.8.0"></script>
-<script src="js/nav.js?v=4.8.0"></script>
+<script src="js/sb.js?v=4.9.0"></script>
+<script src="js/perm.js?v=4.9.0"></script>
+<script src="js/auth.js?v=4.9.0"></script>
+<script src="js/db.js?v=4.9.0"></script>
+<script src="js/close.js?v=4.9.0"></script>
+<script src="js/cmn-drive.js?v=4.9.0"></script>
+<script src="js/calc.js?v=4.9.0"></script>
+<script src="js/nav.js?v=4.9.0"></script>
 <script>
 // ── 설정 ──────────────────────────────────────────────────────
 
@@ -675,6 +693,7 @@ async function render() {
     if(vatSoon&&vatD!==null&&vatD<=30) closeItems+=ci(false,`부가세 ${vatSoon.name} 납부 D-${vatD} (${wonFull(vatSoon.amount)} · 추정)`,'vat.html',true);
     closeItems+=ci(!recalcNeeded,recalcNeeded?'추정 자금수지 재계산 권고 (실적 업로드 이후 미실행)':`추정 자금수지 최신 (${s02U?s02U.slice(0,10):'미실행'} 재계산)`,'cashflow.html',recalcNeeded);
     const closeHtml=`
+      <div id="closeStatus"></div>
       <div style="background:var(--surface);border-radius:12px;padding:14px 16px;border:1px solid var(--border);box-shadow:0 1px 4px rgba(0,0,0,.08);margin-bottom:14px">
         <div style="font-size:13px;font-weight:600;margin-bottom:4px;display:flex;justify-content:space-between;align-items:center">🗓️ ${parseInt(closeYm.slice(5))}월 마감 체크리스트<a href="guide.html#B" style="font-size:11px;font-weight:500;color:var(--blue);text-decoration:none">월마감 순서 보기 →</a></div>
         ${closeItems}
@@ -767,6 +786,14 @@ async function render() {
           </div>`;
         }).join('') : '<div style="text-align:center;color:var(--text3);padding:20px;font-size:13px">등록된 프로젝트가 없습니다</div>'}
       </div>`;
+
+    // v4.9.0 마감 현황(설계서 close-process-design v0.1 §6): 대상 월의 마감별 마감일 · 상태 · 남은 할 일 · 완료 보고. 남은 할 일은 위 체크리스트와 같은 자료로 센다.
+    if(typeof clDashRender==='function') clDashRender(document.getElementById('closeStatus'),{canReport:authIsAdmin()||(typeof permFin==='function'&&permFin()==='E'),tasks:(kind,ym)=>{
+      const end=clMonthEnd(ym);
+      if(kind==='TAX'){ const a=revenues.filter(r=>r.invoice_plan_date&&r.invoice_plan_date<=end&&!r.invoice_date&&r.is_received!=='Y').length, b=costs.filter(c=>c.invoice_plan_date&&c.invoice_plan_date<=end&&!c.invoice_date).length;
+        return {left:a+b,text:`미발행 매출 ${a}건 · 미수취 매입 ${b}건`,link:'input.html'}; }
+      const todo=[]; if(!dashboard.some(d=>d.year_month===ym&&d.act_balance)) todo.push(`${parseInt(ym.slice(5))}월 통장 파일 등록`); if(recalcNeeded) todo.push('추정 자금수지 재계산');
+      return {left:todo.length,text:todo.length?todo.join(' · '):'통장 파일 등록 · 추정 재계산 완료',link:'cashflow.html',note:`미수금 ${agingCnt}건 · 미지급금 ${payDue.length}건`}; }});
 
     // ── 차트 ──
     new Chart(document.getElementById('revChart'), {

@@ -456,4 +456,16 @@ const FIN_DB_GROUPS=[
 ];
 // 번호 형식(DB 가 발급 — 4-B 의 저장 함수가 쓴다). 모두 「접두-연도-일련 3자리」.
 const FIN_ID_SPEC={S04:'REV-',S05:'COST-',S06:'FIX-',S18:'CHG-'};
-if(typeof module!=='undefined'&&module.exports) module.exports={FIN_DB,FIN_DB_ORDER,FIN_SET_DB,FIN_DB_GROUPS,FIN_ID_SPEC,S10_CODE_CATS,SALES_TABS,CALC_SETTING_KEYS,HR_SETTING_KEYS,HR_DB_SCREENS,S10_HR_SETTING_CAT,NUMERIC_COLS,HR_TABS,HR_COLS,HEADERS,R,HR_DB,HR_DB_ORDER,HR_CODE_DB,HR_DB_GROUPS,hrDbType,HR_DELETABLE,HR_CODE_COLS,HR_CODE_RE,hrCodeMapOf,hrCellToCodes,ZERO_DEFAULT_COLS,ST};
+// v4.9.0 마감 기준과 마감 잠금(설계서 close-process-design v0.1). 마감 종류와 표별 판정 대상의 원본 — db/012_close.sql close_spec 과 같은 내용이다(tests/db_close.mjs 가 다르면 실패).
+// CLOSE_KINDS: 마감 종류(순서 = 마감 순서). def = 기준일 기본값(말일 기준 며칠).
+// CLOSE_SPEC: 표마다 [{k 마감 종류, d 「일어난 날짜」 열, g 그 날짜가 있는 행에서 바뀌면 잠금 대상이 되는 열}]. 날짜 열의 앞 7자(연-월)가 판정 대상 달이다.
+const CLOSE_KINDS=[{kind:'TAX',name:'세금계산서 마감',def:2},{kind:'FIN',name:'재무마감',def:7}];
+const CLOSE_SPEC={
+  S04:[{k:'TAX',d:'invoice_date',g:['tax_invoice_amt','vat_amt']},{k:'FIN',d:'recv_actual_date',g:['is_received','matched_txn_id','cash_recv_amt']}],
+  S05:[{k:'TAX',d:'invoice_date',g:['amount','vat_amt']},{k:'FIN',d:'pay_actual_date',g:['matched_txn_id']}],
+  S15:[{k:'FIN',d:'pay_actual_date',g:['matched_txn_id','gross_amt','net_amt']}],
+  S06:[{k:'FIN',d:'pay_actual_date',g:['matched_txn_id']},{k:'FIN',d:'year_month',g:['amount']}],
+  S08_DETAIL:[{k:'FIN',d:'txn_date',g:['description','inflow_amt','outflow_amt','balance','recv','branch','category','type_code']}],
+  S13:[{k:'FIN',d:'paid_date',g:['actual_payment','status']}],
+};
+if(typeof module!=='undefined'&&module.exports) module.exports={CLOSE_KINDS,CLOSE_SPEC,FIN_DB,FIN_DB_ORDER,FIN_SET_DB,FIN_DB_GROUPS,FIN_ID_SPEC,S10_CODE_CATS,SALES_TABS,CALC_SETTING_KEYS,HR_SETTING_KEYS,HR_DB_SCREENS,S10_HR_SETTING_CAT,NUMERIC_COLS,HR_TABS,HR_COLS,HEADERS,R,HR_DB,HR_DB_ORDER,HR_CODE_DB,HR_DB_GROUPS,hrDbType,HR_DELETABLE,HR_CODE_COLS,HR_CODE_RE,hrCodeMapOf,hrCellToCodes,ZERO_DEFAULT_COLS,ST};

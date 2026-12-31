@@ -17,12 +17,13 @@ function seedFromSql(){
   const groups=[...sql.matchAll(/\('(G-[A-Z]+)','([^']*)',(true|false),(\d+)\)/g)].map(m=>({group_code:m[1],group_name:m[2],is_fixed:m[3]==='true',sort:+m[4]}));
   const screens=[...sql.matchAll(/\('([a-z_]+)','([^']*)','(G-[A-Z]+)','(sheet|db)'\)/g)].map(m=>({screen_code:m[1],screen_name:m[2],group_code:m[3],data_source:m[4]}));
   const perms=[...sql.matchAll(/\('([A-Z]+)','(G-[A-Z]+)','([NVE])','초기 값'\)/g)].map(m=>({role_code:m[1],group_code:m[2],perm_level:m[3],updated_at:'2026-12-01T00:00:00Z',updated_by:'초기 값'}));
-  const bk=[...sql.matchAll(/\('((?:app|sales|hr|fin)_[a-z_]+)',(\d+)\)/g)].map(m=>({table_name:m[1],sort:+m[2]})).sort((a,b)=>a.sort-b.sort);   // db/004 백업 대상 목록
+  const bk=[...sql.matchAll(/\('((?:app|sales|hr|fin|close)_[a-z_]+)',(\d+)\)/g)].map(m=>({table_name:m[1],sort:+m[2]})).sort((a,b)=>a.sort-b.sort);   // db/004 백업 대상 목록
   return {groups,screens,perms,bk};
 }
 const HMM=require('../js/migrate-hr.js');   // v4.5.0 인력 데이터 이전(표 이름 · 열 형식)
 const SCHM=require('../js/schema.js');     // v4.6.0 인력 표 정의(열 · 허용값 · 참조 · 삭제 허용 표)
 const FMM=require('../js/migrate-fin.js');   // v4.7.0 자금 데이터 이전(표 이름 · 열 형식)
+global.CLOSE_KINDS=SCHM.CLOSE_KINDS; global.CLOSE_SPEC=SCHM.CLOSE_SPEC; const CLM=require('../js/close.js');   // v4.9.0 마감 잠금의 판정 함수(화면과 같은 것)
 function newState(){
   const seed=seedFromSql();
   const u=(id,login,name,role,o={})=>({user_id:id,login_id:login,user_name:name,role_code:role,is_active:true,must_change_pw:false,memo:'',created_at:'2026-12-01T00:00:00Z',updated_at:'2026-12-01T00:00:00Z',deactivated_at:null,...o});
@@ -32,16 +33,18 @@ function newState(){
           {id:UID.fresh,email:'new04@hfc.internal',password:'TempPass2345',banned:false}],
     t:{app_user:[u(UID.admin,'ceo01','대표','ADMIN'),u(UID.sales,'hong01','홍길동','SALES'),u(UID.hr,'kim02','김영희','HR'),u(UID.off,'lee03','이철수','MGMT',{is_active:false}),u(UID.fresh,'new04','신입','SALES',{must_change_pw:true})],
        app_role:[{role_code:'ADMIN',role_name:'관리자',is_system:true,is_active:true,sort:1},{role_code:'SALES',role_name:'영업',is_system:false,is_active:true,sort:2},{role_code:'HR',role_name:'인사',is_system:false,is_active:true,sort:3},{role_code:'MGMT',role_name:'경영지원',is_system:false,is_active:true,sort:4}],
-       app_setting:[{setting_key:'lock_minutes',setting_value:'10',updated_at:''},{setting_key:'backup_last_at',setting_value:'',updated_at:''},{setting_key:'backup_last_result',setting_value:'',updated_at:''},
+       app_setting:[{setting_key:'lock_minutes',setting_value:'10',updated_at:''},{setting_key:'close.tax_offset',setting_value:'2',updated_at:''},{setting_key:'close.fin_offset',setting_value:'7',updated_at:''},{setting_key:'close.start_ym',setting_value:'2026-12',updated_at:''},{setting_key:'backup_last_at',setting_value:'',updated_at:''},{setting_key:'backup_last_result',setting_value:'',updated_at:''},
                     {setting_key:'sales_source',setting_value:'sheet',updated_at:''},{setting_key:'sales_migrate_last',setting_value:'',updated_at:''},{setting_key:'sales_compare_last',setting_value:'',updated_at:''},
                     {setting_key:'sales_cutover_last',setting_value:'',updated_at:''},{setting_key:'hr_source',setting_value:'sheet',updated_at:''},{setting_key:'hr_migrate_last',setting_value:'',updated_at:''},{setting_key:'hr_compare_last',setting_value:'',updated_at:''},{setting_key:'hr_cutover_last',setting_value:'',updated_at:''},{setting_key:'fin_source',setting_value:'sheet',updated_at:''},{setting_key:'fin_migrate_last',setting_value:'',updated_at:''},{setting_key:'fin_compare_last',setting_value:'',updated_at:''},{setting_key:'fin_cutover_last',setting_value:'',updated_at:''},...SCHM.HR_SETTING_KEYS.map(k=>({setting_key:'hr.'+k,setting_value:'',updated_at:''})),...['mm_round_digit','mm_mode','cut_unit','cut_mode','lab_ins_ei_rate','lab_ins_ia_rate','lab_ins_expense','lab_ins_min'].map(k=>({setting_key:'calc.'+k,setting_value:'',updated_at:''}))],   // v4.4.0 db/007   // v4.3.0 db/006
        sales_pipeline:[],sales_project:[],sales_estimate:[],sales_history:[],sales_grade_rate:[],sales_followup:[],
        ...Object.fromEntries(HMM.HM_KEYS.map(k=>[HMM.hmTable(k),[]])),   // v4.5.0 db/008 인력 표 19개
        ...Object.fromEntries(FMM.FM_KEYS.map(k=>[FMM.fmTable(k),[]])),   // v4.7.0 db/010 자금 표 11개
+       close_done:[],close_reopen:[],close_log:[],   // v4.9.0 db/012 마감 표 3개
        app_backup_table:seed.bk,
        app_screen_group:seed.groups,app_screen:seed.screens,app_role_perm:seed.perms,
        app_audit_log:[]},
-    calls:[],sessionsEnded:[],seq:0,
+    calls:[],sessionsEnded:[],seq:0,closeToday:null,   // closeToday: 마감 판정의 「오늘」(YYYY-MM-DD). 비우면 실제 한국시간 오늘
+
     google:null,bkEnv:null,bkNow:null};   // v4.2.0 서버 기능 backup: 구글 시트 모의·환경 값·현재 시각(시험이 바꿀 수 있다)
 }
 // ── 서버용(관리자) 클라이언트 모의: 서버 기능 소스가 쓰는 범위만 구현 ──
@@ -139,6 +142,9 @@ async function handleRoute(route,S){
   if(p==='/rest/v1/rpc/sales_migrate_load'){   // v4.3.0: 관리자만(db/006)
     if(role!=='ADMIN'){ await J(route,400,{code:'P0001',message:'관리자만 실행할 수 있습니다.'}); return true; }
     const r=mgLoadMock(S,body&&body.p_data,row); if(r.error) await J(route,400,{code:'P0001',message:r.error.message}); else await J(route,200,r.data); return true; }
+  if(p.startsWith('/rest/v1/rpc/close_')){   // v4.9.0: 마감 함수(db/012)의 간이 모의 — 실제 SQL 은 tests/db_close.mjs 가 PostgreSQL 엔진에서 확인한다
+    const r=closeRpc(S,p.slice(13),body||{},row,role);
+    if(r.error) await J(route,r.status||400,{code:r.code||'P0001',message:r.error}); else await J(route,200,r.data); return true; }
   if(p.startsWith('/rest/v1/rpc/fin_migrate_')){   // v4.7.0: 자금 이전 함수(db/010)의 간이 모의 — 실제 SQL 은 tests/db_fin.mjs 가 PostgreSQL 엔진에서 확인한다
     const r=finMigrateRpc(S,p.slice(13),body||{},row,role); if(r.error) await J(route,400,{code:'P0001',message:r.error}); else await J(route,200,r.data); return true; }
   if(p.startsWith('/rest/v1/rpc/fin_')){   // v4.8.0: 자금 저장 · 전환 함수(db/011)의 간이 모의 — 실제 SQL 은 tests/db_fin_cutover.mjs 가 PostgreSQL 엔진에서 확인한다
@@ -157,6 +163,8 @@ async function handleRoute(route,S){
     // 접근 규칙 간이 모의(db/001 과 같은 뜻): app_user = 본인 또는 관리자, app_audit_log = 관리자, 그 밖 = 역할이 있는 사용자
     if(!me) rows=[]; else if(table==='app_user') rows=rows.filter(r=>r.user_id===me.id||role==='ADMIN'); else if(table==='app_audit_log') rows=role==='ADMIN'?rows:[]; else if(!role) rows=[];
     else if(table.startsWith('hr_')&&role!=='ADMIN'){ const lv=g=>(S.t.app_role_perm.find(x=>x.role_code===role&&x.group_code===g)||{}).perm_level||'N'; if(lv('G-HR')==='N'&&!(table==='hr_code'&&lv('G-SALES')!=='N')) rows=[]; }   // v4.5.0 db/008
+    else if(table==='close_log') rows=role==='ADMIN'?rows:[];   // v4.9.0 db/012
+    else if(table.startsWith('close_')&&role!=='ADMIN'){ const lv=g=>(S.t.app_role_perm.find(x=>x.role_code===role&&x.group_code===g)||{}).perm_level||'N'; if(lv('G-FIN')==='N'&&lv('G-DASH')==='N') rows=[]; }
     else if(table.startsWith('fin_')&&role!=='ADMIN'){ const lv=g=>(S.t.app_role_perm.find(x=>x.role_code===role&&x.group_code===g)||{}).perm_level||'N'; if(lv('G-FIN')==='N'&&lv('G-DASH')==='N'&&!(table==='fin_setting'&&lv('G-SALES')!=='N')) rows=[]; }   // v4.7.0 db/010 fin_can_view
     else if(table.startsWith('sales_')&&role!=='ADMIN'){ const lv=g=>(S.t.app_role_perm.find(x=>x.role_code===role&&x.group_code===g)||{}).perm_level||'N'; if(!['G-SALES','G-FIN','G-DASH'].some(g=>lv(g)!=='N')) rows=[]; }   // v4.3.0 db/006 sales_can_view
     for(const [k,v] of url.searchParams){ if(['select','order','limit','offset'].includes(k)) continue; if(v.startsWith('eq.')) rows=rows.filter(r=>String(r[k])===v.slice(3)); else if(v.startsWith('in.(')){ const set=v.slice(4,-1).split(',').map(x=>x.replace(/^"|"$/g,'')); rows=rows.filter(r=>set.includes(String(r[k]))); } }
@@ -380,6 +388,65 @@ function hrRpc(S,name,a,who,role){
 // ── 자금 저장 · 전환 함수의 간이 모의(v4.8.0, db/011) ── 값은 DB 가 돌려주는 모양(정수 · 소수 = 숫자, 빈 값 = null, 최종 변경 일시 = 글자).
 // 실제 DB 가 거절하는 것은 같은 뜻으로 거절한다: 권한(접근 규칙), 동시 수정(최종 변경 일시), 같은 번호의 추가, 완료 행의 삭제, 형식(정수 · 날짜 · 연-월 · 일시), 표에 없는 열.
 // 묶음 저장은 전부 성공 또는 전부 취소다(사본에서 실행해 끝까지 성공하면 반영). S.finLog 에 호출마다 작업 목록을 남긴다(시험이 「변경된 행만 보냈는지」를 본다).
+// v4.9.0 마감 현황(db/012 close_info 와 같은 모양). yms 를 주면 달별 상태도 넣는다.
+function closeInfoOf(S,yms){
+  const set=k=>(S.t.app_setting.find(x=>x.setting_key===k)||{}).setting_value, num=v=>/^-?\d{1,2}$/.test(String(v??''))?Number(v):null;
+  const today=S.closeToday||new Date(Date.now()+9*3600*1000).toISOString().slice(0,10), rules={TAX:num(set('close.tax_offset')),FIN:num(set('close.fin_offset'))};
+  const reopens=S.t.close_reopen.filter(r=>!r.closed_at&&r.until_date>=today).map(r=>({reopen_id:r.reopen_id,kind:r.kind,ym:r.ym,until_date:r.until_date,reason:r.reason,opened_name:r.opened_name,opened_at:r.opened_at}));
+  const info={today,rules,start_ym:set('close.start_ym'),reopens}; const by={};
+  S.t.close_done.forEach(d=>{ (by[d.ym]=by[d.ym]||new Set()).add(d.kind); }); info.done_yms=Object.keys(by).filter(y=>by[y].size>=2).sort();
+  info.items=[]; (yms||[]).filter(y=>/^\d{4}-(0[1-9]|1[0-2])$/.test(y)).sort().forEach(ym=>['TAX','FIN'].forEach(kind=>{ const d=S.t.close_done.find(x=>x.kind===kind&&x.ym===ym);
+    info.items.push({kind,ym,deadline:CLM.clDeadline(rules,kind,ym),state:CLM.clState(info,kind,ym),done:d?{done_at:d.done_at,done_name:d.done_name,late_days:d.late_days}:null}); }));
+  return info;
+}
+function closeRpc(S,name,a,who,role){
+  if(!who||!role) return {error:'permission denied for function '+name,code:'42501',status:403};
+  const admin=role==='ADMIN', lv=g=>admin?'E':((S.t.app_role_perm.find(x=>x.role_code===role&&x.group_code===g)||{}).perm_level||'N');
+  const E=(error,code)=>({error,code:code||'P0001',status:code==='PT403'?403:code==='PT409'?409:400}), setRow=k=>S.t.app_setting.find(x=>x.setting_key===k);
+  const now=()=>new Date(Date.now()+(S.seq++)).toISOString(), log=o=>S.t.close_log.push(Object.assign({log_id:S.t.close_log.length+1,logged_at:now(),user_id:who.user_id,user_name:who.user_name,kind:null,ym:null,table_name:null,row_id:null,detail:null},o));
+  if(S.rpcFail&&S.rpcFail[name]) return {error:S.rpcFail[name]};
+  if(S.closeMissing) return {error:'Could not find the function public.'+name+' in the schema cache',code:'PGRST202',status:404};   // db/012 를 실행하지 않은 상태
+  const info=closeInfoOf(S,a.p_yms), nameOf=k=>k==='TAX'?'세금계산서 마감':k==='FIN'?'재무마감':null;
+  if(name==='close_info') return {data:(lv('G-FIN')!=='N'||lv('G-DASH')!=='N')?info:null};
+  if(name==='close_rule_save'){
+    if(!admin) return E('관리자만 실행할 수 있습니다.','PT403');
+    const t=a.p_tax, f=a.p_fin;
+    if(!Number.isInteger(t)||!Number.isInteger(f)||t<-15||t>20||f<-15||f>20) return E('기준일은 -15 ~ 20 사이의 숫자로 입력해 주세요.');
+    if(t>f) return E('세금계산서 마감일이 재무마감일보다 늦을 수 없습니다.');
+    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(a.p_start||''))) return E('적용 시작 월을 연-월(예: 2026-12)로 입력해 주세요.');
+    const old='close.fin_offset='+setRow('close.fin_offset').setting_value+', close.start_ym='+setRow('close.start_ym').setting_value+', close.tax_offset='+setRow('close.tax_offset').setting_value;
+    setRow('close.tax_offset').setting_value=String(t); setRow('close.fin_offset').setting_value=String(f); setRow('close.start_ym').setting_value=a.p_start;
+    log({action:'기준 변경',via:'rule',detail:old+' → close.fin_offset='+f+', close.start_ym='+a.p_start+', close.tax_offset='+t}); return {data:{TAX:t,FIN:f,start_ym:a.p_start}}; }
+  if(name==='close_reopen_open'){
+    if(!admin) return E('관리자만 실행할 수 있습니다.','PT403');
+    if(!nameOf(a.p_kind)) return E('알 수 없는 마감 종류입니다: '+(a.p_kind||''));
+    const st=CLM.clState(info,a.p_kind,a.p_ym);
+    if(st==='open') return E('아직 마감일이 지나지 않아 열려 있습니다.');
+    if(st==='reopened') return E('이미 다시 열려 있습니다. 기한을 바꾸려면 「지금 닫기」 후 다시 열어 주세요.');
+    if(!a.p_until||a.p_until<info.today) return E('기한은 오늘 이후 날짜로 입력해 주세요.');
+    if(a.p_until>CLM.clAddDays(info.today,31)) return E('기한은 오늘부터 31일 이내로 입력해 주세요.');
+    if(!String(a.p_reason||'').trim()) return E('다시 여는 사유를 입력해 주세요.');
+    const id=S.t.close_reopen.length+1; S.t.close_reopen.push({reopen_id:id,kind:a.p_kind,ym:a.p_ym,until_date:a.p_until,reason:String(a.p_reason).trim(),opened_by:who.user_id,opened_name:who.user_name,opened_at:now(),closed_at:null});
+    log({kind:a.p_kind,ym:a.p_ym,action:'다시 열기',via:'rule',detail:a.p_until+'까지 · '+String(a.p_reason).trim()}); return {data:{reopen_id:id,kind:a.p_kind,ym:a.p_ym,until_date:a.p_until}}; }
+  if(name==='close_reopen_close'){
+    if(!admin) return E('관리자만 실행할 수 있습니다.','PT403');
+    const r=S.t.close_reopen.find(x=>x.reopen_id===a.p_id&&!x.closed_at); if(!r) return E('열려 있는 다시 열기 건을 찾지 못했습니다.','PT404');
+    r.closed_at=now(); log({kind:r.kind,ym:r.ym,action:'닫기',via:'rule'}); return {data:{reopen_id:a.p_id}}; }
+  if(name==='close_done_report'){
+    if(!(admin||lv('G-FIN')==='E')) return E('마감 완료를 보고할 권한이 없습니다.','PT403');
+    if(!nameOf(a.p_kind)) return E('알 수 없는 마감 종류입니다: '+(a.p_kind||''));
+    const dead=CLM.clDeadline(info.rules,a.p_kind,a.p_ym); if(!dead) return E('대상 월 또는 마감 기준을 확인해 주세요.');
+    if(info.start_ym&&a.p_ym<info.start_ym) return E('적용 시작 월('+info.start_ym+') 이전은 완료 보고 대상이 아닙니다.');
+    if(a.p_ym>info.today.slice(0,7)) return E('아직 시작하지 않은 달은 완료 보고할 수 없습니다.');
+    if(S.t.close_done.some(d=>d.kind===a.p_kind&&d.ym===a.p_ym)) return E('이미 완료 보고된 마감입니다.','PT409');
+    const late=Math.max(0,CLM.clDiffDays(dead,info.today)); S.t.close_done.push({kind:a.p_kind,ym:a.p_ym,done_at:now(),done_by:who.user_id,done_name:who.user_name,late_days:late});
+    return {data:{kind:a.p_kind,ym:a.p_ym,late_days:late}}; }
+  if(name==='close_done_cancel'){
+    if(!admin) return E('관리자만 실행할 수 있습니다.','PT403');
+    const i=S.t.close_done.findIndex(d=>d.kind===a.p_kind&&d.ym===a.p_ym); if(i<0) return E('완료 보고 기록을 찾지 못했습니다.','PT404');
+    S.t.close_done.splice(i,1); log({kind:a.p_kind,ym:a.p_ym,action:'완료 보고 취소',via:'rule'}); return {data:{kind:a.p_kind,ym:a.p_ym}}; }
+  return E('알 수 없는 함수: '+name);
+}
 function finRpc(S,name,a,who,role){
   if(!who||!role) return {error:'permission denied for function '+name,code:'42501',status:403};
   const admin=role==='ADMIN', lv=g=>admin?'E':((S.t.app_role_perm.find(x=>x.role_code===role&&x.group_code===g)||{}).perm_level||'N');
@@ -395,6 +462,13 @@ function finRpc(S,name,a,who,role){
       (S.finLog=S.finLog||[]).push(JSON.parse(JSON.stringify(a.p_ops)));
       const T={}; FMM.FM_KEYS.forEach(k=>{ T[k]=S.t[FMM.fmTable(k)].map(r=>({...r})); });
       const canE=lv('G-FIN')==='E';
+      // v4.9.0 잠금 검사(db/012 close_guard 의 간이 모의): 잠긴 달을 건드리면 직원은 거절(PT423), 관리자 · 다시 열린 기간은 기록
+      if(!S.closeMissing){ const info=closeInfoOf(S), hits=[];
+        for(const op of a.p_ops){ if(!SCHM.CLOSE_SPEC[op.k]) continue; const pk=FMM.fmPk(op.k), cur=op.t==='a'?null:T[op.k].find(r=>String(r[pk])===String(op.id)); if(op.t!=='a'&&!cur) continue;
+          const neu=op.t==='a'?op.row:op.t==='d'?null:Object.assign({},cur,op.ch);
+          CLM.clTouch(op.k,cur,neu).forEach(h=>{ const st=CLM.clState(info,h.kind,h.ym); if(st!=='open') hits.push(Object.assign({st,table:FMM.fmTable(op.k),id:op.t==='a'?op.row[pk]:op.id,act:op.t==='a'?'추가':op.t==='u'?'수정':'삭제'},h)); }); }
+        const bad=hits.find(h=>h.st==='locked'&&!admin); if(bad) return E(CLM.clLockText(info,bad),'PT423');
+        S._closePending=hits.map(h=>({log_id:0,logged_at:'',user_id:who.user_id,user_name:who.user_name,kind:h.kind,ym:h.ym,table_name:h.table,row_id:String(h.id),action:h.act,via:admin?'admin':'reopen',detail:null})); }
       // 접근 규칙(db/010): 자금 표 = 자금 「보기 · 수정」. fin_setting = 관리자, 분류 report… 는 자금 「보기 · 수정」도 등록 · 수정 · 삭제, 분류 system 은 등록 · 수정
       const may=(k,row,act)=>{ if(k!=='SET') return canE; if(admin) return true; if(!canE) return false; const c=String(row.category||''); return c.startsWith('report')||(c==='system'&&act!=='d'); };
       const typed=(k,c,v)=>{ if(v===null||v===undefined||(typeof v==='string'&&v.trim()==='')) return null; const col=FMM.fmCols(k).find(x=>x.name===c); if(!col) throw E(FMM.fmTable(k)+' 표에 없는 열입니다: '+c);
@@ -435,7 +509,9 @@ function finRpc(S,name,a,who,role){
           }
         }else throw E('알 수 없는 작업입니다: '+(op.t||''));
       }
-      FMM.FM_KEYS.forEach(k=>{ S.t[FMM.fmTable(k)]=T[k]; }); return {data:out};
+      FMM.FM_KEYS.forEach(k=>{ S.t[FMM.fmTable(k)]=T[k]; });
+      (S._closePending||[]).forEach(l=>{ l.log_id=S.t.close_log.length+1; l.logged_at=new Date().toISOString(); S.t.close_log.push(l); }); S._closePending=null;
+      return {data:out};
     }
     if(name==='fin_cutover'){
       if(!admin) return E('관리자만 실행할 수 있습니다.','PT403');
@@ -613,4 +689,4 @@ function initScript(S,who){
   const me={user_id:r.user_id,login_id:r.login_id,user_name:r.user_name,role_code:r.role_code,is_active:r.is_active,must_change_pw:r.must_change_pw,role_name:rn,lock_minutes:10,perms:permsOf(S,r.role_code)};
   return `try{if(!sessionStorage.getItem('hfc_test_init')){sessionStorage.setItem('hfc_test_init','1');sessionStorage.setItem('hfc_me',${JSON.stringify(JSON.stringify(me))});sessionStorage.setItem('hfc_sb',${JSON.stringify(JSON.stringify(session(a)))});}}catch(e){}`;
 }
-module.exports={SB_TEST_URL,UID,newState,handleRoute,initScript,umdPath,fakeAdmin,fnHandle,permsOf,bkDeps,cutoverFromSheets,salesRpc,hrRpc,hrCutoverFromSheets,finRpc,finCutoverFromSheets};
+module.exports={closeRpc,closeInfoOf,SB_TEST_URL,UID,newState,handleRoute,initScript,umdPath,fakeAdmin,fnHandle,permsOf,bkDeps,cutoverFromSheets,salesRpc,hrRpc,hrCutoverFromSheets,finRpc,finCutoverFromSheets};
