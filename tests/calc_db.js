@@ -83,9 +83,9 @@ function run() {
   }
   const htmls = fs.readdirSync(ROOT).filter(f => f.endsWith('.html'));
   // v4.8.0(AT-FD-09): 구글 시트를 직접 부르는 코드는 공통 조회 · 로그인 · 이전 도구에만 있다 — 자금 화면이 관문을 거치지 않고 시트를 읽거나 쓰지 않는다
-  { const allow = ['js/common.js', 'js/auth.js', 'js/migrate.js', 'js/migrate-hr.js', 'js/migrate-fin.js'];
+  { const allow = [];   // v5.0.0(Phase 5): 구글 시트를 부르는 코드는 어디에도 없다(공통 조회 · 로그인에서 삭제, 이전 도구는 화면에서 삭제)
     const direct = htmls.concat(fs.readdirSync(path.join(ROOT, 'js')).map(f => 'js/' + f)).filter(f => !allow.includes(f) && fs.readFileSync(path.join(ROOT, f), 'utf8').includes('sheets.googleapis.com'));
-    s.check(direct.length === 0, 'AT-FD-09 구글 시트 직접 호출은 공통 조회 · 로그인 · 이전 도구에만 있다' + (direct.length ? ' — ' + direct.join(',') : ''));
+    s.check(direct.length === 0, 'AT-FD-09 구글 시트 직접 호출이 화면 소스에 0건(v5.0.0)' + (direct.length ? ' — ' + direct.join(',') : ''));
     const cm = fs.readFileSync(path.join(ROOT, 'js/common.js'), 'utf8');
     s.check(/async function clearAndWrite[\s\S]{0,400}dbFinSave\(sheet,rows\)/.test(cm) && /async function fetchSheet[\s\S]{0,200}dbGate\(sheet,range\)/.test(cm), '시트 전체 저장(clearAndWrite)과 조회(fetchSheet)는 자금 자료를 DB 로 보낸다(js/db.js dbFinSave · dbGate)');
     const dbs = fs.readFileSync(path.join(ROOT, 'js/db.js'), 'utf8');

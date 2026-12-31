@@ -9,7 +9,7 @@ grant usage on schema public, auth to anon, authenticated, service_role; grant e
 const ROOT=new URL('../',import.meta.url).pathname; const A='00000000-0000-0000-0000-00000000000a';
 await db.exec(fs.readFileSync(ROOT+'db/001_auth_permission.sql','utf8')); await db.exec(`insert into auth.users values ('${A}','ceo01@hfc.internal');`);
 for(const f of ['002_first_admin.sql','003_perms_screen.sql','004_backup.sql','006_sales.sql']) await db.exec(fs.readFileSync(ROOT+'db/'+f,'utf8'));
-const ctx={console}; vm.createContext(ctx); vm.runInContext(fs.readFileSync(ROOT+'js/schema.js','utf8')+'\n'+fs.readFileSync(ROOT+'js/migrate.js','utf8'),ctx);
+const ctx={console}; vm.createContext(ctx); vm.runInContext(fs.readFileSync(ROOT+'js/schema.js','utf8')+'\n'+fs.readFileSync(ROOT+'tests/_migrate/migrate.js','utf8'),ctx);
 const call=(fn,...a)=>{ ctx.__a=a; return vm.runInContext(`JSON.parse(JSON.stringify(${fn}(...__a)))`,ctx); };
 const H=k=>vm.runInContext(`HEADERS.${k}`,ctx), ORDER=vm.runInContext('MG_ORDER',ctx), TABS=call('(()=>MG_TABS)');
 const asAdmin=async(q,params)=>{ await db.exec(`reset role; select set_config('request.jwt.claim.sub','${A}',false); set role authenticated;`); try{ return await db.query(q,params); } finally{ await db.exec('reset role;'); } };

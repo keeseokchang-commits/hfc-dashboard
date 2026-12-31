@@ -1,5 +1,5 @@
 // tests/calc_migrate_hr.js — 인력 데이터 이전 도구의 계산(js/migrate-hr.js)만 단독으로 확인한다(Phase 3 설계서 §6, AT-HM-01·02). DOM·통신 없음.
-const S=require('../js/schema.js'), M=require('../js/migrate-hr.js'), F=require('./_hr_fixture.js');
+const S=require('../js/schema.js'), M=require('./_migrate/migrate-hr.js'), F=require('./_hr_fixture.js');
 const res=[]; const chk=(c,label)=>res.push({ok:!!c,label});
 const col=(k,name)=>M.hmCols(k).find(c=>c.name===name);
 const codeMapOf=d=>S.hrCodeMapOf(d.S10.slice(1).map(r=>Object.fromEntries(d.S10[0].map((h,i)=>[h,r[i]??'']))));

@@ -98,7 +98,7 @@ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
   t=await open('perms.html',{},{who:'hr',noTok:true,wait:2200});
   chk(t.page.url().includes('/guide.html'),'AT-PM-02 직원이 권한관리 주소 입력 → 이동'); await t.close();
   t=await open('pipeline.html',{},{who:'sales',noTok:true,wait:2200});
-  chk(t.page.url().includes('/guide.html')&&(await t.page.locator('#toast').textContent()).includes('데이터 이전이 끝난 뒤에 열리는 화면입니다'),'AT-PM-02 시트 화면(권한은 있음): 이동, 사유는 「데이터 이전 후」'); await t.close();
+  chk(t.page.url().includes('/guide.html')&&(await t.page.locator('#toast').textContent()).includes('이용 권한이 없는 화면입니다'),'AT-PM-02 자료 위치가 sheet 로 등록된 화면(권한은 있음): 이동과 사유 표시(v5.0.0: 「데이터 이전 후」 안내 삭제)'); await t.close();
   { const s2=allDb(newState()); t=await open('users.html',{},{who:'sales',noTok:true,sbState:s2,wait:2200});
     chk(t.page.url().endsWith('/pipeline.html'),'AT-PM-02 이전 완료 가정: 영업 직원은 이용할 수 있는 첫 화면(사업기회)으로 이동 — '+t.page.url()); await t.close(); }
   { const s2=newState(); s2.t.app_screen=s2.t.app_screen.filter(x=>x.screen_code!=='perms');   // 화면 등록 전(db/003 미실행)

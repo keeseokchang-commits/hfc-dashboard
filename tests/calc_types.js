@@ -33,16 +33,16 @@ function run() {
   const r4 = ev(`rowsFor(['revenue_id','memo'],[{revenue_id:'R1',memo:'비고'}])`);
   s.check(r4[0][1] === '비고', 'rowsFor: 텍스트 컬럼 원본 그대로');
 
-  // ⑥ 결정5: 자유형식 날짜 컬럼(S07.birth, S16.start/end)은 숫자화되지 않고 그대로 보존
-  const r5 = ev(`rowsFor(HEADERS.S07,[{profile_id:'PF-1',name:'홍길동',birth:'76년생',career_years:'10',grade:'고급'}])`);
-  const idxBirth = ev(`HEADERS.S07.indexOf('birth')`);
-  const idxYears = ev(`HEADERS.S07.indexOf('career_years')`);
+  // ⑥ 결정5: 자유형식 날짜 컬럼(birth, start/end)은 숫자화되지 않고 그대로 보존. v5.0.0: 옛 인력 프로필 시트(S07 · S16) 정의를 삭제해 열 목록을 여기에 직접 적는다(판정은 열 이름 기준)
+  const r5 = ev(`rowsFor(['profile_id','name','birth','gender','career_years','grade'],[{profile_id:'PF-1',name:'홍길동',birth:'76년생',career_years:'10',grade:'고급'}])`);
+  const idxBirth = ev(`['profile_id','name','birth','gender','career_years','grade'].indexOf('birth')`);
+  const idxYears = ev(`['profile_id','name','birth','gender','career_years','grade'].indexOf('career_years')`);
   s.check(r5[0][idxBirth] === '76년생', 'S07: birth 자유형식 보존(76년생, 숫자화 안 됨)');
   s.check(r5[0][idxYears] === 10 && typeof r5[0][idxYears] === 'number', 'S07: career_years는 숫자화(10, number)');
 
-  const r6 = ev(`rowsFor(HEADERS.S16,[{item_id:'I1',profile_id:'PF-1',section:'경력',title:'회사A',start:'2020.01',end:'2021.12',sort:'1'}])`);
-  const idxStart = ev(`HEADERS.S16.indexOf('start')`);
-  const idxSort = ev(`HEADERS.S16.indexOf('sort')`);
+  const r6 = ev(`rowsFor(['item_id','profile_id','section','title','org','role','start','end','detail','lang','dbms','tool','sort'],[{item_id:'I1',profile_id:'PF-1',section:'경력',title:'회사A',start:'2020.01',end:'2021.12',sort:'1'}])`);
+  const idxStart = ev(`['item_id','profile_id','section','title','org','role','start','end','detail','lang','dbms','tool','sort'].indexOf('start')`);
+  const idxSort = ev(`['item_id','profile_id','section','title','org','role','start','end','detail','lang','dbms','tool','sort'].indexOf('sort')`);
   s.check(r6[0][idxStart] === '2020.01', 'S16: start 자유형식 보존(2020.01)');
   s.check(r6[0][idxSort] === 1 && typeof r6[0][idxSort] === 'number', 'S16: sort는 숫자화(1, number)');
 

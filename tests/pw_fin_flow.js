@@ -27,7 +27,7 @@ function dump(env){
     else{ const v=env.sheets[S.R[k][0]]||[], head=(v[0]||[]).map(cell); rows=v.slice(1).map(r=>Object.fromEntries(H.map(h=>[h,norm(k,h,(r||[])[head.indexOf(h)])]))).filter(o=>o[pk]!==''); }
     out[k]=rows.sort((a,b)=>a[pk]<b[pk]?-1:a[pk]>b[pk]?1:0); });
   // 설정: 분류/항목 키 → 값 · 설명 · 코드 · 사용 여부(이미 DB 로 옮긴 인력 코드 · 계산 설정 · 인력 설정값은 뺀다)
-  const FMM=require(path.join(env.root,'js/migrate-fin.js')); let set;
+  const FMM=require(fs.existsSync(path.join(env.root,'tests/_migrate/migrate-fin.js'))?path.join(env.root,'tests/_migrate/migrate-fin.js'):path.join(env.root,'js/migrate-fin.js')); let set;
   if(env.mode==='db') set=(env.sb.t.fin_setting||[]).slice().sort((a,b)=>a.sort-b.sort).map(r=>({sid:r.sid,v:norm('SET','',r.setting_value),d:cell(r.description),c:cell(r.code_id),a:cell(r.is_active)}));
   else{ const v=env.sheets[S.R.S10[0]]||[], head=(v[0]||[]).map(cell), g=(r,h)=>cell((r||[])[head.indexOf(h)]); set=v.slice(1).filter(r=>g(r,'setting_key').trim()!==''&&!FMM.fmSetMoved(g(r,'category').trim(),g(r,'setting_key').trim())).map(r=>({sid:g(r,'category').trim()+'/'+g(r,'setting_key').trim(),v:norm('SET','',g(r,'setting_value')),d:g(r,'description'),c:g(r,'code_id'),a:g(r,'is_active')})); }
   out.SET=set; return out;

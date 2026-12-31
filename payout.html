@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 지급 스케줄</title>
-<link rel="stylesheet" href="css/common.css?v=4.9.0">
+<link rel="stylesheet" href="css/common.css?v=5.0.0">
 <style>
   :root{--bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;--border:#E2E8F0;--text:#1A202C;--text2:#4A5568;--text3:#A0AEC0;--blue:#2563EB;--blue-lt:#EBF4FF;--green:#059669;--green-lt:#ECFDF5;--amber:#D97706;--amber-lt:#FFFBEB;--red:#DC2626;--red-lt:#FEF2F2;--nav-h:56px;--radius:12px;--shadow:0 1px 4px rgba(0,0,0,.08)}
   *{box-sizing:border-box;margin:0;padding:0}
@@ -126,17 +126,17 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=4.9.0"></script>
-<script src="js/common.js?v=4.9.0"></script>
+<script src="js/schema.js?v=5.0.0"></script>
+<script src="js/common.js?v=5.0.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=4.9.0"></script>
-<script src="js/perm.js?v=4.9.0"></script>
-<script src="js/auth.js?v=4.9.0"></script>
-<script src="js/db.js?v=4.9.0"></script>
-<script src="js/close.js?v=4.9.0"></script>
-<script src="js/calc.js?v=4.9.0"></script>
-<script src="js/payout.js?v=4.9.0"></script>
-<script src="js/nav.js?v=4.9.0"></script>
+<script src="js/sb.js?v=5.0.0"></script>
+<script src="js/perm.js?v=5.0.0"></script>
+<script src="js/auth.js?v=5.0.0"></script>
+<script src="js/db.js?v=5.0.0"></script>
+<script src="js/close.js?v=5.0.0"></script>
+<script src="js/calc.js?v=5.0.0"></script>
+<script src="js/payout.js?v=5.0.0"></script>
+<script src="js/nav.js?v=5.0.0"></script>
 <script>
 let prjs=[],ests=[],payouts=[],settings={},sel=null,work=[],dirty=false,merged=null,haveSheet=false;
 const TYPE_ORDER={'급여':1,'사업소득':2,'기타경비':3,'원천세':4,'4대보험':5};
@@ -312,8 +312,7 @@ async function saveSchedule(){
     const mine=work.filter(r=>poN(r.gross_amt)||poN(r.net_amt)||poN(r.employer_amt)).map(r=>({...r,updated_at:nowStr()}));
     const others=payouts.filter(r=>r.project_id!==sel.project_id);
     const all=[...others,...mine];
-    if(!(await ensureSheet(R.S15[0],HEADERS.S15))) throw new Error('지급 스케줄 탭을 준비하지 못했습니다');
-    if(!(await clearAndWrite(...W.S15,[HEADERS.S15,...rowsFor(HEADERS.S15,all)]))) throw new Error('시트 저장 실패 — 로그인 상태와 권한을 확인해 주세요');
+    if(!(await clearAndWrite(...W.S15,[HEADERS.S15,...rowsFor(HEADERS.S15,all)]))) throw new Error('저장 실패 — 로그인 상태와 권한을 확인해 주세요');
     payouts=all; haveSheet=true; dirty=false; merged=null; work=mine.map(r=>({...r}));
     toast(`✓ 저장 완료 (${mine.length}행)`); renderSelect(); document.getElementById('prjSel').value=sel.project_id; renderSchedule(); renderSummary();
   }catch(e){ toast(e.message,true); }
@@ -330,6 +329,5 @@ function renderSummary(){
 window.addEventListener('beforeunload',e=>{ if(dirty){ e.preventDefault(); e.returnValue=''; } });
 window.addEventListener('load',loadAll);
 </script>
-<script src="https://accounts.google.com/gsi/client" async defer onload="initOAuth()"></script>
 </body>
 </html>

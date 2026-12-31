@@ -24,7 +24,7 @@ function sheetRead(sheets,tab,rg){
 function make(o){
   const root=o.root||path.join(__dirname,'..');
   const SBM=require(path.join(root,'tests/_sb_mock.js')), SCH=require(path.join(root,'js/schema.js')), F=require(path.join(root,'tests/_hr_fixture.js'));
-  const env={root,mode:o.mode||'db',SBM,SCH,F,sheets:o.sheets||{},sb:SBM.newState(),sheetCalls:[],sheetWrites:[],pageErrors:[]};
+  const env={root,mode:o.mode||'db',SBM,SCH,F,sheets:o.sheets||{},sb:SBM.newState(),sheetCalls:[],sheetWrites:[],googleCalls:[],pageErrors:[]};   // googleCalls(v5.0.0): 구글 도메인으로 나간 모든 요청
   return env;
 }
 // 시험 자료를 넣는다(시트 탭 이름 기준). sheet: 시트 모의에 그대로 / db: 전환 확정이 끝난 상태로 DB 모의에 옮긴다. 영업 자료는 두 환경 모두 DB 모의(v4.4.0 에 전환 완료).
@@ -83,6 +83,8 @@ async function open(env,file,opts={}){
     if(u.startsWith('http://localhost')||u.startsWith('http://127.0.0.1')) return route.continue();
     if(u.includes('@supabase/supabase-js')) return route.fulfill({status:200,contentType:'text/javascript',body:fs.readFileSync(env.SBM.umdPath())});
     if(await env.SBM.handleRoute(route,env.sb)) return;
+    if(/^https?:\/\/[^/]*(google\.com|googleapis\.com|gstatic\.com|googleusercontent\.com)\//.test(u)){ env.googleCalls.push(route.request().method()+' '+u);
+      if(env.mode!=='sheet'){ if(u.includes('sheets.googleapis.com')) env.sheetCalls.push(route.request().method()+' '+u); return route.fulfill({status:400,contentType:'application/json',body:'{"error":{"code":400,"message":"화면은 구글에 접속하지 않는다(v5.0.0)"}}'}); } }   // v5.0.0: 전환 뒤(db) 환경에서는 구글 요청을 모의하지 않는다 — 남은 호출은 400 으로 드러난다
     if(u.includes('sheets.googleapis.com')) return sheetRoute(route,env);
     if(u.includes('googleapis.com/drive')) return route.fulfill({status:200,contentType:'application/json',body:'{"files":[]}'});
     return route.fulfill({status:200,contentType:'text/javascript',body:''}); });

@@ -12,7 +12,7 @@ await db.exec(fs.readFileSync(ROOT+'db/001_auth_permission.sql','utf8')); await 
 for(const f of ['002_first_admin.sql','003_perms_screen.sql','004_backup.sql','006_sales.sql','007_sales_cutover.sql']) await db.exec(fs.readFileSync(ROOT+'db/'+f,'utf8'));
 const ctx={console}; vm.createContext(ctx);
 const common=fs.readFileSync(ROOT+'js/common.js','utf8').match(/function toObj\(rows\)[\s\S]*?\n}\n/)[0]+"function num(v){ return parseInt(String(v??'').replace(/,/g,'').trim())||0; }\nfunction numF(v){ return parseFloat(String(v??'').replace(/,/g,'').trim())||0; }";
-vm.runInContext(fs.readFileSync(ROOT+'js/schema.js','utf8')+'\n'+common+'\n'+fs.readFileSync(ROOT+'js/migrate.js','utf8')+'\n'+fs.readFileSync(ROOT+'js/db.js','utf8').replace(/^const DBS=.*$/m,'var DBS={p:null};'),ctx);
+vm.runInContext(fs.readFileSync(ROOT+'js/schema.js','utf8')+'\n'+common+'\n'+fs.readFileSync(ROOT+'tests/_migrate/migrate.js','utf8')+'\n'+fs.readFileSync(ROOT+'js/db.js','utf8').replace(/^const DBS=.*$/m,'var DBS={p:null};'),ctx);
 const ev=c=>vm.runInContext(c,ctx); const call=(fn,...a)=>{ ctx.__a=a; return ev(`JSON.parse(JSON.stringify(${fn}(...__a)))`); };
 const H=k=>ev(`HEADERS.${k}`);
 const as=async(q,params)=>{ await db.exec(`reset role; select set_config('request.jwt.claim.sub','${A}',false); set role authenticated;`); try{ return {rows:(await db.query(q,params)).rows}; }catch(e){ return {err:e.message}; } finally{ await db.exec('reset role;'); } };

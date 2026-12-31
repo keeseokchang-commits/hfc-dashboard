@@ -1,5 +1,5 @@
 // tests/calc_migrate_fin.js — 자금 데이터 이전 도구의 계산(js/migrate-fin.js)만 단독으로 확인한다(Phase 4 설계서 §6, AT-FM-01·02). DOM·통신 없음.
-const S=require('../js/schema.js'), M=require('../js/migrate-fin.js'), F=require('./_fin_fixture.js');
+const S=require('../js/schema.js'), M=require('./_migrate/migrate-fin.js'), F=require('./_fin_fixture.js');
 const res=[]; const chk=(c,label)=>res.push({ok:!!c,label});
 const col=(k,name)=>M.fmCols(k).find(c=>c.name===name);
 const checkAll=d=>{ const c={}; M.FM_KEYS.forEach(k=>{ c[k]=k==='SET'?M.fmSetCheck(d.S10):M.fmCheck(k,d[k]); }); return c; };

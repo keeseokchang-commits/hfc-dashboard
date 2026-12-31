@@ -444,7 +444,7 @@ function renderOrders(){
   const box=hrQ('orderBox'); if(!REQ){ box.innerHTML=needSaved(); return; }
   if(!ORDERS.length){ box.innerHTML='<div class="hr-empty">아직 발송한 서치업체가 없습니다.</div>'; return; }
   const pm=hrMap(D.S27,'party_id'), lm=hrMap(D.S33,'line_id'); const closed=DER&&DER.closed; const today=hrToday();
-  box.innerHTML='<div id="rsNotice"></div>'+ORDERS.map(o=>{
+  box.innerHTML=ORDERS.map(o=>{
     const d=cmnReplyDelay(o,REQ,today); const l=lm.get(o.line_id);
     const closedWait=closed&&o.reply_state==='대기';
     return `<div class="hr-line-card" data-order="${hrEsc(o.order_id)}">

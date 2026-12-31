@@ -226,8 +226,7 @@ async function dbGate(sheet,range){
       if(fs.source==='db') out=dbOverlayCalc(out,fs.calc);
       return {values:out};
     }
-    // 전환 전에 자금 화면 · 대시보드를 열었으면 구글 로그인을 요청하지 않고 사유를 바로 알린다(이 버전의 자금 화면은 DB 만 이용한다)
-    if(typeof DB_FIN_RO!=='undefined'&&DB_FIN_RO.fns[dbFinRoPage()]){ dbShowNotCutMsg(DB_FIN_NOT_CUT,'dbFinNotCut'); throw new Error(DB_FIN_NOT_CUT); }
+    dbShowNotCutMsg(DB_FIN_NOT_CUT,'dbFinNotCut'); throw new Error(DB_FIN_NOT_CUT);   // v5.0.0: 전환 전에는 설정을 읽을 곳이 없다(구글 시트를 읽지 않는다) — 사유를 알린다
   }
   const hk=dbHrKey(sheet);
   if(hk){   // v4.6.0: 인력 시트 18개 — 전환 뒤에는 DB 에서 읽어 시트와 같은 모양으로(코드 열은 코드 번호 그대로). 설정 화면의 데이터 점검 · 코드 사용 건수가 이 길로 읽는다.
@@ -246,14 +245,6 @@ function dbRangeCols(values,range){
   const m=String(range||'').match(/^([A-Z]+)\d*(?::([A-Z]+)\d*)?$/); if(!m) return values;
   const no=s=>{ let n=0; for(const ch of s) n=n*26+(ch.charCodeAt(0)-64); return n; }, a=no(m[1]); if(a<=1) return values;
   const b=m[2]?no(m[2]):a; return (values||[]).map(r=>r.slice(a-1,b));
-}
-// 설정 시트(S10)를 읽은 뒤에 부른다: 전환 뒤에는 계산 설정을 DB 값으로 덮는다(원본은 DB 한 곳).
-async function dbAfterRead(sheet,values){
-  if(typeof R==='undefined'||!R.S10||sheet!==R.S10[0]) return values;
-  const st=await dbState();
-  let out=st.source==='db'?dbOverlayCalc(values,st.calc):values;
-  if(st.hrSource==='db') out=dbOverlayHr(out,await dbHrCodes(),st.hr);   // v4.6.0: 인력 코드 · 인력 설정값의 원본은 DB
-  return out;
 }
 // 이전 대상 시트에 대한 시트 기록을 막는다(전환에서 빠진 저장 코드는 시트에 쓰지 않고 오류로 드러난다). 막았으면 사유, 아니면 ''.
 function dbWriteBlock(sheetOrUrl){
@@ -436,7 +427,7 @@ async function dbFinSave(sheet,values){
   const isS10=!!R.S10&&sheet===R.S10[0], isS08=!!R.S08&&sheet===R.S08[0], key=isS10?'SET':dbFinKey(sheet);
   if(!key&&!isS08) return null;
   let st; try{ st=await dbState(); }catch(e){ dbFinNotice(e.message||String(e),false); return false; }
-  if(st.finSource!=='db'){ if(isS10) return null; dbFinNotice(DB_FIN_NOT_CUT,false); return false; }   // 설정 시트는 전환 전에는 종전대로 시트에 쓴다(설정 화면)
+  if(st.finSource!=='db'){ dbFinNotice(DB_FIN_NOT_CUT,false); return false; }   // v5.0.0: 전환 전에는 기록할 곳이 없다(구글 시트에 쓰지 않는다)
   if(isS08) return true;   // 월 실적은 기록하지 않는다(통장 거래에서 매번 계산한다 — 설계서 §2.2 F6)
   if(DBF.stale){ if(typeof toast==='function') toast('최신 내용을 확인한 뒤 저장할 수 있습니다. 화면 위쪽의 「최신 내용 보기」를 선택해 주세요.',true); return false; }
   try{

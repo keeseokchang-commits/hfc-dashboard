@@ -4,7 +4,7 @@ const { loadPureContext, makeSuite } = require('./_helpers');
 const vm = require('vm'), fs = require('fs'), path = require('path');
 function run() {
   const ctx = loadPureContext(); const s = makeSuite('calc_migrate');
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '../js/migrate.js'), 'utf8'), ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, './_migrate/migrate.js'), 'utf8'), ctx);
   const ev = c => vm.runInContext(c, ctx); const call = (fn, ...a) => { ctx.__a = a; return ev(`JSON.parse(JSON.stringify(${fn}(...__a)))`); };
   const H = k => ev(`HEADERS.${k}`);
   // ① 값 1칸

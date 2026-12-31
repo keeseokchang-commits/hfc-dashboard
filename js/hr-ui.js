@@ -70,7 +70,7 @@ document.addEventListener('input',ev=>{
 // 화면은 내용을 여러 번 다시 그리므로, 화면이 바뀔 때마다 다시 적용한다. 여기서 하는 것은 표시이며 실제 차단은 DB 접근 규칙이 한다.
 const HR_RO_WHY='보기 권한 — 수정은 관리자에게 요청';
 const HR_STALE_WHY='최신 내용을 확인한 뒤 저장할 수 있습니다';
-const HR_FILE_WHY='이력서 파일은 다음 배포(3-C)부터 이용할 수 있습니다. 지금은 대표만 이용합니다.';
+const HR_FILE_WHY='이력서 파일은 구글 드라이브에서 관리합니다. 대표에게 요청해 주세요.';   // v5.0.0(Phase 5 결정 D2)
 const HR_RO={stale:false,timer:0,
   ids:['btnNewReq','btnAddLine','btnCancel','btnCloseDo','btnDeleteReq','btnEstimate','btnFail','btnPromote','btnReopen','btnSaveInfo','btnSaveMemo','btnDeleteContact','btnDeleteParty','btnHideParty',
        'btnNewParty','btnSaveContact','btnSaveParty','btnMsg','btnSend','prmDo','prmEstDo','btnBasic','btnReg'],
@@ -82,7 +82,7 @@ const HR_RO={stale:false,timer:0,
 function hrRoPage(){ return (typeof document!=='undefined'&&document.body&&document.body.dataset.page)||''; }
 // 지금 이 화면이 보기 전용인가(권한 「보기」). 권한 정보를 아직 읽지 못했으면 판정을 미룬다.
 function hrRoView(){ if(typeof permLevel!=='function'||(typeof permPending==='function'&&permPending())) return false; return permLevel(hrRoPage())==='V'; }
-// 이력서 파일 기능을 쓸 수 있는가 — 3-C 전까지 관리자만(구글 드라이브는 대표의 구글 로그인으로만 열린다)
+// 이력서 파일 「열기」를 쓸 수 있는가 — 관리자만(드라이브 주소로 가는 링크이며, 구글 드라이브는 대표 계정만 열 수 있다. Phase 5 결정 D2)
 function hrFileOk(){ return typeof authIsAdmin==='function'&&authIsAdmin(); }
 function hrRoIsEdit(el){
   if(el.dataset.perm==='edit') return true; if(el.dataset.perm==='view') return false;
@@ -124,9 +124,6 @@ function hrRoApply(){
       el.disabled=true; el.dataset.roOff='view';
     });
     main.querySelectorAll('[data-newrole],[data-newsp]').forEach(el=>{ if(el.style.display!=='none') el.style.display='none'; });   // 「+ 새로 등록」(코드 · 거래처 즉시 등록)
-  }
-  if(!hrFileOk()){
-    main.querySelectorAll('a[href^="intake.html"]').forEach(a=>{ if(a.dataset.fileOff) return; a.dataset.fileOff='1'; a.dataset.href=a.getAttribute('href'); a.removeAttribute('href'); a.setAttribute('aria-disabled','true'); a.style.opacity='.5'; a.style.pointerEvents='none'; a.title=HR_FILE_WHY; });
   }
 }
 // 동시 수정 뒤의 저장 잠금 표시(cmn-sheet.js 가 부른다). 풀 때는 잠금으로 끈 것만 되돌린다(보기 권한으로 끈 것은 그대로).

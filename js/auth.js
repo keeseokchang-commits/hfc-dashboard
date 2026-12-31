@@ -1,63 +1,33 @@
-// HFC auth.js v4.1.0 — 자체 로그인 관문 · 세션 · 자동 잠금 (설계서 auth-permission-phase1-design v0.1 §5, 사용자 승인 2026-12-28)
-// 원칙: ① 직원 ID·비밀번호 로그인이 첫 관문이다. ② 구글 로그인은 시트 연결 용도로만 남고, 관리자가 시트 기반 화면을 열 때만 요청한다(Phase 5에서 제거).
-//       ③ 마지막 입력 후 N분(기본 10, 설정 화면에서 지정)이 지나면 화면을 가리고 세션과 구글 열쇠를 폐기한다. ④ 잠금 해제 = 비밀번호 재입력(4자리 번호 폐지, D3).
-// 의존: sb.js(sb·sbMeLoad·sbFn·sbEmail·sbPwCheck), perm.js(permLevel·permHome·permWhy), common.js(SHEETS_ID·CLIENT_ID) — 모두 호출 시점에만 사용한다.
+// HFC auth.js v5.0.0 — 자체 로그인 관문 · 세션 · 자동 잠금 (설계서 auth-permission-phase1-design v0.1 §5, phase5-google-login-removal-design v0.1 §4.2)
+// 원칙: ① 직원 ID·비밀번호 로그인이 유일한 관문이다. ② v5.0.0(Phase 5): 구글 로그인(시트 연결)을 삭제했다 — 화면은 구글에 접속하지 않는다.
+//       ③ 마지막 입력 후 N분(기본 10, 설정 화면에서 지정)이 지나면 화면을 가리고 세션을 폐기한다. ④ 잠금 해제 = 비밀번호 재입력(4자리 번호 폐지, D3).
+// 의존: sb.js(sb·sbMeLoad·sbFn·sbEmail·sbPwCheck), perm.js(permLevel·permHome·permWhy) — 모두 호출 시점에만 사용한다.
 // v4.1.0(1-B): 화면 관문을 권한표 기준으로 교체(설계서 §8). 권한 없는 화면은 이용할 수 있는 첫 화면으로 이동하고 사유를 표시한다.
 // 이전 판(v2.11.0): 구글 로그인 + 4자리 번호(security-login-design v0.1). §3.4·§3.5는 Phase 1 설계서 D3으로 대체.
-const API_KEY='';   // 과거 호환용 빈 값 — 읽기용 키는 쓰지 않는다(authFetch가 URL의 key= 를 제거)
-const DRIVE_SCOPE='https://www.googleapis.com/auth/drive';
-const SCOPES='https://www.googleapis.com/auth/spreadsheets '+DRIVE_SCOPE+' openid email';
-const SHEETS_BASE=`https://sheets.googleapis.com/v4/spreadsheets/${SHEETS_ID}`;
-let accessToken=null,tokenClient=null;
 let ME=null;   // 로그인 사용자 {user_id,login_id,user_name,role_code,role_name,is_active,must_change_pw,lock_minutes,perms}
-const AUTH={scope:'',grantCb:null,exp:0,email:'',waiters:[],sbWaiters:[],idleMin:10,warned:false,locked:false,lastAct:Date.now(),timer:null,refreshing:false,silentCb:null,triedSilent:false,stage:'',busy:false};
+const AUTH={sbWaiters:[],idleMin:10,warned:false,locked:false,lastAct:Date.now(),timer:null,stage:'',busy:false};
 const _ss=(k,v)=>{ try{ if(v===undefined) return sessionStorage.getItem(k); if(v===null) sessionStorage.removeItem(k); else sessionStorage.setItem(k,v); }catch(e){} return null; };
 const _ls=(k,v)=>{ try{ if(v===undefined) return localStorage.getItem(k); if(v===null) localStorage.removeItem(k); else localStorage.setItem(k,v); }catch(e){} return null; };
 const _esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 // ── 세션 복원 ───────────────────────────────────────────────
 function authRestore(){
-  if(_ls('hfc_lock')){ _ss('hfc_tok',null); _ss('hfc_me',null); return; }   // 어느 탭에서든 잠겼으면 이 탭도 잠금
+  _ss('hfc_tok',null); _ls('hfc_email',null);   // v5.0.0: 이전 버전이 남긴 구글 열쇠 · 구글 메일 주소 기록을 지운다
+  if(_ls('hfc_lock')){ _ss('hfc_me',null); return; }   // 어느 탭에서든 잠겼으면 이 탭도 잠금
   try{ const m=JSON.parse(_ss('hfc_me')||'null'); if(m&&m.user_id&&m.is_active&&!m.must_change_pw) ME=m; }catch(e){}
-  const raw=_ss('hfc_tok'); if(!raw) return;
-  try{ const o=JSON.parse(raw); if(o.t&&o.exp>Date.now()+60000){ accessToken=o.t; AUTH.exp=o.exp; AUTH.email=o.email||''; AUTH.scope=o.sc||''; } }catch(e){}
 }
 function sbOk(){ return !!ME&&!!ME.is_active&&!ME.must_change_pw&&!_ls('hfc_lock'); }      // 자체 로그인 통과
-function gOk(){ return !!accessToken&&AUTH.exp>Date.now()+30000; }                          // 시트 연결(구글 열쇠) 유효
 function authOk(){ return sbOk(); }
 function authIsAdmin(){ return sbOk()&&ME.role_code==='ADMIN'; }
 function authMe(){ return ME; }
 function authWho(){ return ME?`${ME.user_name} (${ME.role_name||ME.role_code})`:''; }
 function authEmail(){ return authWho(); }   // 과거 호환(메뉴 하단·설정 화면의 .hfc-who): 구글 메일 주소 대신 이름(역할)
-function authSaveTok(){ _ss('hfc_tok',JSON.stringify({t:accessToken,exp:AUTH.exp,email:AUTH.email,sc:AUTH.scope})); }
-function authHasDrive(){ return !!accessToken&&String(AUTH.scope||'').split(' ').includes(DRIVE_SCOPE); }
-async function authGrantDrive(){
-  try{ await gsiReady(); authMkClient(); }catch(e){ return false; }
-  return new Promise(res=>{ AUTH.grantCb=res; setTimeout(()=>{ if(AUTH.grantCb===res){ AUTH.grantCb=null; res(false); } },120000);
-    try{ tokenClient.requestAccessToken({prompt:'consent',hint:_ls('hfc_email')||undefined}); }catch(e){ AUTH.grantCb=null; res(false); } });
-}
 
 // ── 외부에서 쓰는 관문 ───────────────────────────────────────
-// authSbReady: 자체 로그인까지만 기다린다(DB 화면용). authReady: 시트 연결(구글 열쇠)까지 기다린다(시트 화면용, 관리자만).
+// authSbReady: 자체 로그인이 끝날 때까지 기다린다. v5.0.0(Phase 5): 구글 로그인(시트 연결) 관문 authReady · signIn · authFetch 는 삭제했다.
 function authSbReady(){
   if(sbOk()) return Promise.resolve(true);
   return new Promise(res=>{ AUTH.sbWaiters.push(res); authShow(); });
-}
-function authReady(){
-  if(sbOk()&&gOk()) return Promise.resolve(true);
-  return new Promise(res=>{ AUTH.waiters.push(res); authShow(); });
-}
-async function signIn(){ await authReady(); return !!accessToken; }   // 과거 호환: 로그인 완료까지 기다린다
-function initOAuth(){ gsiReady().then(authMkClient).catch(()=>{}); }  // 과거 호환(각 화면 onload) — 멱등
-const _stripKey=u=>String(u).replace(/([?&])key=[^&]*&?/,'$1').replace(/[?&]$/,'');
-async function authFetch(url,opts){
-  opts=opts||{}; url=_stripKey(url);
-  for(let a=0;a<2;a++){
-    await authReady();
-    const res=await fetch(url,{...opts,headers:{...(opts.headers||{}),Authorization:'Bearer '+accessToken}});
-    if(res.status===401&&a===0){ accessToken=null; AUTH.exp=0; _ss('hfc_tok',null); continue; }   // 열쇠 만료 → 다시 로그인 후 1회 재시도
-    return res;
-  }
 }
 
 // ── 자체 로그인 ─────────────────────────────────────────────
@@ -127,12 +97,12 @@ async function authChangePw(oldPw,newPw){
 }
 function authSbDone(me){
   ME=me; _ss('hfc_me',JSON.stringify(me)); _ls('hfc_lock',null);
-  AUTH.locked=false; AUTH.triedSilent=false; AUTH.lastAct=Date.now(); _ls('hfc_act',String(AUTH.lastAct));
+  AUTH.locked=false; AUTH.lastAct=Date.now(); _ls('hfc_act',String(AUTH.lastAct));
   AUTH.idleMin=me.lock_minutes||10; _ls('hfc_idle',String(AUTH.idleMin));
   if(authPageGate(true)) return;   // 로그인 직후: 이 화면을 볼 수 없으면 이용할 수 있는 첫 화면으로(사유 표시 없음, 설계서 §5.1)
   authPaintWho();
   const w=AUTH.sbWaiters; AUTH.sbWaiters=[]; w.forEach(r=>r(true));
-  if(AUTH.waiters.length) authShow(); else authHide();   // 시트 화면이면 이어서 구글 로그인
+  authHide();
 }
 function authPaintWho(){
   document.querySelectorAll('.hfc-who').forEach(e=>{ e.textContent=authWho(); });
@@ -168,55 +138,9 @@ async function authVerify(){
     return;
   }
   if(r.why==='error') return;   // 통신 오류로는 내보내지 않는다(데이터 접근은 DB 규칙이 막는다)
-  ME=null; _ss('hfc_me',null); accessToken=null; AUTH.exp=0; _ss('hfc_tok',null);
+  ME=null; _ss('hfc_me',null);
   try{ await sb().auth.signOut({scope:'local'}); }catch(e){}
   authRender('sblogin',r.why==='nosession'?'':_whyMsg(r));
-}
-
-// ── 구글 로그인(시트 연결) ───────────────────────────────────
-function gsiReady(){
-  return new Promise((res,rej)=>{
-    const ok=()=>window.google&&google.accounts&&google.accounts.oauth2;
-    if(ok()) return res();
-    if(!document.querySelector('script[src*="accounts.google.com/gsi/client"]')){ const s=document.createElement('script'); s.src='https://accounts.google.com/gsi/client'; s.async=true; document.head.appendChild(s); }
-    let n=0; const t=setInterval(()=>{ if(ok()){ clearInterval(t); res(); } else if(++n>75){ clearInterval(t); rej(new Error('gsi')); } },200);
-  });
-}
-function authMkClient(){
-  if(tokenClient||!(window.google&&google.accounts&&google.accounts.oauth2)) return;
-  tokenClient=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPES,callback:authOnToken,
-    error_callback:()=>{ if(AUTH.grantCb){ const g=AUTH.grantCb; AUTH.grantCb=null; g(false); return; } if(AUTH.silentCb){ const f=AUTH.silentCb; AUTH.silentCb=null; f(false); } else authMsg('로그인 창이 열리지 못했거나 닫혔습니다. 팝업 차단을 확인해 주세요.'); }});
-}
-async function authLogin(selectAccount){
-  try{ await gsiReady(); authMkClient(); }catch(e){ authMsg('구글 로그인 모듈을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.'); return; }
-  tokenClient.requestAccessToken({prompt:selectAccount?'select_account':'',hint:_ls('hfc_email')||undefined});
-}
-function authSilent(){
-  if(AUTH.refreshing) return Promise.resolve(false);
-  AUTH.refreshing=true;
-  return new Promise(async res=>{
-    const fin=ok=>{ AUTH.refreshing=false; res(ok); };
-    try{ await gsiReady(); authMkClient(); }catch(e){ return fin(false); }
-    AUTH.silentCb=fin;
-    setTimeout(()=>{ if(AUTH.silentCb===fin){ AUTH.silentCb=null; fin(false); } },10000);
-    try{ tokenClient.requestAccessToken({prompt:'',hint:_ls('hfc_email')||undefined}); }catch(e){ AUTH.silentCb=null; fin(false); }
-  });
-}
-async function authOnToken(resp){
-  if(!resp||resp.error||!resp.access_token){ if(AUTH.grantCb){ const g=AUTH.grantCb; AUTH.grantCb=null; g(false); return; } if(AUTH.silentCb){ const f=AUTH.silentCb; AUTH.silentCb=null; f(false); } else authMsg('구글 로그인에 실패했습니다. 다시 시도해 주세요.'); return; }
-  accessToken=resp.access_token; AUTH.exp=Date.now()+(parseInt(resp.expires_in,10)||3600)*1000; AUTH.scope=String(resp.scope||'');
-  if(!AUTH.email){ try{ const r=await fetch('https://www.googleapis.com/oauth2/v3/userinfo',{headers:{Authorization:'Bearer '+accessToken}}); if(r.ok) AUTH.email=(await r.json()).email||''; }catch(e){} }
-  if(AUTH.email) _ls('hfc_email',AUTH.email);
-  authSaveTok();
-  if(AUTH.grantCb){ const g=AUTH.grantCb; AUTH.grantCb=null; g(authHasDrive()); }
-  const cb=AUTH.silentCb; AUTH.silentCb=null; if(cb) cb(true);
-  authGDone();
-}
-function authGDone(){
-  if(!sbOk()) return;   // 자체 로그인이 풀린 상태에서는 시트를 열지 않는다
-  AUTH.triedSilent=false; AUTH.lastAct=Date.now(); _ls('hfc_act',String(AUTH.lastAct));
-  const w=AUTH.waiters; AUTH.waiters=[];
-  authHide(); w.forEach(r=>r(true));
 }
 
 // ── 자동 잠금 시간(app_setting.lock_minutes) ────────────────
@@ -243,8 +167,7 @@ async function secSetIdle(min){
 
 // ── 잠금·로그아웃 ───────────────────────────────────────────
 function _dropAll(){
-  const t=accessToken; accessToken=null; AUTH.exp=0; ME=null; _ss('hfc_tok',null); _ss('hfc_me',null);
-  try{ if(t&&window.google&&google.accounts&&google.accounts.oauth2) google.accounts.oauth2.revoke(t,()=>{}); }catch(e){}
+  ME=null; _ss('hfc_me',null);
   try{ sb().auth.signOut({scope:'local'}).catch(()=>{}); }catch(e){}
 }
 function authLock(fromStorage){
@@ -262,7 +185,6 @@ function authTick(){
   const lim=(AUTH.idleMin||10)*60000; const last=Math.max(AUTH.lastAct,parseInt(_ls('hfc_act'),10)||0); const idle=Date.now()-last;
   if(idle>=lim){ authLock(false); return; }
   authWarn(idle>=lim-60000);
-  if(accessToken&&AUTH.exp-Date.now()<5*60000&&!AUTH.refreshing) authSilent();   // 시트 사용 중이면 구글 열쇠를 조용히 갱신
 }
 function authWarn(on){
   AUTH.warned=!!on; let b=document.getElementById('hfcWarn');
@@ -281,7 +203,7 @@ function authIdleStart(){
   addEventListener('storage',e=>{ if(e.key==='hfc_lock'&&e.newValue&&ME) authLock(true); });   // 다른 탭에서 잠기면 이 탭도 잠근다
 }
 
-// ── 화면(로그인·잠금·비밀번호 변경·구글 연결) ────────────────
+// ── 화면(로그인·잠금·비밀번호 변경) ──────────────────────────
 function authCss(){
   if(document.getElementById('hfcAuthCss')) return;
   const s=document.createElement('style'); s.id='hfcAuthCss';
@@ -304,31 +226,20 @@ function authShow(){
     if(ME&&ME.must_change_pw) return authRender('setpw');
     return authRender(_ls('hfc_lock')?'locked':'sblogin');
   }
-  if(!AUTH.waiters.length){ authHide(); return; }
-  if(gOk()){ authGDone(); return; }
-  if(ME.role_code!=='ADMIN') return authRender('nosheet');
-  if(_ls('hfc_email')&&!AUTH.triedSilent){
-    AUTH.triedSilent=true; authRender('glogin','시트 연결을 갱신하는 중…',true);
-    authSilent().then(ok=>{ if(!ok&&!gOk()) authRender('glogin'); });
-    return;
-  }
-  authRender('glogin');
+  authHide();
 }
 function authHide(){ const o=document.getElementById('hfcAuth'); if(o) o.remove(); document.documentElement.classList.remove('hfc-lock'); }
 function authMsg(t){ const m=document.getElementById('hfcMsg'); if(m) m.textContent=t||''; }
-function authRender(stage,msg,noBtn){
-  if(!document.body){ document.addEventListener('DOMContentLoaded',()=>authRender(stage,msg,noBtn)); return; }
+function authRender(stage,msg){
+  if(!document.body){ document.addEventListener('DOMContentLoaded',()=>authRender(stage,msg)); return; }
   authCss(); AUTH.stage=stage; document.documentElement.classList.add('hfc-lock');
   let o=document.getElementById('hfcAuth'); if(!o){ o=document.createElement('div'); o.id='hfcAuth'; document.body.appendChild(o); }
-  const savedId=_esc(_ls('hfc_login_id')||''), em=_esc(_ls('hfc_email')||'');
+  const savedId=_esc(_ls('hfc_login_id')||'');
   const form=`<form onsubmit="authSbLogin();return false"><label for="hfcId">직원 ID</label><input id="hfcId" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" value="${savedId}"><label for="hfcPw">비밀번호</label><input id="hfcPw" type="password" autocomplete="current-password"><button class="btn" id="hfcLoginBtn" type="submit">로그인</button></form><div class="help">비밀번호를 잊었으면 관리자에게 초기화를 요청해 주세요.</div>`;
-  const gBtn=noBtn?'':`<button class="btn" onclick="authLogin(false)">Google 계정으로 시트 연결</button>${em?`<div class="help">${em}</div><button class="lnk" onclick="authLogin(true)">다른 구글 계정으로 연결</button>`:''}`;
   let body='';
   if(stage==='sblogin') body=`<h2>🏢 HFC 경영관리</h2><p>직원 ID와 비밀번호를 입력해 주세요.</p>${form}`;
   else if(stage==='locked') body=`<h2>🔒 화면이 잠겼습니다</h2><p>사용이 없어 잠겼습니다.<br>비밀번호를 입력하면 이전 화면으로 돌아갑니다.</p>${form}`;
   else if(stage==='setpw') body=`<h2>🔑 새 비밀번호 설정</h2><p>처음 로그인했거나 비밀번호가 초기화되었습니다.<br>10자 이상, 영문과 숫자를 포함해 주세요.</p><form onsubmit="authSetPw();return false"><label for="hfcNew">새 비밀번호</label><input id="hfcNew" type="password" autocomplete="new-password"><label for="hfcNew2">새 비밀번호 확인</label><input id="hfcNew2" type="password" autocomplete="new-password"><button class="btn" id="hfcSetBtn" type="submit">저장하고 시작</button></form>`;
-  else if(stage==='glogin') body=`<h2>📄 시트 연결</h2><p>이 화면의 데이터는 아직 구글 시트에 있습니다.<br>구글 계정으로 한 번 더 로그인해 주세요.</p>${gBtn}`;
-  else if(stage==='nosheet') body=`<h2>이용할 수 없는 화면입니다</h2><p>이 화면은 데이터 이전이 끝난 뒤에 열립니다.</p><button class="btn" onclick="location.href='guide.html'">업무 안내로 이동</button>`;
   const out=stage==='sblogin'||stage==='locked'?'':'<button class="lnk" onclick="authLogout()">로그아웃</button>';
   o.innerHTML=`<div class="box">${body}<div class="msg" id="hfcMsg" role="alert">${_esc(msg||'')}</div>${out}</div>`;
   const f=document.getElementById(stage==='setpw'?'hfcNew':(savedId?'hfcPw':'hfcId')); if(f) setTimeout(()=>f.focus(),50);

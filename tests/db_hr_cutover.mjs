@@ -2,7 +2,7 @@
 // 실제 PostgreSQL 엔진(@electric-sql/pglite)에서 db/001~009 를 실행해 확인한다. Supabase 의 auth 스키마·역할은 최소한으로 흉내 낸다(실제 Supabase 확인은 별도 — 대표 수행).
 import { PGlite } from '@electric-sql/pglite'; import fs from 'fs'; import { createRequire } from 'module';
 const require=createRequire(import.meta.url);
-const S=require('../js/schema.js'), M=require('../js/migrate-hr.js'), F=require('./_hr_fixture.js');
+const S=require('../js/schema.js'), M=require('./_migrate/migrate-hr.js'), F=require('./_hr_fixture.js');
 const db=new PGlite(); let fail=0; const chk=(c,m)=>{ console.log((c?'ok   ':'FAIL ')+m); if(!c) fail++; };
 await db.exec(`create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
 create schema auth; create table auth.users(id uuid primary key, email text); create table auth.sessions(id serial primary key, user_id uuid);

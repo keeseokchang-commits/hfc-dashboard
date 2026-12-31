@@ -15,14 +15,17 @@ const UID={admin:'00000000-0000-4000-8000-00000000000a',sales:'00000000-0000-400
 function seedFromSql(){
   const sql=fs.readdirSync(path.join(ROOT,'db')).filter(f=>f.endsWith('.sql')).sort().map(f=>fs.readFileSync(path.join(ROOT,'db',f),'utf8')).join('\n');
   const groups=[...sql.matchAll(/\('(G-[A-Z]+)','([^']*)',(true|false),(\d+)\)/g)].map(m=>({group_code:m[1],group_name:m[2],is_fixed:m[3]==='true',sort:+m[4]}));
-  const screens=[...sql.matchAll(/\('([a-z_]+)','([^']*)','(G-[A-Z]+)','(sheet|db)'\)/g)].map(m=>({screen_code:m[1],screen_name:m[2],group_code:m[3],data_source:m[4]}));
+  let screens=[...sql.matchAll(/\('([a-z_]+)','([^']*)','(G-[A-Z]+)','(sheet|db)'\)/g)].map(m=>({screen_code:m[1],screen_name:m[2],group_code:m[3],data_source:m[4]}));
+  // v5.0.0(db/013): 화면 등록의 삭제와 자료 위치 변경을 반영한다 — 운영 DB 의 상태와 같게.
+  [...sql.matchAll(/delete from public\.app_screen where screen_code in \(([^)]*)\)/g)].forEach(m=>{ const del=[...m[1].matchAll(/'([a-z_]+)'/g)].map(x=>x[1]); screens=screens.filter(x=>!del.includes(x.screen_code)); });
+  [...sql.matchAll(/update public\.app_screen set data_source = '(sheet|db)' where screen_code = '([a-z_]+)'/g)].forEach(m=>{ screens.filter(x=>x.screen_code===m[2]).forEach(x=>{ x.data_source=m[1]; }); });
   const perms=[...sql.matchAll(/\('([A-Z]+)','(G-[A-Z]+)','([NVE])','초기 값'\)/g)].map(m=>({role_code:m[1],group_code:m[2],perm_level:m[3],updated_at:'2026-12-01T00:00:00Z',updated_by:'초기 값'}));
   const bk=[...sql.matchAll(/\('((?:app|sales|hr|fin|close)_[a-z_]+)',(\d+)\)/g)].map(m=>({table_name:m[1],sort:+m[2]})).sort((a,b)=>a.sort-b.sort);   // db/004 백업 대상 목록
   return {groups,screens,perms,bk};
 }
-const HMM=require('../js/migrate-hr.js');   // v4.5.0 인력 데이터 이전(표 이름 · 열 형식)
+const HMM=require('./_migrate/migrate-hr.js');   // v4.5.0 인력 데이터 이전(표 이름 · 열 형식)
 const SCHM=require('../js/schema.js');     // v4.6.0 인력 표 정의(열 · 허용값 · 참조 · 삭제 허용 표)
-const FMM=require('../js/migrate-fin.js');   // v4.7.0 자금 데이터 이전(표 이름 · 열 형식)
+const FMM=require('./_migrate/migrate-fin.js');   // v4.7.0 자금 데이터 이전(표 이름 · 열 형식)
 global.CLOSE_KINDS=SCHM.CLOSE_KINDS; global.CLOSE_SPEC=SCHM.CLOSE_SPEC; const CLM=require('../js/close.js');   // v4.9.0 마감 잠금의 판정 함수(화면과 같은 것)
 function newState(){
   const seed=seedFromSql();
@@ -59,7 +62,7 @@ const BK_COLS={app_audit_log:['log_id','logged_at','actor_id','actor_name','acti
   sales_followup:['followup_id','pipeline_id','kind','to_status','status','requested_by','requested_at','done_by','done_at','memo']};
 // v4.3.0 DB 함수 sales_migrate_load(db/006)의 간이 모의 — 화면 시험용. 실제 SQL 의 동작은 tests/db_sales.mjs·db_migrate.mjs(PostgreSQL 엔진)가 확인한다.
 // 값은 DB 가 돌려주는 모양으로 바꿔 둔다(정수·숫자 = 숫자, 빈 날짜·빈 숫자 = null).
-const MG=require('../js/migrate.js');
+const MG=require('./_migrate/migrate.js');
 function mgLoadMock(S,data,who){
   if(S.mgFail) return {error:{message:S.mgFail}};
   if((S.t.app_setting.find(x=>x.setting_key==='sales_source')||{}).setting_value==='db') return {error:{message:'전환이 확정되어 이전을 다시 실행할 수 없습니다.'}};
@@ -666,7 +669,7 @@ const MG_STATUS=['기회','확정','수주','계약','종료','포기','실주']
 // 기존 화면 시험이 같은 자료를 DB 경로로 읽게 되므로, 그 시험들이 통과하면 전환 전후의 수치가 같다는 뜻이다(AT-MG-05).
 function cutoverFromSheets(S,sheets,calc){
   const SCH=require('vm'); const ctx={console,module:{exports:{}}}; SCH.createContext(ctx);
-  SCH.runInContext(fs.readFileSync(path.join(ROOT,'js/schema.js'),'utf8')+'\n'+fs.readFileSync(path.join(ROOT,'js/migrate.js'),'utf8').replace("require('./schema.js').SALES_TABS",'SALES_TABS')+'\nthis.__x={mgCheck,mgRefs,R,MG_ORDER};',ctx);
+  SCH.runInContext(fs.readFileSync(path.join(ROOT,'js/schema.js'),'utf8')+'\n'+fs.readFileSync(path.join(ROOT,'tests/_migrate/migrate.js'),'utf8').replace("require('../../js/schema.js').SALES_TABS",'SALES_TABS')+'\nthis.__x={mgCheck,mgRefs,R,MG_ORDER};',ctx);
   const X=ctx.__x, checked={}; X.MG_ORDER.forEach(k=>{ checked[k]=X.mgCheck(k,(sheets||{})[X.R[k][0]]||[JSON.parse(JSON.stringify(ctx.HEADERS?ctx.HEADERS[k]:[]))]); });
   const ref=X.mgRefs(checked), data={}; X.MG_ORDER.forEach(k=>{ data[k]=JSON.parse(JSON.stringify(ref.keep[k]||checked[k].rows)); });
   const who={user_id:UID.admin,user_name:'대표'}; const r=mgLoadMock(S,data,who); if(r.error) throw new Error('시험 준비(전환) 실패: '+r.error);

@@ -2,7 +2,7 @@
 // 화면의 저장 함수(js/db.js dbFinDiff · dbFinSetRows)가 만든 작업 목록을 그대로 fin_tx 에 넣어, 화면과 DB 를 이어서 본다.
 import { PGlite } from '@electric-sql/pglite'; import fs from 'fs'; import { createRequire } from 'module';
 const require=createRequire(import.meta.url);
-const S=require('../js/schema.js'); const M=require('../js/migrate-fin.js'), F=require('./_fin_fixture.js');
+const S=require('../js/schema.js'); const M=require('./_migrate/migrate-fin.js'), F=require('./_fin_fixture.js');
 Object.assign(globalThis,{R:S.R,HEADERS:S.HEADERS,FIN_DB:S.FIN_DB,FIN_SET_DB:S.FIN_SET_DB,HR_CODE_DB:S.HR_CODE_DB,S10_HR_SETTING_CAT:S.S10_HR_SETTING_CAT,CALC_SETTING_KEYS:S.CALC_SETTING_KEYS,HR_SETTING_KEYS:S.HR_SETTING_KEYS,SALES_TABS:S.SALES_TABS});   // 화면에서는 js/schema.js 가 먼저 읽힌다
 const D=require('../js/db.js');
 const db=new PGlite(); let fail=0, pass=0; const chk=(c,m,x)=>{ console.log((c?'ok   ':'FAIL ')+m+(c||x===undefined?'':' — '+x)); c?pass++:fail++; };

@@ -62,19 +62,22 @@ const msg=p=>p.locator('#hfcMsg').textContent();
   await t.page.goto('http://localhost:'+t.port+'/users.html'); await t.page.waitForTimeout(1500);
   chk(t.page.url().includes('guide.html'),'직원이 사용자 관리 주소 입력: 업무 안내로 이동');
   await t.close();
-  // 9. 관리자가 시트 화면을 열면 자체 로그인 뒤에 구글 연결 요청. v4.8.0: 자금 화면은 DB 를 이용하므로, 시트를 쓰는 화면(옛 인력 프로필)으로 확인한다
-  t=await open('profile.html',{},{who:null,noTok:true});
-  await login(t.page,'ceo01','adminpass2026');
-  chk((await t.page.locator('#hfcAuth h2').textContent()).includes('시트 연결'),'AT-AU-08 관리자·시트 화면: 구글 연결 단계 표시');
-  chk(t.sheetCalls.length===0,'구글 연결 전: 시트 요청 없음');
+  // 9. v5.0.0(Phase 5, 종전 AT-AU-08 대체): 관리자가 설정 화면을 열면 자체 로그인만으로 열린다 — 구글 연결 단계가 없다
+  t=await open('settings.html',{S10_SETTINGS:[['setting_key','setting_value','description','category','updated_at','code_id','is_active']],S11_GRADE_RATE:[['set_id']]},{who:null});
+  await login(t.page,'ceo01','adminpass2026'); await t.page.waitForTimeout(1500);
+  chk(await t.page.locator('#hfcAuth').count()===0&&t.page.url().includes('settings.html'),'AT-AU-08 관리자·설정 화면: 로그인 뒤 구글 연결 단계 없이 열림');
+  chk(t.googleCalls.length===0&&t.errs.length===0,'설정 화면: 구글 요청 0건, 화면 오류 없음 — '+t.googleCalls.slice(0,2).join(' ')+t.errs.join(' / '));
+  chk(await t.page.evaluate(()=>sessionStorage.getItem('hfc_tok')===null&&localStorage.getItem('hfc_email')===null),'구글 열쇠 · 구글 메일 주소 기록이 브라우저에 없음');
   await t.close();
-  // 10. 구글 연결까지 된 관리자(기존 시험과 같은 조건): 시트 화면 정상 조회
-  t=await open('profile.html',{S07_PROFILE:[['profile_id']],S16_PROFILE_ITEM:[['item_id']],S10_SETTINGS:[['setting_key','setting_value','category']]},{});
-  chk(await t.page.locator('#hfcAuth').count()===0&&t.sheetCalls.length>0,'구글 연결 후: 시트 조회');
+  // 10. 이전 버전이 남긴 구글 열쇠 기록은 새 버전을 처음 실행할 때 지운다
+  t=await open('guide.html',{},{who:'admin'});
+  await t.page.evaluate(()=>{ sessionStorage.setItem('hfc_tok','{"t":"old","exp":9999999999999}'); localStorage.setItem('hfc_email','old@example.com'); });
+  await t.page.reload(); await t.page.waitForTimeout(1200);
+  chk(await t.page.evaluate(()=>sessionStorage.getItem('hfc_tok')===null&&localStorage.getItem('hfc_email')===null)&&await t.page.locator('#hfcAuth').count()===0,'이전 버전의 구글 열쇠 기록: 첫 실행 때 삭제, 로그인 상태는 유지');
   await t.close();
   // 10-2. v4.8.0: 자금 화면은 구글 연결 없이 열린다(자체 로그인만)
   t=await open('fixed.html',{S06_FIXED_COST:[['fixed_id']],S10_SETTINGS:[['setting_key','setting_value','category']]},{noTok:true});
-  chk(await t.page.locator('#hfcAuth').count()===0&&t.sheetCalls.length===0&&t.errs.length===0,'v4.8.0 자금 화면(고정비): 구글 연결 없이 열림, 구글 시트 요청 0건');
+  chk(await t.page.locator('#hfcAuth').count()===0&&t.googleCalls.length===0&&t.errs.length===0,'자금 화면(고정비): 로그인만으로 열림, 구글 요청 0건');
   await t.close();
   // 11. 다른 탭·기기에서 중지된 계정: 저장된 정보로 열려도 재확인 후 로그인 화면
   { const {newState}=require('./_sb_mock'); const st=newState(); const t2=await open('guide.html',{},{who:'sales',noTok:true,sbState:st,wait:1500});

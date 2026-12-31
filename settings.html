@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 시스템 설정</title>
-<link rel="stylesheet" href="css/common.css?v=4.9.0">
+<link rel="stylesheet" href="css/common.css?v=5.0.0">
 <style>
   :root {
     --bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;
@@ -117,44 +117,6 @@
   .bk-why{flex:1;min-width:180px;align-self:center}
   .bk-sec{background:var(--surface2);color:var(--text2);border:1px solid var(--border)}
   .bk-sec:disabled,.set-btn:disabled{opacity:.55;cursor:not-allowed}
-  /* v4.3.0 영업 데이터 이전 카드 */
-  .mg-badge{font-size:11px;font-weight:600;padding:3px 10px;border-radius:12px;white-space:nowrap}
-  .mg-badge.warn{background:#FEF3C7;color:#92400E}
-  .mg-badge.done{background:#ECFDF5;color:#065F46}
-  .mg-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}
-  .mg-step{border:1px solid var(--border);border-radius:8px;padding:8px 10px;background:var(--surface)}
-  .mg-step-st{font-size:11px;color:var(--text3)}
-  .mg-step-nm{font-size:13px;font-weight:600;color:var(--text2)}
-  .mg-step.done{background:#ECFDF5;border-color:#A7F3D0}.mg-step.done .mg-step-st,.mg-step.done .mg-step-nm{color:#065F46}
-  .mg-step.warn{background:#FEF3C7;border-color:#FCD34D}.mg-step.warn .mg-step-st,.mg-step.warn .mg-step-nm{color:#92400E}
-  .mg-step.next{background:var(--blue-lt);border-color:var(--blue)}.mg-step.next .mg-step-st,.mg-step.next .mg-step-nm{color:var(--blue)}
-  .mg-tbl td{vertical-align:top;word-break:break-word}
-  .mg-tbl td.l{white-space:normal;overflow:visible}
-  .mg-step.wait .mg-step-nm{color:var(--text2)}
-  .mg-good{color:#065F46}.mg-bad{color:#991B1B;font-weight:600}.mg-dim{color:var(--text3);font-size:12px}
-  .mg-issues{background:var(--red-lt);color:#991B1B;border-radius:8px;padding:10px 12px;font-size:12px;line-height:1.7;margin:8px 0;word-break:break-word}
-  .mg-issues-t{font-weight:600;font-size:13px;margin-bottom:2px}
-  .mg-excl{background:var(--bg);color:var(--text2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-size:12px;line-height:1.7;margin:8px 0;word-break:break-word}
-  .mg-excl-t{font-weight:600;font-size:13px;margin-bottom:2px}
-  /* v4.5.0 인력 데이터 이전 카드 — 묶음 줄과 펼친 시트 줄 */
-  .hm-tgl{background:none;border:0;padding:0;margin:0;font:inherit;color:inherit;cursor:pointer;text-align:left}
-  .hm-caret{display:inline-block;width:12px;color:var(--text3)}
-  .hm-tbl td.l{white-space:normal;word-break:keep-all}
-  .hm-grp td{border-top:1px solid var(--border)}
-  .hm-sub td{background:var(--bg);font-size:12px}
-  .hm-sub td.l:first-child{padding-left:26px}
-  .hm-warn{color:#92400E}
-  .hm-why-bad{color:#991B1B}
-  /* v4.7.0 자금 데이터 이전 카드 — 그대로 이전하는 항목 */
-  .fm-keep-row{margin-top:4px}
-  .fm-keep-item{padding-left:12px;color:var(--text3)}
-  .mg-cmp{margin-top:12px;padding-top:12px;border-top:1px solid var(--border)}
-  .mg-cmp-row{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:4px 0;border-bottom:1px dashed var(--border)}
-  #mgCard .set-btn{min-width:150px}
-  /* v4.4.0: 전환 확정 · 해제 확인 상자(확인 문구 입력) */
-  .mg-fix{margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface2,#F8FAFC);font-size:12px;line-height:1.6;color:var(--text2)}
-  .mg-fix-t{font-size:13px;font-weight:600;color:var(--text);margin-bottom:4px}
-  @media(max-width:600px){.mg-steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
   .bk-steps{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;font-size:12px}
   .bk-step{padding:4px 10px;border-radius:14px;background:var(--surface2);color:var(--text3)}
   .bk-step.on{background:var(--blue);color:#fff;font-weight:600}
@@ -271,8 +233,8 @@
   .code-row .reuse{color:var(--blue,#1a56db)!important;font-size:11px!important}
   #codeBanner{display:none;margin:8px 0;padding:9px 12px;border-radius:8px;background:#fff7e6;border:1px solid #f0c36d;font-size:12px;line-height:1.5}</style>
   <div class="card" id="integCard">
-    <div class="card-title">🔎 데이터 점검 <small style="font-weight:500;color:var(--text3)">(읽기만 합니다. 시트를 고치지 않습니다)</small></div>
-    <div style="font-size:12px;line-height:1.6;margin-bottom:8px">인력·재무·코드 시트가 서로 맞는지 찾아서 어디를 봐야 하는지 알려 드립니다. 시트 수만큼 읽기 때문에 30초 안팎 걸릴 수 있습니다.</div>
+    <div class="card-title">🔎 데이터 점검 <small style="font-weight:500;color:var(--text3)">(읽기만 합니다. 자료를 고치지 않습니다)</small></div>
+    <div style="font-size:12px;line-height:1.6;margin-bottom:8px">인력·재무·코드 자료가 서로 맞는지 찾아서 어디를 봐야 하는지 알려 드립니다. 표 수만큼 읽기 때문에 30초 안팎 걸릴 수 있습니다.</div>
     <button class="btn-mini" id="integBtn" onclick="integRun()">점검 시작</button>
     <div id="integBox" style="margin-top:10px;font-size:12px"></div>
   </div>
@@ -450,105 +412,12 @@
     </div>
   </div>
 
-  <!-- ── 영업 데이터 이전 (v4.3.0: Phase 2 설계서 §6, 2-A — 미리보기·이전 실행·대조 / v4.4.0: 2-B — 전환 확정·전환 해제) ── -->
-  <div class="card" id="mgCard">
-    <div class="card-title"><span>🚚 영업 데이터 이전 <small style="font-weight:500;color:var(--text3)">(시트 → DB)</small></span><span class="mg-badge warn" id="mgBadge">확인 중</span></div>
-    <div class="set-help">사업기회 · 프로젝트 · 견적 · 변경 이력 · 등급 단가표를 DB로 이전합니다. 전환 확정 전에는 반복 실행할 수 있으며, 시트는 변경하지 않습니다. 전환을 확정하면 화면이 DB를 이용합니다.</div>
-    <div id="mgBody"><div class="bk-state" style="margin-top:10px">이전 상태를 확인하는 중입니다…</div></div>
-    <div class="set-block">
-      <div class="set-row">
-        <button class="btn btn-primary set-btn" id="mgPrev" onclick="mgPreview()" disabled>미리보기</button>
-        <div class="set-help bk-why" id="mgPrevWhy">시트 5개를 읽어 행 수와 점검 결과를 표시합니다. DB 는 변경하지 않습니다.</div>
-      </div>
-      <div class="set-row" style="margin-top:10px">
-        <button class="btn btn-primary set-btn" id="mgRun" onclick="mgRun()" disabled>이전 실행</button>
-        <div class="set-help bk-why" id="mgRunWhy">미리보기를 먼저 실행해 주세요.</div>
-      </div>
-      <div class="set-row" style="margin-top:10px">
-        <button class="btn btn-secondary set-btn bk-sec" id="mgCmp" onclick="mgCompareNow()" disabled>대조</button>
-        <div class="set-help bk-why" id="mgCmpWhy">이전을 실행한 뒤에 사용할 수 있습니다.</div>
-      </div>
-      <div class="set-row" style="margin-top:10px">
-        <button class="btn btn-primary set-btn" id="mgFix" onclick="mgOpenFix()" disabled>전환 확정</button>
-        <div class="set-help bk-why" id="mgFixWhy">대조 결과가 전부 일치이면 사용할 수 있습니다.</div>
-      </div>
-      <div id="mgFixBox" class="mg-fix" style="display:none"></div>
-      <div class="set-row" id="mgUndoRow" style="margin-top:10px;display:none">
-        <button class="btn btn-secondary set-btn bk-sec" id="mgUndo" onclick="mgOpenUndo()">전환 해제</button>
-        <div class="set-help bk-why" id="mgUndoWhy">되돌릴 때만 사용합니다. 화면이 다시 구글 시트를 이용하며, 전환 뒤 DB 에 입력한 내용은 시트에 없습니다.</div>
-      </div>
-      <div id="mgUndoBox" class="mg-fix" style="display:none"></div>
-    </div>
-  </div>
-
-  <!-- ── 인력 데이터 이전 (v4.5.0: Phase 3 설계서 §6, 3-A — 미리보기·이전 실행·대조 / v4.6.0: 3-B — 전환 확정·전환 해제) ── -->
-  <div class="card" id="hmCard">
-    <div class="card-title"><span>🚚 인력 데이터 이전 <small style="font-weight:500;color:var(--text3)">(시트 → DB)</small></span><span class="mg-badge warn" id="hmBadge">확인 중</span></div>
-    <div class="set-help">의뢰 · 후보 · 인력 · 거래처 등 인력 시트 18개와 인력 코드를 DB로 이전합니다. 전환 확정 전에는 반복 실행할 수 있으며, 시트는 변경하지 않습니다. 전환을 확정하면 인력 화면이 DB를 이용합니다.</div>
-    <div id="hmBody"><div class="bk-state" style="margin-top:10px">이전 상태를 확인하는 중입니다…</div></div>
-    <div class="set-block">
-      <div class="set-row">
-        <button class="btn btn-primary set-btn" id="hmPrev" onclick="hmPreview()" disabled>미리보기</button>
-        <div class="set-help bk-why" id="hmPrevWhy">시트 18개와 인력 코드를 읽어 행 수와 점검 결과를 표시합니다. DB 는 변경하지 않습니다.</div>
-      </div>
-      <div class="set-row" style="margin-top:10px">
-        <button class="btn btn-primary set-btn" id="hmRun" onclick="hmRun()" disabled>이전 실행</button>
-        <div class="set-help bk-why" id="hmRunWhy">미리보기를 먼저 실행해 주세요.</div>
-      </div>
-      <div class="set-row" style="margin-top:10px">
-        <button class="btn btn-secondary set-btn bk-sec" id="hmCmp" onclick="hmCompareNow()" disabled>대조</button>
-        <div class="set-help bk-why" id="hmCmpWhy">이전을 실행한 뒤에 사용할 수 있습니다.</div>
-      </div>
-      <div class="set-row" style="margin-top:10px">
-        <button class="btn btn-primary set-btn" id="hmFix" onclick="hmOpenFix()" disabled>전환 확정</button>
-        <div class="set-help bk-why" id="hmFixWhy">대조 결과가 전부 일치이면 사용할 수 있습니다.</div>
-      </div>
-      <div id="hmFixBox" class="mg-fix" style="display:none"></div>
-      <div class="set-row" id="hmUndoRow" style="margin-top:10px;display:none">
-        <button class="btn btn-secondary set-btn bk-sec" id="hmUndo" onclick="hmOpenUndo()">전환 해제</button>
-        <div class="set-help bk-why" id="hmUndoWhy">되돌릴 때만 사용합니다. 확인 문구를 입력해야 실행되며, 전환 뒤 DB 에 입력한 내용은 시트에 없습니다.</div>
-      </div>
-      <div id="hmUndoBox" class="mg-fix" style="display:none"></div>
-    </div>
-  </div>
-
-  <!-- ── 자금 데이터 이전 (v4.7.0: Phase 4 설계서 §6, 4-A — 미리보기·이전 실행·대조. 전환 확정은 4-B) ── -->
-  <div class="card" id="fmCard">
-    <div class="card-title"><span>🚚 자금 데이터 이전 <small style="font-weight:500;color:var(--text3)">(시트 → DB)</small></span><span class="mg-badge warn" id="fmBadge">확인 중</span></div>
-    <div class="set-help">매출 · 매입 · 고정비 · 통장 거래 · 부가세 · 지급 스케줄 등 자금 시트 10개와 설정 시트의 자금 코드 · 설정값을 DB로 이전합니다. 전환 확정 전에는 반복 실행할 수 있으며, 시트는 변경하지 않습니다. 자금 화면은 전환을 확정할 때까지 구글 시트를 이용합니다.</div>
-    <div id="fmBody"><div class="bk-state" style="margin-top:10px">이전 상태를 확인하는 중입니다…</div></div>
-    <div class="set-block">
-      <div class="set-row">
-        <button class="btn btn-primary set-btn" id="fmPrev" onclick="fmPreview()" disabled>미리보기</button>
-        <div class="set-help bk-why" id="fmPrevWhy">자금 시트 10개와 설정 시트를 읽어 행 수와 점검 결과를 표시합니다. DB 는 변경하지 않습니다.</div>
-      </div>
-      <div class="set-row" style="margin-top:10px">
-        <button class="btn btn-primary set-btn" id="fmRun" onclick="fmRun()" disabled>이전 실행</button>
-        <div class="set-help bk-why" id="fmRunWhy">미리보기를 먼저 실행해 주세요.</div>
-      </div>
-      <div class="set-row" style="margin-top:10px">
-        <button class="btn btn-secondary set-btn bk-sec" id="fmCmp" onclick="fmCompareNow()" disabled>대조</button>
-        <div class="set-help bk-why" id="fmCmpWhy">이전을 실행한 뒤에 사용할 수 있습니다.</div>
-      </div>
-      <div class="set-row" style="margin-top:10px">
-        <button class="btn btn-primary set-btn" id="fmFix" onclick="fmOpenFix()" disabled>전환 확정</button>
-        <div class="set-help bk-why" id="fmFixWhy">대조 결과가 전부 일치이면 사용할 수 있습니다.</div>
-      </div>
-      <div id="fmFixBox" class="mg-fix" style="display:none"></div>
-      <div class="set-row" id="fmUndoRow" style="margin-top:10px;display:none">
-        <button class="btn btn-secondary set-btn bk-sec" id="fmUndo" onclick="fmOpenUndo()">전환 해제</button>
-        <div class="set-help bk-why" id="fmUndoWhy">되돌릴 때만 사용합니다. 확인 문구를 입력해야 실행되며, 전환 뒤 DB 에 입력한 내용은 시트에 없습니다.</div>
-      </div>
-      <div id="fmUndoBox" class="mg-fix" style="display:none"></div>
-    </div>
-  </div>
-
   <!-- ── 시스템 정보 ── -->
   <div class="card">
     <div class="card-title">ℹ️ 시스템 정보</div>
     <div class="info-row">
-      <span class="info-label">연결된 Google Sheets</span>
-      <a class="info-val" id="sheetsLink" href="#" target="_blank" style="color:var(--blue);text-decoration:none">Sheets 열기 ↗</a>
+      <span class="info-label">보관용 구글 시트</span>
+      <a class="info-val" id="sheetsLink" href="#" target="_blank" style="color:var(--blue);text-decoration:none">구글 시트 열기 ↗</a>
     </div>
     <div class="info-row">
       <span class="info-label">배포 URL</span>
@@ -567,27 +436,24 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=4.9.0"></script>
-<script src="js/common.js?v=4.9.0"></script>
+<script src="js/schema.js?v=5.0.0"></script>
+<script src="js/common.js?v=5.0.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=4.9.0"></script>
-<script src="js/perm.js?v=4.9.0"></script>
-<script src="js/auth.js?v=4.9.0"></script>
-<script src="js/db.js?v=4.9.0"></script>
-<script src="js/close.js?v=4.9.0"></script>
-<script src="js/cmn-sheet.js?v=4.9.0"></script>
-<script src="js/integrity.js?v=4.9.0"></script>
-<script src="js/migrate.js?v=4.9.0"></script>
-<script src="js/migrate-hr.js?v=4.9.0"></script>
-<script src="js/migrate-fin.js?v=4.9.0"></script>
-<script src="js/calc.js?v=4.9.0"></script>
-<script src="js/nav.js?v=4.9.0"></script>
+<script src="js/sb.js?v=5.0.0"></script>
+<script src="js/perm.js?v=5.0.0"></script>
+<script src="js/auth.js?v=5.0.0"></script>
+<script src="js/db.js?v=5.0.0"></script>
+<script src="js/close.js?v=5.0.0"></script>
+<script src="js/cmn-sheet.js?v=5.0.0"></script>
+<script src="js/integrity.js?v=5.0.0"></script>
+<script src="js/calc.js?v=5.0.0"></script>
+<script src="js/nav.js?v=5.0.0"></script>
 <script>
 let rateRows=[];      // S11 전체 행 (객체 배열)
 let currentSetId=null;
 let settingsMap={};   // S10 설정
 
-document.getElementById('sheetsLink').href=`https://docs.google.com/spreadsheets/d/${SHEETS_ID}/edit`;
+document.getElementById('sheetsLink').href=ARCHIVE_SHEET_URL;
 
 // ── 유틸 ──────────────────────────────────────────────────────
 function uncomma(s){ return parseInt(String(s).replace(/,/g,''))||0; }
@@ -603,7 +469,7 @@ async function loadRates(){
     const def=rateRows.find(r=>r.is_default==='Y');
     selectSet(def?def.set_id:(rateRows[0]?.set_id||null));
   }catch(e){
-    document.getElementById('setSelector').innerHTML=`<div style="color:var(--red);font-size:13px">S11_GRADE_RATE 시트를 읽을 수 없습니다. Google Sheets에 시트를 추가했는지 확인하세요.<br><span style="font-size:11px;color:var(--text3)">${e.message}</span></div>`;
+    document.getElementById('setSelector').innerHTML=`<div style="color:var(--red);font-size:13px">등급 단가표를 읽지 못했습니다.<br><span style="font-size:11px;color:var(--text3)">${e.message}</span></div>`;
   }
 }
 
@@ -877,7 +743,7 @@ async function loadCodes(){
   // v3.0.0: 코드가 없는 행에 코드를 일괄 부여(메모리에서만 — 「코드 저장」을 눌러야 시트에 기록된다)
   const nAssigned=assignCodes(codeRows);
   const bn=document.getElementById('codeBanner');
-  if(bn){ if(nAssigned){ bn.style.display='block'; bn.innerHTML=`🆔 코드 ${nAssigned}건을 새로 부여했습니다. <b>아래 「코드 전체 저장」을 눌러야 시트에 기록됩니다.</b>`; } else bn.style.display='none'; }
+  if(bn){ if(nAssigned){ bn.style.display='block'; bn.innerHTML=`🆔 코드 ${nAssigned}건을 새로 부여했습니다. <b>아래 「코드 전체 저장」을 눌러야 저장됩니다.</b>`; } else bn.style.display='none'; }
   renderCodes();
  codesLoadOk=true;
  }catch(e){
@@ -1036,12 +902,12 @@ async function saveCodes(){
 const INTEG_STATUS={ok:['✅','정상','#15803d'],warn:['⚠️','확인','#b45309'],err:['❌','문제','#b91c1c'],skip:['⏭','건너뜀','#64748b']};
 async function integRun(){
   const box=document.getElementById('integBox'), btn=document.getElementById('integBtn');
-  btn.disabled=true; box.textContent='시트를 읽는 중… (0%)';
+  btn.disabled=true; box.textContent='자료를 읽는 중… (0%)';
   const keys=[...new Set(['S04','S05','S06','S08_DETAIL','S10',...INTEG_LIMIT_KEYS,...INTEG_HR_KEYS])]; const data={}, fails=[];   // v4.6.0: 인력 자료는 DB 에서 읽는다(조회 관문) — 읽기 한도 점검 대상은 아니다
   try{
     for(let i=0;i<keys.length;i++){ const k=keys[i];
       try{ data[k]=await fetchSheetSafe(...R[k]); }catch(e){ data[k]=null; fails.push(R[k][0]); }
-      box.textContent=`시트를 읽는 중… (${Math.round((i+1)/keys.length*100)}%)`; }
+      box.textContent=`자료를 읽는 중… (${Math.round((i+1)/keys.length*100)}%)`; }
     integRender(integrityRun(data),fails);
   }catch(e){ box.innerHTML=`<div style="color:var(--red)">${escAttr(e.message||String(e))}</div>`; }
   btn.disabled=false;
@@ -1162,12 +1028,8 @@ async function bkRestore(){
   toast('복원했습니다.'); await bkLoad();
 }
 window.addEventListener('load',bkLoad);
-window.addEventListener('load',mgLoad);   // v4.3.0 영업 데이터 이전 카드(js/migrate.js)
-window.addEventListener('load',hmLoad);   // v4.5.0 인력 데이터 이전 카드(js/migrate-hr.js)
-window.addEventListener('load',fmLoad);   // v4.7.0 자금 데이터 이전 카드(js/migrate-fin.js)
 window.addEventListener('load',loadSec);
 window.addEventListener('load',()=>{ if(typeof clSetLoad==='function') clSetLoad(); });   // v4.9.0 마감 기준 카드(js/close.js)
 </script>
-<script src="https://accounts.google.com/gsi/client" async defer onload="initOAuth()"></script>
 </body>
 </html>

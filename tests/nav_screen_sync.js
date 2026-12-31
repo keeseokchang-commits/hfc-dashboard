@@ -5,7 +5,9 @@ const fs=require('fs'),path=require('path');
 const root=path.join(__dirname,'..');
 let fail=0; const chk=(c,m)=>{ console.log((c?'ok   ':'FAIL ')+m); if(!c) fail++; };
 const sql=fs.readdirSync(path.join(root,'db')).filter(f=>f.endsWith('.sql')).sort().map(f=>fs.readFileSync(path.join(root,'db',f),'utf8')).join('\n');
-const screens=[...sql.matchAll(/\('([a-z_]+)','([^']*)','(G-[A-Z]+)','(sheet|db)'\)/g)].map(m=>({code:m[1],name:m[2],group:m[3]}));
+let screens=[...sql.matchAll(/\('([a-z_]+)','([^']*)','(G-[A-Z]+)','(sheet|db)'\)/g)].map(m=>({code:m[1],name:m[2],group:m[3]}));
+// v5.0.0(db/013): 뒤의 SQL 이 등록을 지운 화면은 뺀다(삭제한 화면 — 이력서 등록, 옛 인력 프로필)
+[...sql.matchAll(/delete from public\.app_screen where screen_code in \(([^)]*)\)/g)].forEach(m=>{ const del=[...m[1].matchAll(/'([a-z_]+)'/g)].map(x=>x[1]); screens=screens.filter(x=>!del.includes(x.code)); });
 const groups=[...sql.matchAll(/\('(G-[A-Z]+)','([^']*)',(true|false),(\d+)\)/g)].map(m=>m[1]);
 const pages={}; fs.readdirSync(root).filter(f=>f.endsWith('.html')).forEach(f=>{ const m=fs.readFileSync(path.join(root,f),'utf8').match(/<body[^>]*data-page="([a-z_]+)"/); pages[f]=m?m[1]:null; });
 const codes=new Set(screens.map(s=>s.code));

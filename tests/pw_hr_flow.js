@@ -6,6 +6,7 @@
 // 전환 후에만 하는 시험(역할별 화면 · 동시 수정 · 이력서 파일 제한 · 전환 전 상태 · 시트 호출 0건)은 뒤쪽에 있다.
 const path=require('path'), fs=require('fs'); const E=require('./_hr_env');
 const MODE=process.env.HR_MODE||'db', ROOT=process.env.HR_ROOT||path.join(__dirname,'..'), SNAP=process.env.HR_SNAP||'/tmp/hfc_hr_flow_snapshot.json';
+const HAS_INTAKE=fs.existsSync(path.join(ROOT,'intake.html'));   // v5.0.0: 「이력서 등록」 화면이 있는 버전인지
 let pass=0, fail=0; const chk=(c,m,extra)=>{ console.log((c?'ok   ':'FAIL ')+m+(c||extra===undefined?'':' — '+extra)); c?pass++:fail++; };
 const snap={};   // 화면에 보인 내용(전환 전후 비교용)
 const txt=async(pg,sel)=>((await pg.page.locator(sel).first().textContent().catch(()=>''))||'').replace(/\s+/g,' ').trim();
@@ -235,6 +236,8 @@ const YEAR=new Date(Date.now()+9*3600*1000).toISOString().slice(0,4), TODAY=new 
   chk(pg.errs.length===0,'후보자 상세: 화면 오류 없음',pg.errs.join(' / '));
   await pg.close();
 
+  // v5.0.0(Phase 5 결정 D1): 「이력서 등록」 화면을 삭제했다 — 이 구간은 화면이 있는 과거 버전(전환 전 기준 실행)에서만 수행한다.
+  if(HAS_INTAKE){
   // ── 12-A. 이력서 결과 가져오기(이력서 한 건에 인력 · 역할 · 기술 · 경력 · 학력 · 파일 기록 · 연락처를 함께 기록) ──
   const PAY={schema:'hfc-resume-import/1',resumes:[
     {file:{file_name:'이신규_이력서.pdf',drive_file_id:'drvA',file_hash:'aaaa1111aaaa1111',received_at:TODAY,source_party_id:'PTY-003'},status:'성공',
@@ -295,6 +298,7 @@ const YEAR=new Date(Date.now()+9*3600*1000).toISOString().slice(0,4), TODAY=new 
   chk(pg.errs.length===0,'이력서 등록: 화면 오류 없음',pg.errs.join(' / '));
   await pg.close();
 
+  }
   // ── 12. 다시 연 의뢰 대장 — 위의 변경이 반영된 모습 ──
   pg=await E.open(env,'request.html');
   await pg.page.waitForSelector('#listBox tr[data-id]',{timeout:8000}).catch(()=>{});
@@ -348,7 +352,7 @@ async function afterOnly(){
     chk(await pg.page.locator('#cMobile').isDisabled(),'AT-HD-03 보기 권한: 연락처 입력칸은 꺼짐(조회만)'); }
   chk(await pg.page.$$eval('main button[data-act]',b=>b.filter(x=>['saveContact','saveBasic','saveGrade','saveRating','addRole'].includes(x.dataset.act)).every(x=>x.disabled)),'AT-HD-03 보기 권한: 연락처 · 기본 정보 저장 버튼 꺼짐');
   await pg.page.click('#tabs [data-tab="route"]'); await pg.page.waitForTimeout(600);
-  chk(await pg.page.$$eval('main button[data-file-off]',b=>b.length>0&&b.every(x=>x.disabled))&&(await pg.page.locator('main').textContent()).includes('3-C'),'이력서 파일 「열기」: 직원에게는 꺼짐과 사유 표시(3-C 전까지)');
+  chk(await pg.page.$$eval('main button[data-file-off]',b=>b.length>0&&b.every(x=>x.disabled))&&(await pg.page.locator('main').textContent()).includes('이력서 파일은 구글 드라이브에서 관리합니다. 대표에게 요청해 주세요.'),'Phase 5 결정 D2: 이력서 파일 「열기」 — 직원에게는 꺼짐과 사유 표시');
   await pg.close();
   for(const [f,sel] of [['request.html','#listBox tr[data-id]'],['candidate.html','a[data-name]'],['party.html','#partyList']]){
     pg=await E.open(env,f,{who:'sales'}); await pg.page.waitForSelector(sel,{timeout:8000}).catch(()=>{}); await pg.page.waitForTimeout(400);
@@ -356,9 +360,13 @@ async function afterOnly(){
     if(f==='request.html') chk(await pg.page.locator('#btnNewReq').isDisabled(),'AT-HD-01 보기 권한: 「+ 새 의뢰」 꺼짐');
     if(f==='party.html'){ chk((await pg.page.locator('#btnNewParty').isDisabled())&&(await pg.page.locator('#btnSaveParty').isDisabled())&&!(await pg.page.locator('#fSearch').isDisabled())&&(await pg.page.locator('#pfName').isDisabled()),'AT-HD-01 보기 권한: 거래처 등록 · 저장 꺼짐, 검색 조건은 사용'); }
     await pg.close(); }
-  // 메뉴: 영업 = 인력 화면 3개 표시 / 이력서 등록은 3-C 전까지 관리자만
-  pg=await E.open(env,'intake.html',{who:'hr'}); await pg.page.waitForTimeout(1500);
-  chk(!/intake\.html/.test(pg.page.url()),'결정 D4: 「이력서 등록」 화면은 3-C 전까지 직원이 열 수 없음(이용할 수 있는 화면으로 이동)',pg.page.url());
+  // Phase 5 결정 D1 · D2: 「이력서 등록」 탭이 없다 / 관리자의 이력서 「열기」는 드라이브 주소로 가는 링크
+  pg=await E.open(env,'candidate.html'); await pg.page.waitForSelector('a[data-name]',{timeout:8000}).catch(()=>{}); await pg.page.waitForTimeout(400);
+  chk((await pg.page.locator('#tabs [data-tab="intake"]').count())===0&&!(await pg.page.locator('main').textContent()).includes('이력서 등록'),'Phase 5 결정 D1: 후보자 관리에 「이력서 등록」 탭이 없음');
+  await pg.close();
+  pg=await E.open(env,'candidate-detail.html?id=PSN-0001'); await pg.page.waitForSelector('#tabs [data-tab="route"]',{timeout:8000}).catch(()=>{}); await pg.page.click('#tabs [data-tab="route"]'); await pg.page.waitForTimeout(600);
+  { const links=await pg.page.$$eval('main tr[data-file] a',a=>a.map(x=>[x.textContent.trim(),x.getAttribute('href'),x.target]));
+    chk(links.length>0&&links.every(l=>l[0]==='열기'&&/^https:\/\//.test(l[1])&&l[2]==='_blank')&&(await pg.page.locator('main button[data-file-off]').count())===0,'Phase 5 결정 D2: 관리자의 이력서 「열기」는 드라이브 주소 링크(새 창)',JSON.stringify(links)); }
   await pg.close();
 
   // AT-HD-01 인사(인력 「보기 · 수정」): 구글 로그인 없이 수정, 이력서 파일만 제한
@@ -368,9 +376,7 @@ async function afterOnly(){
   chk(!(await pg.page.locator('#btnSaveInfo').isDisabled())&&(await editOff(pg))===0,'AT-HD-01 수정 권한(인사): 저장 버튼 사용 가능');
   await pg.page.fill('#fMemo','인사 직원 메모'); await pg.page.click('#btnSaveMemo'); await pg.page.waitForTimeout(900);
   chk(E.rows(env,'S32').find(x=>x.request_id==='REQ-2026-001').memo==='인사 직원 메모','AT-HD-01 인사 직원의 저장 성공');
-  { const b=pg.page.locator('#orderBox [data-rs="pick"]').first(); const why=await pg.page.locator('#orderBox [data-rs-why]').first().textContent().catch(()=>'');
-    chk((await b.isDisabled())&&why.includes('3-C')&&why.includes('대표만'),'결정 D4: 인사 직원에게 「받은 이력서 올리기」 꺼짐과 사유(버튼 옆)',why);
-    chk((await pg.page.locator('#rsNoDrive').count())===0,'인사 직원에게 구글 드라이브 권한 안내를 띄우지 않음'); }
+  chk((await pg.page.locator('#orderBox [data-rs="pick"]').count())===0&&(await pg.page.locator('#orderBox input[type=file]').count())===0&&(await pg.page.locator('#rsNoDrive').count())===0&&!(await pg.page.locator('#orderBox').textContent()).includes('받은 이력서 올리기'),'Phase 5 결정 D1 · D3: 의뢰 상세에 「받은 이력서 올리기」와 드라이브 권한 안내가 없음');
   chk(env.sheetCalls.length===0&&pg.errs.length===0,'인사 직원: 시트 호출 0건(구글 로그인 없이 이용), 화면 오류 없음',pg.errs.join(' / ')+env.sheetCalls.slice(0,2).join());
 
   // AT-HD-06 동시 수정: 대표가 먼저 저장 → 인사 직원의 저장 거절, 입력 값 유지, 「최신 내용 보기」 전에는 저장 버튼 꺼짐
