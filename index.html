@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 경영관리</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-<link rel="stylesheet" href="css/common.css?v=5.0.0">
+<link rel="stylesheet" href="css/common.css?v=5.1.0">
 <style>
   :root {
     --bg:        #F2F4F7;
@@ -299,16 +299,16 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=5.0.0"></script>
-<script src="js/common.js?v=5.0.0"></script>
+<script src="js/schema.js?v=5.1.0"></script>
+<script src="js/common.js?v=5.1.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=5.0.0"></script>
-<script src="js/perm.js?v=5.0.0"></script>
-<script src="js/auth.js?v=5.0.0"></script>
-<script src="js/db.js?v=5.0.0"></script>
-<script src="js/close.js?v=5.0.0"></script>
-<script src="js/calc.js?v=5.0.0"></script>
-<script src="js/nav.js?v=5.0.0"></script>
+<script src="js/sb.js?v=5.1.0"></script>
+<script src="js/perm.js?v=5.1.0"></script>
+<script src="js/auth.js?v=5.1.0"></script>
+<script src="js/db.js?v=5.1.0"></script>
+<script src="js/close.js?v=5.1.0"></script>
+<script src="js/calc.js?v=5.1.0"></script>
+<script src="js/nav.js?v=5.1.0"></script>
 <script>
 // ── 설정 ──────────────────────────────────────────────────────
 
@@ -498,7 +498,10 @@ async function render() {
     const opMargin     = totalRevenue ? (opProfit / totalRevenue * 100) : 0;
 
     const latestDash   = dashboard.filter(d => d.act_balance).slice(-1)[0] || {};
-    const latestEst    = estimates.slice(-1)[0] || {};
+    // v5.1.0: 추정이 여러 연도로 저장된다 — 실잔액이 없을 때의 대체 잔액은 마지막 줄이 아니라 이번 달 추정 잔액
+    const estThisYm    = kstToday.slice(0,7);   // 이 함수 안의 kstToday 는 오늘 날짜 글자다(위에서 선언)
+    const estMonLabel  = ym => { const [y, m] = String(ym||'').split('-'); return y === estThisYm.slice(0,4) ? `${m}월` : `${y}년 ${parseInt(m)}월`; };
+    const latestEst    = estimates.find(e => e.year_month === estThisYm) || {};
     const cashBalance  = latestDash.act_balance || latestEst.est_balance || 0;
     const accuracy     = numF(latestDash.accuracy_pct) || null;
 
@@ -558,9 +561,8 @@ async function render() {
     });
     estimates.forEach(e => {
       const bal = num(e.est_balance)||0;
-      if (bal < 0) {
-        const [, m] = (e.year_month||'').split('-');
-        addAlert('red', `${m}월 현금 부족 예상`, `추정 잔액 ${won(bal)}`, 'neg|' + e.year_month);
+      if (bal < 0 && (e.year_month||'') >= estThisYm) {   // v5.1.0: 이번 달 이후만(지난 달의 추정은 알리지 않는다)
+        addAlert('red', `${estMonLabel(e.year_month)} 현금 부족 예상`, `추정 잔액 ${won(bal)}`, 'neg|' + e.year_month);
       }
     });
     if (accuracy !== null && accuracy < 80)
@@ -610,9 +612,9 @@ async function render() {
     renderNotif();   // 위에서 더한 알림을 종 모양 목록에 반영한다
 
     // ── 경고 배너 ──
-    const negEst = estimates.find(e => num(e.est_balance) < 0);
+    const negEst = estimates.filter(e => (e.year_month||'') >= estThisYm).sort((a,b)=>String(a.year_month).localeCompare(String(b.year_month))).find(e => num(e.est_balance) < 0);
     const bannerHtml = (negEst && !dismissed['neg|'+negEst.year_month])
-      ? `<div class="alert-banner">⚠️ ${negEst.year_month.split('-')[1]}월 현금 부족 예상 (추정 ${won(negEst.est_balance)}) — <a href="cashflow.html" style="color:inherit;text-decoration:underline;margin-left:4px">자금수지 확인</a>${xBtn('neg|'+negEst.year_month)}</div>`
+      ? `<div class="alert-banner">⚠️ ${estMonLabel(negEst.year_month)} 현금 부족 예상 (추정 ${won(negEst.est_balance)}) — <a href="cashflow.html" style="color:inherit;text-decoration:underline;margin-left:4px">자금수지 확인</a>${xBtn('neg|'+negEst.year_month)}</div>`
       : '';
 
     // ── 월 마감 체크리스트 (v2.3 §7) ──

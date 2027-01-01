@@ -1,5 +1,5 @@
 // HFC change.js v3.11.0 — 프로젝트 변경(구성 변경) 도메인 계산(SSOT, DOM 무관 순수 함수)
-// 근거: 프로젝트 변경 설계서 v0.2(승인 2026-11-12). 의존: calc.js(mmTotal·laborAmt·monthlyProfile·monthList·pad2), payout.js(poGenerate·poN·poAmtKeys·poCash·poIsNonInvoice·PO_BIZ_TAG)
+// 근거: 프로젝트 변경 설계서 v0.2(승인 2026-11-12). 의존: calc.js(mmTotal·laborAmt·monthlyProfile·monthList·pad2, v5.1.0: cfMaxSeq), payout.js(poGenerate·poN·poAmtKeys·poCash·poIsNonInvoice·PO_BIZ_TAG)
 // 원칙: ① 견적(S12)이 원본, 지급·매출·매입은 견적에서 파생 ② 발행·수취·입금·지급·대사된 건은 바꾸지 않는다 ③ "변경 후 값"을 지정하므로 다시 해도 같은 결과(멱등)
 const CHG_TYPE_NEW='구성변경';
 const CHG_STEPS=['견적','지급스케줄','매출','매입','프로젝트','이력'];
@@ -99,10 +99,11 @@ function chgMonthDelta(before,after,field,span,filterFn,spanA){
 // 감액(양수): 미발행 행부터 줄이고, 발행분이 남으면 수정세금계산서 목록. 증액(음수): 미발행 행이 있으면 거기에 더하고, 없으면 새 행(추가 청구)을 넣는다.
 // seq: {n} 새 행 번호 카운터(호출한 쪽이 시트의 최대 번호로 시작)
 function chgPlanBilling(rows,projectId,delta,beforeMonth,kind,eff,seq,cycle){
-  const S4=kind==='S04', idKey=S4?'revenue_id':'cost_id', amtKey=S4?'tax_invoice_amt':'amount', label=S4?'매출':'매입', pre=S4?'REV-2026-':'COST-2026-';
+  const S4=kind==='S04', idKey=S4?'revenue_id':'cost_id', amtKey=S4?'tax_invoice_amt':'amount', label=S4?'매출':'매입';
   const issued=r=>!!r.invoice_date||(S4?r.is_received==='Y':!!r.pay_actual_date);
   const paid=r=>S4?r.is_received==='Y':!!r.pay_actual_date;
   const impacts=[], amends=[], notes=[], sq=seq||{n:0};
+  const pre=(S4?'REV-':'COST-')+(sq.y||String(eff||'').slice(0,4))+'-';   // v5.1.0: 번호의 연도 = 등록 연도(sq.y), 일련번호는 연도와 무관하게 이어진다
   Object.keys(delta).sort().forEach(k=>{
     let d=delta[k];
     const mine=(rows||[]).filter(r=>r.project_id===projectId&&String(r.year_month)===k&&(S4||!/계산서없음/.test(String(r.cost_type||'')+String(r.memo||''))));
@@ -202,8 +203,9 @@ function chgPlan(ctx){
   const sd=chgMonthDelta(items,after,'unit_price',span,null,nsp), bd=chgMonthDelta(items,after,'buy_price',span,e=>!poIsNonInvoice(e),nsp);
   const months=[...new Set([...Object.keys(sd.delta),...Object.keys(bd.delta)])].sort();
   const e0=months[0]; const eff0=e0?`${e0}-01`:(ctx.today||'');
-  const seq4={n:(ctx.s04||[]).reduce((m,r)=>Math.max(m,parseInt(String(r.revenue_id||'').replace(/\D/g,'').slice(-3))||0),0)};
-  const seq5={n:(ctx.s05||[]).reduce((m,r)=>Math.max(m,parseInt(String(r.cost_id||'').replace(/\D/g,'').slice(-3))||0),0)};
+  const idY=String(ctx.today||'').slice(0,4)||String(eff0).slice(0,4);
+  const seq4={n:cfMaxSeq(ctx.s04,'revenue_id'),y:idY};   // v5.1.0: 마지막 「-」 뒤 숫자 전체(js/calc.js)
+  const seq5={n:cfMaxSeq(ctx.s05,'cost_id'),y:idY};
   out.rev=chgPlanBilling(ctx.s04,ctx.project_id,sd.delta,sd.before,'S04',eff0,seq4,ctx.cycle);
   out.cost=chgPlanBilling(ctx.s05,ctx.project_id,bd.delta,bd.before,'S05',eff0,seq5,ctx.cycle);
   const prjB={project_id:ctx.project_id,start_date:span.start_date,end_date:span.end_date}, prjA={project_id:ctx.project_id,start_date:nsp.start_date,end_date:nsp.end_date};
@@ -255,7 +257,7 @@ function chgApplyBilling(rows,kind,impacts){
     if(im.action==='추가'){
       const ex=list.find(x=>x[idKey]===im.key);
       if(ex){ if(ex.project_id===im.row.project_id&&String(ex.memo||'').startsWith('프로젝트 변경')){ Object.assign(ex,im.row); done++; return; }   // 이어서 적용
-        const mx=list.reduce((m,x)=>Math.max(m,parseInt(String(x[idKey]).replace(/\D/g,'').slice(-3))||0),0); const pre=S4?'REV-2026-':'COST-2026-';
+        const mx=cfMaxSeq(list,idKey); const pre=String(im.key).replace(/\d+$/,'');   // v5.1.0: 계획한 번호의 접두(연도 포함)를 그대로 쓴다
         list.push({...im.row,[idKey]:pre+String(mx+1).padStart(3,'0')}); done++; return; }
       list.push({...im.row}); done++; return; }
     const r=list.find(x=>x[idKey]===im.key);

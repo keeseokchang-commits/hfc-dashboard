@@ -154,9 +154,17 @@ const csv=lines=>require('child_process').execFileSync('python3',['-c',"import s
       const diffAt=(a,b)=>{ let i=0; while(i<a.length&&i<b.length&&a[i]===b[i]) i++; return '전 「'+a.slice(Math.max(0,i-40),i+60)+'」 / 후 「'+b.slice(Math.max(0,i-40),i+60)+'」'; };
       const screens=[['dash','대시보드'],['fixed0','고정비'],['fixed1','고정비(조작 뒤)'],['vat0','부가세'],['vatSel','부가세(분기 선택)'],['vat1','부가세(실납부 뒤)'],['report0','월마감 리포트'],['reportBase','월마감 리포트(기준 잔액 입력 뒤)'],['reportSkipText','월마감 리포트(처리 표시 뒤)'],['report1','월마감 리포트(조작 뒤)'],['payout0','지급 스케줄'],['payout1','지급 스케줄(저장 뒤)'],
         ['input0','세금계산서'],['input1','세금계산서(조작 뒤)'],['cash0','자금수지'],['cash1','자금수지(올린 뒤)'],['pnl','프로젝트 손익'],['dash1','대시보드(조작 뒤)'],['vat2','부가세(조작 뒤 다시 열기)'],['report2','월마감 리포트(조작 뒤 다시 열기)']];
-      for(const [k,name] of screens) chk(old[k]===snap[k],'AT-FM-04 전환 전후 화면 내용이 같음: '+name,old[k]===snap[k]?'':diffAt(String(old[k]),String(snap[k])));
-      for(const k of ['fxNewIds','vatSaved','reportSet','reportSkip','payoutSaved','inv3','est','tx','recon','dashRows','payBtns']) chk(JSON.stringify(old[k])===JSON.stringify(snap[k]),'전환 전후 저장 결과가 같음: '+k,JSON.stringify(old[k]).slice(0,300)+' / '+JSON.stringify(snap[k]).slice(0,300));
-      for(const k of Object.keys(snap.data)){ const a=JSON.stringify(old.data[k]), b=JSON.stringify(snap.data[k]); let why='';
+      // v5.1.0: 추정 자금수지는 연도별로 보존하고 연도 출발 잔액 규칙이 바뀌었다(설계서 cash-forecast-year-rollover-design v0.1). 전환 전 기준(v4.7.1)은 해가 바뀐 뒤 재계산하면
+      //   지난 연도의 추정을 지우므로, 추정에 좌우되는 화면(자금수지 2개 · 조작 뒤 대시보드)과 추정 잔액 · 정합도는 글자 그대로 비교하지 않는다 — 이 부분은 tests/pw_cf_year.js 가 본다(v5.0.0 과의 비교 포함).
+      //   월별 추정 입금 · 출금 · 부가세는 계산이 바뀌지 않았으므로 같은 달끼리 계속 비교한다.
+      const YR_SKIP=new Set(['cash0','cash1','dash1']);
+      for(const [k,name] of screens){ if(YR_SKIP.has(k)){ console.log('skip AT-FM-04 화면 내용 비교 제외(추정 연도 전환 — pw_cf_year 가 확인): '+name); continue; }
+        chk(old[k]===snap[k],'AT-FM-04 전환 전후 화면 내용이 같음: '+name,old[k]===snap[k]?'':diffAt(String(old[k]),String(snap[k]))); }
+      { const flow=rows=>Object.fromEntries((rows||[]).map(r=>[r[0],r.slice(1,4).join('/')])); const A=flow(old.est), B=flow(snap.est); const common=Object.keys(A).filter(m=>m in B), bad=common.filter(m=>A[m]!==B[m]);
+        chk(common.length>=6&&bad.length===0,'전환 전후 월별 추정 입금 · 출금 · 부가세가 같음(같은 달 '+common.length+'개)',bad.map(m=>m+': '+A[m]+' → '+B[m]).join(' | ')); }
+      for(const k of ['fxNewIds','vatSaved','reportSet','reportSkip','payoutSaved','inv3','tx','recon','payBtns']) chk(JSON.stringify(old[k])===JSON.stringify(snap[k]),'전환 전후 저장 결과가 같음: '+k,JSON.stringify(old[k]).slice(0,300)+' / '+JSON.stringify(snap[k]).slice(0,300));
+      for(const k of Object.keys(snap.data)){ if(k==='S02'||k==='S09') continue;   // v5.1.0: 추정 자금수지 · 정합도는 위의 월별 비교와 pw_cf_year 가 본다
+        const a=JSON.stringify(old.data[k]), b=JSON.stringify(snap.data[k]); let why='';
         if(a!==b){ const A=old.data[k], B=snap.data[k]; const pk=k==='SET'?'sid':env.SCH.FIN_DB[k].pk; const ids=new Set(A.map(r=>r[pk]).concat(B.map(r=>r[pk]))); const ds=[]; ids.forEach(id=>{ const x=A.find(r=>r[pk]===id), y=B.find(r=>r[pk]===id); if(!x||!y){ ds.push(id+(x?' 전에만':' 후에만')); return; } Object.keys(x).forEach(c=>{ if(x[c]!==y[c]) ds.push(id+'.'+c+': 「'+x[c]+'」→「'+y[c]+'」'); }); }); why=ds.slice(0,6).join(' | '); }
         chk(a===b,'AT-FM-04 조작을 모두 마친 뒤 저장된 자료가 전환 전후로 같음: '+(k==='SET'?'자금 코드 · 설정값':env.SCH.FIN_DB[k].name)+' '+snap.data[k].length+'행',why); }
     }else chk(false,'전환 전(시트) 결과 파일이 없어 비교하지 못함 — FIN_MODE=sheet FIN_ROOT=<v4.7.1 소스> 로 먼저 실행',SNAP);

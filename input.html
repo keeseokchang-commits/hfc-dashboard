@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 세금계산서 관리</title>
-<link rel="stylesheet" href="css/common.css?v=5.0.0">
+<link rel="stylesheet" href="css/common.css?v=5.1.0">
 <style>
   :root{--bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;--border:#E2E8F0;--text:#1A202C;--text2:#4A5568;--text3:#A0AEC0;--blue:#2563EB;--blue-lt:#EBF4FF;--green:#059669;--green-lt:#ECFDF5;--amber:#D97706;--amber-lt:#FFFBEB;--red:#DC2626;--red-lt:#FEF2F2;--nav-h:56px;--radius:12px;--shadow:0 1px 4px rgba(0,0,0,.08)}
   *{box-sizing:border-box;margin:0;padding:0}
@@ -249,16 +249,16 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=5.0.0"></script>
-<script src="js/common.js?v=5.0.0"></script>
+<script src="js/schema.js?v=5.1.0"></script>
+<script src="js/common.js?v=5.1.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=5.0.0"></script>
-<script src="js/perm.js?v=5.0.0"></script>
-<script src="js/auth.js?v=5.0.0"></script>
-<script src="js/db.js?v=5.0.0"></script>
-<script src="js/close.js?v=5.0.0"></script>
-<script src="js/calc.js?v=5.0.0"></script>
-<script src="js/nav.js?v=5.0.0"></script>
+<script src="js/sb.js?v=5.1.0"></script>
+<script src="js/perm.js?v=5.1.0"></script>
+<script src="js/auth.js?v=5.1.0"></script>
+<script src="js/db.js?v=5.1.0"></script>
+<script src="js/close.js?v=5.1.0"></script>
+<script src="js/calc.js?v=5.1.0"></script>
+<script src="js/nav.js?v=5.1.0"></script>
 <script>
 let revenues=[],costs=[],fixed=[],financePrjs=[],pipelines=[],allPrjs=[],estAll=[],milestones=[];
 // v2.9.37: S10 사고와 동일한 패턴(읽기 실패를 "원래 비어있음"으로 오인해 다른 프로젝트의 기존
@@ -275,8 +275,7 @@ function switchTab(ev,t){
   ev.target.classList.add('active');
 }
 function nextId(list,key,prefix){
-  const n=list.reduce((m,r)=>{const x=parseInt((r[key]||'').replace(/\D/g,'').slice(-3))||0;return Math.max(m,x);},0);
-  return `${prefix}-2026-${String(n+1).padStart(3,'0')}`;
+  return cfFmtId(prefix,kstToday().slice(0,4),cfMaxSeq(list,key)+1);   // v5.1.0: 등록 연도 · 일련번호 전체(js/calc.js)
 }
 
 // ── 로드 (재무필터 적용) ──
@@ -737,8 +736,8 @@ async function saveGen(){
     const existOpen=revenues.filter(_openRev);
     if(existOpen.length&&confirm(`이 프로젝트의 기존 미발행 청구 ${existOpen.length}건을 새 스케줄로 대체할까요?\n발행 · 입금이 끝난 건은 그대로 둡니다.\n(취소 = 기존 유지하고 추가)`))
       base=revenues.filter(r=>!_openRev(r));
-    let seq=revenues.reduce((m,r)=>{const n=parseInt((r.revenue_id||'').replace(/\D/g,'').slice(-3))||0;return Math.max(m,n);},0);
-    const recs=genRows.map(g=>{seq++;return {revenue_id:`REV-2026-${String(seq).padStart(3,'0')}`,project_id:c.pid,
+    let seq=cfMaxSeq(revenues,'revenue_id'); const idYear=kstToday().slice(0,4);   // v5.1.0: 일련번호는 연도와 무관하게 이어지고, 번호의 연도는 등록 연도
+    const recs=genRows.map(g=>{seq++;return {revenue_id:cfFmtId('REV',idYear,seq),project_id:c.pid,
       year_month:g.plan.slice(0,7),tax_invoice_amt:g.supply,cash_recv_amt:Math.round(g.supply*1.1),
       cash_recv_date:g.recv,is_received:'N',memo:'청구 스케줄 자동생성',vat_amt:Math.round(g.supply*.1),
       invoice_plan_date:g.plan,invoice_date:'',matched_txn_id:'',recv_actual_date:''};});
@@ -763,11 +762,11 @@ async function saveGen(){
     const existOpen=costs.filter(_openCost);
     if(existOpen.length&&confirm(`이 프로젝트의 기존 미수취 매입 ${existOpen.length}건을 새 스케줄로 대체할까요?\n(취소 = 기존 유지하고 추가)`))
       base=costs.filter(x=>!_openCost(x));
-    let seq=costs.reduce((m,x)=>{const n=parseInt((x.cost_id||'').replace(/\D/g,'').slice(-3))||0;return Math.max(m,n);},0);
+    let seq=cfMaxSeq(costs,'cost_id'); const idYear=kstToday().slice(0,4);   // v5.1.0
     // v2.9.36: genCostRows는 이제 세금계산서형만 생성되므로(genCtx·buildGen·msCalc에서 계산서없음
     // 제외) isInvoice는 사실상 항상 true다. 구조는 유지하되 실질적으로 이 분기에서 만들어지는 매입은
     // 전부 세금계산서형 — 발행/수취 관리 및 부가세 매입세액공제 대상.
-    const recs=genCostRows.map(g=>{seq++;const isInv=g.isInvoice!==false;return {cost_id:`COST-2026-${String(seq).padStart(3,'0')}`,project_id:c.pid,
+    const recs=genCostRows.map(g=>{seq++;const isInv=g.isInvoice!==false;return {cost_id:cfFmtId('COST',idYear,seq),project_id:c.pid,
       year_month:g.plan.slice(0,7),cost_type:isInv?'외주비':'인건비(계산서없음)',person_name:'',unit_price:'',mm:'',
       amount:g.supply,payment_date:g.pay,memo:isInv?'매입 스케줄 자동생성(월합산)':'매입 스케줄 자동생성(계산서없음, 월합산)',
       vat_amt:isInv?Math.round(g.supply*.1):0,

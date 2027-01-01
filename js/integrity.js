@@ -4,7 +4,6 @@
 // 입력 data: { 시트키: 값 2차원 배열(헤더 포함, R 범위로 읽은 그대로) | null(읽지 못함·탭 없음) }
 // 출력: [{id,title,items:[{label,status:'ok'|'warn'|'err'|'skip',count,note,details:[{sheet,row,text}]}]}]
 const INTEG_MAX_DETAIL=30;   // 항목별 자세히 보여 주는 최대 줄 수(전체 건수는 count에 그대로)
-const INTEG_WARN_RATIO=0.9;  // 읽기 한도의 90% 이상이면 경고
 
 function integTable(values){   // 값 배열 → {hdr, rows:[{row(시트 행 번호), o}]}
   if(!values||!values.length) return null;
@@ -22,7 +21,6 @@ function integItem(label,details,opt){
   return {label,status:n?(opt.warn?'warn':'err'):'ok',count:n,note:opt.note||'',details:details.slice(0,INTEG_MAX_DETAIL),more:Math.max(0,n-INTEG_MAX_DETAIL)};
 }
 function integSkip(label,why){ return {label,status:'skip',count:0,note:why,details:[],more:0}; }
-function integLimitOf(key){ const rg=(typeof R!=='undefined'&&R[key])?String(R[key][1]):''; const m=rg.match(/:[A-Z]+(\d+)$/); return m?parseInt(m[1],10):0; }
 
 // ── A. 인력 ──
 const INTEG_HR_KEYS=['S20','S21','S22','S23','S24','S25','S26','S27','S28','S29','S31','S32','S33','S34','S36','S37','S38','S39'];
@@ -64,7 +62,7 @@ function integGroupA(data){
 
 // ── B. 재무 ──
 // v4.4.0: 사업기회 · 프로젝트 · 견적 · 변경 이력(S01 · S03 · S12 · S14)은 DB 로 이전되어 읽기 한도가 없으므로 점검 대상에서 뺐다.
-const INTEG_LIMIT_KEYS=['S04','S05','S06','S08_DETAIL','S10','S15','S17'];   // v5.0.0: 옛 인력 프로필(S07 · S16)은 화면과 함께 삭제   // v4.6.0: 인력 시트 18개는 DB 로 이전되어 읽기 한도가 없다(설계서 phase3 §2.2 F11)
+const INTEG_LIMIT_KEYS=['S04','S05','S06','S08_DETAIL','S10','S15','S17'];   // v5.1.0: 이름만 남았다 — 점검 화면이 읽는 자금 자료 목록(읽기 한도 점검은 삭제)   // v5.0.0: 옛 인력 프로필(S07 · S16)은 화면과 함께 삭제   // v4.6.0: 인력 시트 18개는 DB 로 이전되어 읽기 한도가 없다(설계서 phase3 §2.2 F11)
 function integGroupB(data){
   const items=[];
   const s04=integTable(data.S04), s05=integTable(data.S05), s06=integTable(data.S06), det=integTable(data.S08_DETAIL);
@@ -95,12 +93,7 @@ function integGroupB(data){
     Object.entries(kinds).filter(([,k])=>Object.keys(k).length>1).forEach(([id,k])=>bad.push({sheet:R.S08_DETAIL[0],row:0,text:`거래 ${id} 가 ${Object.keys(k).join('·')} 에 동시에 연결됨`}));
     items.push(integItem('거래 한 건이 맞지 않게 중복 연결된 곳',bad,{note:'합산 매칭(합계가 허용 범위 안)은 정상으로 봅니다.'}));
   }
-  // B3 읽기 한도(행이 잘려 저장 때 사라질 위험)
-  const lim=[]; let anyErr=false;
-  INTEG_LIMIT_KEYS.forEach(k=>{ const v=data[k]; const L=integLimitOf(k); if(!v||!L) return;
-    const n=v.length; if(n>=L){ anyErr=true; lim.push({sheet:R[k][0],row:0,text:`읽은 행이 한도(${L}행)를 채움 — 뒤쪽 행이 잘렸을 수 있고, 저장하면 사라집니다`}); }
-    else if(n>=L*INTEG_WARN_RATIO) lim.push({sheet:R[k][0],row:0,text:`한도 ${L}행 중 ${n}행 사용 (${Math.round(n/L*100)}%) — 곧 한도에 닿습니다`}); });
-  items.push(integItem('읽기 한도에 가까운 시트',lim,{warn:!anyErr}));
+  // v5.1.0: 「읽기 한도에 가까운 시트」 점검 삭제 — 점검 대상 자료는 모두 DB 에서 읽고 행 수 한도가 없다(구글 시트 시절의 점검이었다).
   return {id:'B',title:'B. 재무',items};
 }
 
@@ -119,7 +112,7 @@ function integGroupC(data){
   INTEG_CODE_COL_FIN.forEach(([k,nameCol,codeCol,cat])=>{ const tb=integTable(data[k]); if(!tb||!tb.hdr.includes(codeCol)) return;
     tb.rows.forEach(r=>{ const nm=r.o[nameCol], cd=r.o[codeCol];
       if(cd) checkCode(R[k][0],r.row,codeCol,cd);
-      else if(nm) un.push({sheet:R[k][0],row:r.row,text:`${nameCol} "${nm}" 에 코드가 없음 (코드 이관 필요)`}); }); });
+      else if(nm) un.push({sheet:R[k][0],row:r.row,text:`${nameCol} "${nm}" 에 코드가 없음`}); }); });
   const map=hrCodeMapOf(rowsS10);
   HR_CODE_COLS.forEach(c=>{ const tb=integTable(data[c.sheet]); if(!tb||!tb.hdr.includes(c.col)) return;
     tb.rows.forEach(r=>{ const v=r.o[c.col]; if(!v) return;
@@ -127,7 +120,7 @@ function integGroupC(data){
         if(HR_CODE_RE.test(x)) checkCode(R[c.sheet][0],r.row,c.col,x);
         else{ const cc=hrCellToCodes(map,c.cat,x,false); if(HR_CODE_RE.test(cc)) un.push({sheet:R[c.sheet][0],row:r.row,text:`${c.col} "${x}" 가 이름으로 저장됨 (코드 ${cc} 로 이관 필요)`});
           else un.push({sheet:R[c.sheet][0],row:r.row,text:`${c.col} "${x}" 는 등록된 코드 이름이 아님`}); } }); }); });
-  items.push(integItem('코드로 바꾸지 못한 이름이 남은 칸',un,{warn:true,note:'이관 전에는 정상적으로 남아 있을 수 있습니다. 설정 화면의 「코드 이관」으로 채웁니다.'}));
+  items.push(integItem('코드로 바꾸지 못한 이름이 남은 칸',un,{warn:true,note:'코드 관리에 등록되지 않은 이름입니다. 설정 화면 「코드 관리」에 그 이름을 등록하거나, 해당 화면에서 등록된 이름으로 다시 선택해 저장하면 코드가 채워집니다.'}));
   items.push(integItem('설정에 없는 코드를 쓰는 칸',ghost));
   items.push(integItem('사용 중지된 코드를 쓰는 칸',inactive,{warn:true,note:'기존 기록은 그대로 두고, 새 입력에만 쓰지 않는 코드입니다.'}));
   return {id:'C',title:'C. 코드',items};

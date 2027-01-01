@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 시스템 설정</title>
-<link rel="stylesheet" href="css/common.css?v=5.0.0">
+<link rel="stylesheet" href="css/common.css?v=5.1.0">
 <style>
   :root {
     --bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;
@@ -436,18 +436,18 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=5.0.0"></script>
-<script src="js/common.js?v=5.0.0"></script>
+<script src="js/schema.js?v=5.1.0"></script>
+<script src="js/common.js?v=5.1.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=5.0.0"></script>
-<script src="js/perm.js?v=5.0.0"></script>
-<script src="js/auth.js?v=5.0.0"></script>
-<script src="js/db.js?v=5.0.0"></script>
-<script src="js/close.js?v=5.0.0"></script>
-<script src="js/cmn-sheet.js?v=5.0.0"></script>
-<script src="js/integrity.js?v=5.0.0"></script>
-<script src="js/calc.js?v=5.0.0"></script>
-<script src="js/nav.js?v=5.0.0"></script>
+<script src="js/sb.js?v=5.1.0"></script>
+<script src="js/perm.js?v=5.1.0"></script>
+<script src="js/auth.js?v=5.1.0"></script>
+<script src="js/db.js?v=5.1.0"></script>
+<script src="js/close.js?v=5.1.0"></script>
+<script src="js/cmn-sheet.js?v=5.1.0"></script>
+<script src="js/integrity.js?v=5.1.0"></script>
+<script src="js/calc.js?v=5.1.0"></script>
+<script src="js/nav.js?v=5.1.0"></script>
 <script>
 let rateRows=[];      // S11 전체 행 (객체 배열)
 let currentSetId=null;
@@ -922,7 +922,7 @@ function integRender(groups,fails){
       const det=it.details.length?`<details style="margin-top:4px"><summary style="cursor:pointer;color:var(--blue)">자세히 보기 (${it.count}건)</summary><div style="line-height:1.6;margin-top:4px">${it.details.map(d=>`<div><b>${escAttr(d.sheet)}${d.row?` ${d.row}행`:''}</b> — ${escAttr(d.text)}</div>`).join('')}${it.more?`<div style="color:var(--text3)">… 그 밖에 ${it.more}건 더 있습니다.</div>`:''}</div></details>`:'';
       h+=`<tr style="border-top:1px solid var(--border)"><td style="padding:6px 4px;text-align:left;vertical-align:top">${escAttr(it.label)}${it.note?`<div style="color:var(--text3);font-size:11px">${escAttr(it.note)}</div>`:''}${det}</td><td style="width:84px;text-align:center;vertical-align:top;padding:6px 4px;color:${st[2]};font-weight:700;white-space:nowrap">${st[0]} ${it.status==='ok'||it.status==='skip'?st[1]:it.count+'건'}</td></tr>`; });
     h+='</table>'; });
-  h+='<div style="margin-top:10px;color:var(--text3);line-height:1.5">이 점검은 읽기만 합니다. 고치는 일은 별도로 요청해 주세요. 읽기 한도(행 수)를 채운 시트는 뒤쪽 행이 읽히지 않았을 수 있어, 그 시트의 다른 점검 결과도 완전하지 않을 수 있습니다.</div>';
+  h+='<div style="margin-top:10px;color:var(--text3);line-height:1.5">이 점검은 읽기만 합니다. 고치는 일은 별도로 요청해 주세요.</div>';
   document.getElementById('integBox').innerHTML=h;
 }
 // v4.0.0 보안 카드 — 자동 잠금 시간(app_setting.lock_minutes, 실제 처리는 js/auth.js)

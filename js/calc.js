@@ -338,3 +338,46 @@ function vatNextDue(ctx,today){
   const list=vatSchedule(ctx,today.slice(0,7),(y+1)+'-12').filter(x=>!x.paid&&x.due>=today);
   return list.sort((a,b)=>a.due.localeCompare(b.due))[0]||null;
 }
+
+// ── 추정 자금수지의 연도 전환 (v5.1.0, 설계서 cash-forecast-year-rollover-design v0.1) ──
+// 화면과 분리된 함수다(단독 시험 tests/calc_cf_year.js). 소스에 특정 연도를 적지 않는다 — 연도는 저장된 자료와 오늘 날짜에서 나온다.
+// 연도 출발 잔액(§3-2). o = {year, baseYm, baseBalance, lastTxnDate, prevActBalance, prevActDate, prevEstBalance}
+//   prevActBalance = 전년 말 이전 마지막 통장 잔액(없으면 null), prevEstBalance = 전년 12월 추정 잔액(없으면 null).
+//   반환 {kind:'base'|'actual'|'est'|'none', amount, note} — note 는 추정 줄의 기준 문구와 월 상세의 첫 줄에 그대로 쓴다.
+function cfEstStart(o){
+  const y=Number(o.year), by=Number(String(o.baseYm||'').slice(0,4)), py=y-1;
+  const has=v=>v!==null&&v!==undefined&&v!==''&&!isNaN(Number(v));
+  if(!(y>by)) return {kind:'base',amount:Number(o.baseBalance)||0,note:''};
+  if(String(o.lastTxnDate||'').slice(0,10)>=`${py}-12-31`&&has(o.prevActBalance))
+    return {kind:'actual',amount:Number(o.prevActBalance),note:`출발 전년 말 실잔액 (${String(o.prevActDate||`${py}-12-31`).slice(0,10)} 기준)`};
+  if(has(o.prevEstBalance)) return {kind:'est',amount:Number(o.prevEstBalance),note:'출발 전년 12월 추정 잔액 (실잔액 확정 전)'};
+  return {kind:'none',amount:0,note:'',need:String(py)};
+}
+// 기준 문구에서 출발 기준을 읽는다: 'actual' | 'est' | ''(기산 연도 · 옛 자료)
+function cfEstStartKind(basis){ const s=String(basis||''); return s.includes('출발 전년 말 실잔액')?'actual':s.includes('출발 전년 12월 추정 잔액')?'est':''; }
+// 저장할 줄 = 대상 연도 밖의 기존 줄 + 새로 계산한 줄(달 순서). existing · fresh 는 [year_month, …] 배열의 목록, years 는 다시 계산한 연도 목록.
+function cfEstMerge(existing,fresh,years){
+  const ys=new Set((years||[]).map(String));
+  const keep=(existing||[]).filter(r=>r&&r[0]&&!ys.has(String(r[0]).slice(0,4)));
+  return keep.concat(fresh||[]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])));
+}
+// 저장 전 점검(§3-3). 통과하면 '' , 아니면 저장하지 않는 사유.
+function cfEstGuard(o){
+  if(!o.loadOk) return '자료를 모두 읽지 못해 재계산을 중단했습니다. 화면을 새로고침한 뒤 다시 시도하세요.';
+  const ys=new Set((o.years||[]).map(String)), merged=o.merged||[], idx=new Map(merged.map(r=>[String(r[0]),r]));
+  for(const r of (o.existing||[])){ if(!r||!r[0]||ys.has(String(r[0]).slice(0,4))) continue;
+    const m=idx.get(String(r[0])); if(!m||JSON.stringify(m)!==JSON.stringify(r)) return `${String(r[0]).slice(0,4)}년 추정이 바뀌거나 지워지게 되어 저장을 중단했습니다(${r[0]}).`; }
+  for(const y of ys){ const n=merged.filter(r=>String(r[0]).slice(0,4)===y).length; if(n!==12) return `${y}년 추정이 12줄이 아니어서 저장을 중단했습니다(${n}줄).`; }
+  if(new Set(merged.map(r=>String(r[0]))).size!==merged.length) return '같은 달이 두 번 들어 있어 저장을 중단했습니다.';
+  return '';
+}
+// 화면의 연도 목록: 자료가 있는 연도 + 올해(+ extra). 달 글자('YYYY-MM') 목록을 받는다.
+function cfYears(yms,thisYear,extra){
+  const s=new Set([String(thisYear)].concat(extra||[]).map(String));
+  (yms||[]).forEach(v=>{ const y=String(v||'').slice(0,4); if(/^\d{4}$/.test(y)) s.add(y); });
+  return [...s].sort();
+}
+// 번호 발급(세금계산서 화면): 「접두-등록 연도-일련번호」. 일련번호는 연도와 무관하게 이어지고 마지막 「-」 뒤 숫자 전체를 읽는다(v5.0.0 까지는 끝 3자리만 읽어 1,000번째부터 같은 번호가 나왔다).
+function cfSeqOf(id){ const m=String(id||'').match(/-(\d+)$/); return m?parseInt(m[1],10):0; }
+function cfMaxSeq(list,key){ return (list||[]).reduce((m,r)=>Math.max(m,cfSeqOf(r&&r[key])),0); }
+function cfFmtId(prefix,year,seq){ return `${prefix}-${year}-${String(seq).padStart(3,'0')}`; }
