@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 거래처 관리</title>
-<link rel="stylesheet" href="css/common.css?v=5.1.0">
-<link rel="stylesheet" href="css/hr.css?v=5.1.0">
+<link rel="stylesheet" href="css/common.css?v=5.2.0">
+<link rel="stylesheet" href="css/hr.css?v=5.2.0">
 </head>
 <body data-page="party">
 
@@ -28,14 +28,14 @@
           <div class="card-title">① 검색·필터</div>
           <div class="hr-row">
             <div class="hr-field"><label for="fSearch">이름·별칭 검색</label><input class="hr-input" id="fSearch" placeholder="이름 또는 별칭" oninput="renderList()"></div>
-            <div class="hr-field"><label for="fRole">역할</label><select class="hr-select" id="fRole" onchange="renderList()"></select></div>
+            <div class="hr-field"><label for="fRole">구분</label><select class="hr-select" id="fRole" onchange="renderList()"></select></div>
             <label class="hr-switch fixed" style="padding-bottom:9px"><input type="checkbox" id="fHidden" onchange="renderList()"> 숨김 포함</label>
           </div>
         </div>
         <!-- ② 거래처 목록 -->
         <div class="card">
           <div class="card-title">② 거래처 목록 <button class="btn btn-primary btn-sm" id="btnNewParty" onclick="newParty()">+ 새 거래처</button></div>
-          <div class="hr-help" style="margin-bottom:8px">건수(담당자·의뢰·발송·이력서)는 읽기 전용 집계입니다.</div>
+          <div class="hr-help" style="margin-bottom:8px">건수(담당자·의뢰·발송·이력서·사업기회)는 읽기 전용 집계입니다.</div>
           <div id="partyList"></div>
         </div>
       </div>
@@ -45,11 +45,14 @@
         <div class="card" id="partyForm">
           <div class="card-title"><span id="pfTitle">③ 거래처 입력</span><span id="pfBadges"></span></div>
           <div class="hr-field"><label class="hr-req" for="pfName">거래처명</label><input class="hr-input" id="pfName" maxlength="100"><div class="hr-err" id="pfNameErr"></div></div>
-          <div style="margin-top:10px"><div class="hr-lbl hr-req" style="margin-bottom:6px">역할 (복수 선택)</div><div class="hr-chips" id="pfRoles"></div><div class="hr-err" id="pfRolesErr"></div></div>
+          <div style="margin-top:10px"><div class="hr-lbl hr-req" style="margin-bottom:6px">구분 (복수 선택)</div><div class="hr-chips" id="pfRoles"></div><div class="hr-err" id="pfRolesErr"></div>
+            <div class="hr-help" style="margin-top:6px">통로 회사: 일을 연결해 주는 회사 · 계약 창구: 계약서를 쓰는 회사 · 최종 고객: 실제 발주 회사 · 매입처: 인력이나 이력서를 제공하는 곳</div></div>
           <div class="hr-field" style="margin-top:10px"><label for="pfAliases">별칭 (쉼표로 구분)</label><input class="hr-input" id="pfAliases" placeholder="표기가 다른 같은 회사 이름"><div class="hr-help">경력의 고객사·현행 프로젝트 고객사를 연결할 때 이 별칭으로 자동 매칭합니다.</div></div>
           <div class="hr-row">
             <div class="hr-field"><label for="pfPhone">대표 전화</label><input class="hr-input" id="pfPhone" inputmode="tel"></div>
+            <div class="hr-field"><label for="pfBand">단가대</label><select class="hr-select" id="pfBand"></select></div>
           </div>
+          <div class="hr-help" id="pfBandHelp"></div>
           <div class="hr-field" style="margin-top:10px"><label for="pfMemo">메모</label><textarea class="hr-textarea" id="pfMemo"></textarea></div>
           <div class="hr-err" id="pfMsg" style="margin-top:8px"></div>
           <div class="hr-row" style="margin-top:12px">
@@ -93,18 +96,18 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=5.1.0"></script>
-<script src="js/common.js?v=5.1.0"></script>
+<script src="js/schema.js?v=5.2.0"></script>
+<script src="js/common.js?v=5.2.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=5.1.0"></script>
-<script src="js/perm.js?v=5.1.0"></script>
-<script src="js/auth.js?v=5.1.0"></script>
-<script src="js/db.js?v=5.1.0"></script>
-<script src="js/close.js?v=5.1.0"></script>
-<script src="js/cmn-sheet.js?v=5.1.0"></script>
-<script src="js/cmn-derive.js?v=5.1.0"></script>
-<script src="js/hr-ui.js?v=5.1.0"></script>
-<script src="js/scr-party.js?v=5.1.0"></script>
-<script src="js/nav.js?v=5.1.0"></script>
+<script src="js/sb.js?v=5.2.0"></script>
+<script src="js/perm.js?v=5.2.0"></script>
+<script src="js/auth.js?v=5.2.0"></script>
+<script src="js/db.js?v=5.2.0"></script>
+<script src="js/close.js?v=5.2.0"></script>
+<script src="js/cmn-sheet.js?v=5.2.0"></script>
+<script src="js/cmn-derive.js?v=5.2.0"></script>
+<script src="js/hr-ui.js?v=5.2.0"></script>
+<script src="js/scr-party.js?v=5.2.0"></script>
+<script src="js/nav.js?v=5.2.0"></script>
 </body>
 </html>

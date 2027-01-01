@@ -1,4 +1,4 @@
-// HFC hr-quick.js v4.6.0 — 인력 의뢰 원스톱 등록: 선택 목록에서 화면을 떠나지 않고 거래처·코드값을 새로 만든다
+// HFC hr-quick.js v5.2.0 — 인력 의뢰 원스톱 등록: 선택 목록에서 화면을 떠나지 않고 거래처·코드값을 새로 만든다
 // 근거: 인력의뢰 프로세스 간소화 설계서 v0.2 §4 원칙 6 · AT-SP-10·11.
 // 하는 일: ① 작은 입력창(모달) ② 거래처 새로 등록 ③ 코드값(인력 코드: 역할·업종·프로젝트 유형) 새로 등록(코드는 DB 가 자동 발급, 이름만 입력)
 // 지키는 것: 같은 이름이 있으면 만들지 않고 기존 값을 고르게 한다 / 읽기에 실패하면 쓰지 않는다 / 저장된 뒤에만 호출한 화면에 돌려준다.
@@ -42,7 +42,9 @@ function hqModal(spec){
     document.addEventListener('keydown',onKey,true);
     ov.addEventListener('click',ev=>{
       if(ev.target===ov){ return; }                                   // 바깥 클릭으로는 닫지 않는다(입력 중 실수 방지)
-      const c=ev.target.closest('[data-hq-chip]'); if(c){ const set=sel[c.parentElement.dataset.hqChips]; const v=c.dataset.hqChip; set.has(v)?set.delete(v):set.add(v); c.classList.toggle('on'); return; }
+      const c=ev.target.closest('[data-hq-chip]'); if(c){ const set=sel[c.parentElement.dataset.hqChips]; const v=c.dataset.hqChip;
+        if((spec.fields.find(f=>f.id===c.parentElement.dataset.hqChips)||{}).single){ set.clear(); set.add(v); [...c.parentElement.children].forEach(x=>x.classList.toggle('on',x===c)); return; }   // v5.2.0 하나만 고르는 칸(업종의 분야)
+        set.has(v)?set.delete(v):set.add(v); c.classList.toggle('on'); return; }
       const b=ev.target.closest('[data-hq]'); if(!b) return; b.dataset.hq==='save'?doSave():done(null);
     });
     ov.addEventListener('keydown',ev=>{ if(ev.key==='Enter'&&ev.target.tagName==='INPUT'){ ev.preventDefault(); doSave(); } });
@@ -51,10 +53,10 @@ function hqModal(spec){
 }
 
 // ── 거래처(S27) ─────────────────────────────────────────────────────────────
-// opts.roles = 미리 눌러 둘 역할(예: 요청자 → ['고객'], 서치업체 → ['서치업체']). 반환: 새 거래처 행 또는 null
+// opts.roles = 미리 눌러 둘 구분(예: 요청자 → ['통로 회사'], 발송 업체 → ['매입처']). 반환: 새 거래처 행 또는 null
 async function hqNewParty(opts={}){
   return hqModal({title:'거래처 새로 등록',help:'등록하면 바로 선택됩니다. 담당자·연락처 등은 나중에 거래처 관리에서 보완하세요.',
-    fields:[{id:'name',label:'거래처명',kind:'text',required:true},{id:'roles',label:'역할',kind:'chips',options:ST.PARTY_ROLES,value:opts.roles||[],required:true}],
+    fields:[{id:'name',label:'거래처명',kind:'text',required:true},{id:'roles',label:'구분',kind:'chips',options:ST.PARTY_KINDS,value:opts.roles||[],required:true}],
     save:async v=>{
       const r=await hrReadMany(['S27']); if(r.failed.length) return {ok:false,error:'거래처 목록을 읽지 못해 등록하지 않았습니다. 다시 시도해 주세요.'};
       const same=hqFindSame(r.tabs.S27.rows,v.name);
@@ -70,12 +72,12 @@ async function hqNewParty(opts={}){
 async function hqNewCode(cat,opts={}){
   const label=HQ_CODE_LABEL[cat]||cat;
   return hqModal({title:`${label} 새로 등록`,help:'등록하면 바로 선택됩니다. 코드 번호는 자동으로 붙습니다. 이름 변경·사용 중지는 설정 화면의 코드 관리에서 합니다.',
-    fields:[{id:'name',label:`${label} 이름`,kind:'text',required:true,value:opts.name||''}],
+    fields:[{id:'name',label:`${label} 이름`,kind:'text',required:true,value:opts.name||''}].concat(cat==='industry'?[{id:'sector',label:'분야',kind:'chips',single:true,options:ST.SECTORS,value:[],required:true}]:[]),
     save:async v=>{
       if(!S10_CODE_PREFIX[cat]) return {ok:false,error:'알 수 없는 코드군입니다.'};
       // v4.6.0: 인력 코드는 DB(hr_code)에 등록한다(DB 함수 hr_code_add — 번호 발급과 같은 이름 확인을 DB 가 한다. 두 사람이 동시에 등록해도 번호가 겹치지 않는다).
       let d;
-      try{ await authSbReady(); const r=await sb().rpc('hr_code_add',{p_cat:cat,p_name:v.name}); if(r.error){ const i=dbErrInfo(r.error); return {ok:false,error:i.kind==='perm'?'권한 없음 — '+i.msg:i.kind==='net'?'통신 오류 — 인터넷 연결을 확인한 뒤 다시 시도해 주세요.':'저장하지 못했습니다. 사유: '+i.msg}; } d=r.data||{}; }
+      try{ await authSbReady(); const r=cat==='industry'?await sb().rpc('industry_add',{p_name:v.name,p_sector:v.sector[0]}):await sb().rpc('hr_code_add',{p_cat:cat,p_name:v.name}); if(r.error){ const i=dbErrInfo(r.error); return {ok:false,error:i.kind==='perm'?'권한 없음 — '+i.msg:i.kind==='net'?'통신 오류 — 인터넷 연결을 확인한 뒤 다시 시도해 주세요.':'저장하지 못했습니다. 사유: '+i.msg}; } d=r.data||{}; }
       catch(e){ return {ok:false,error:'통신 오류 — 인터넷 연결을 확인한 뒤 다시 시도해 주세요.'}; }
       if(d.existed) return {ok:false,error:String(d.is_active??'Y').trim().toUpperCase()==='N'?`사용 중지된 같은 이름(${d.name})이 있습니다. 설정 화면의 코드 관리에서 「다시 사용」으로 바꿔 주세요.`:`같은 이름(${d.name})이 이미 있습니다. 목록에서 선택해 주세요.`};
       try{ await hrCodeMap(true); }catch(e){}                       // 코드 지도를 다시 읽어 새 코드가 바로 이름↔코드 변환에 쓰이게 한다

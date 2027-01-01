@@ -1,4 +1,4 @@
-// HFC scr-cand-add.js v2.9.89 — STF-SCR-03 후보 선택·적합 평가 (candidate-add.html?line=LN-0001, 의뢰 상세 ⑤에서 연다)
+// HFC scr-cand-add.js v5.2.0 — STF-SCR-03 후보 선택·적합 평가 (candidate-add.html?line=LN-0001, 의뢰 상세 ⑤에서 연다)
 // 근거: 프로그램 설계서 §6(SCR-03). 후보자 관리에 등록된 사람만 고르고, 의뢰 라인 조건과 후보 이력을 항목별로 대조(cmn-fit.js)해 적합 평가를 확정한 뒤 "이 의뢰에 후보로 등록".
 // 쓰는 탭: S31(추가) · S38(추가) · S39(연락처 입력 때 추가·수정) / 읽기: S20~S25, S26, S27, S28, S29, S32, S33, S34, S10
 // 정한 것(2026-10-15):
@@ -247,7 +247,7 @@ document.addEventListener('change',async ev=>{
   const t=ev.target; if(t.id!=='fVia') return;
   if(t.value!==HQ_NEW){ t.dataset.prev=t.value; return; }
   t.value=t.dataset.prev||'';
-  const p=await hqNewParty({roles:['서치업체']}); if(!p) return;
+  const p=await hqNewParty({roles:['매입처']}); if(!p) return;
   PM.set(p.party_id,p); EXTRA_VIA.push(p.party_id); const o=document.createElement('option'); o.value=p.party_id; o.textContent=`${p.name} (${p.party_id})`; t.insertBefore(o,t.querySelector(`option[value="${HQ_NEW}"]`));
   t.value=p.party_id; t.dataset.prev=p.party_id; toast(`✓ 거래처 ‘${p.name}’을(를) 등록했습니다 (${p.party_id})`);
 });

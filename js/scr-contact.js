@@ -1,8 +1,8 @@
-// HFC scr-contact.js v4.6.0 — STF-SCR-09 후보 상세 · 접촉·현행 프로젝트 (candidate-detail.html 의 "접촉·현행 프로젝트" 탭)
+// HFC scr-contact.js v5.2.0 — STF-SCR-09 후보 상세 · 접촉·현행 프로젝트 (candidate-detail.html 의 "접촉·현행 프로젝트" 탭)
 // 근거: 프로그램 설계서 §13(SCR-09). 사용 탭: S26(접촉 이력 추가·수정·삭제), S25(투입·현행 프로젝트 추가·수정, 삭제 없음), S27·S03(읽기만), S23(이력서 "진행 중" 참고 표시)
 // 정한 것(2026-10-15):
 //   · 현행 프로젝트의 시작·종료는 월(YYYY-MM)로 받는다. 일까지 쓰면 월로 자른다(설계서 "월로 자름"). 종료 월은 필수.
-//   · 고객사 선택지 = 거래처 중 역할에 '고객'·'최종 고객사'가 있는 곳, 경유 업체 선택지 = '서치업체'·'중개업자'·'인력업체'·'경로'. 선택하면 이름을 자동으로 채운다.
+//   · 고객사 선택지 = 거래처 중 구분에 '최종 고객'·'계약 창구'가 있는 곳, 경유 업체 선택지 = '매입처'·'통로 회사'·'경로'(v5.2.0 구분 이름). 선택하면 이름을 자동으로 채운다.
 //   · "같은 프로젝트" = 고객사 이름·프로젝트명이 공백·(주) 제거 후 같음.
 //   · S03 프로젝트 목록은 HFC 투입을 고를 때만 읽고, 읽지 못해도 이 탭은 그대로 쓴다(프로젝트 연결만 못 함).
 //   · 접촉 저장은 ID를 미리 받아 S25→S26 순서로 쓴다. 한쪽이 실패하면 그 사실을 알리고 새로 읽는다.
@@ -10,7 +10,7 @@
 // 의존: scr-cand-detail.js(D·P·V·PID·PM·ASOF·mine·fld·sel·say·save·reload·render·ACT), cmn-sheet.js, hr-ui.js
 let touch={editCur:false,editContact:'',notice:'',s03:null,s03Fail:false};
 const T_TYPES=['통화','문자','메일','미팅','기타'], T_DIR=['발신','수신'], T_CONF=['확정','예정','불확실'], T_SRC=['본인','서치업체','지인·기타'], T_KIND=['HFC 투입','외부 투입'];
-const CLIENT_ROLES=['고객','최종 고객사'], VIA_ROLES=['서치업체','중개업자','인력업체','경로'];
+const CLIENT_ROLES=['최종 고객','계약 창구'], VIA_ROLES=['매입처','통로 회사','경로'];
 const tNorm=s=>String(s||'').replace(/\s|\(주\)|㈜/g,'').toLowerCase();
 const tYm=s=>{ const t=String(s||'').trim(); const m=/^(\d{4})-(0[1-9]|1[0-2])(-\d{2})?$/.exec(t); return m?`${m[1]}-${m[2]}`:null; };
 const progressRow=()=>mine('S25').filter(a=>String(a.status??'').trim()==='진행').sort((p,q)=>String(q.created_at||'').localeCompare(String(p.created_at||'')))[0]||null;

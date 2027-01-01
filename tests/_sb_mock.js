@@ -38,6 +38,7 @@ function newState(){
        app_role:[{role_code:'ADMIN',role_name:'관리자',is_system:true,is_active:true,sort:1},{role_code:'SALES',role_name:'영업',is_system:false,is_active:true,sort:2},{role_code:'HR',role_name:'인사',is_system:false,is_active:true,sort:3},{role_code:'MGMT',role_name:'경영지원',is_system:false,is_active:true,sort:4}],
        app_setting:[{setting_key:'lock_minutes',setting_value:'10',updated_at:''},{setting_key:'close.tax_offset',setting_value:'2',updated_at:''},{setting_key:'close.fin_offset',setting_value:'7',updated_at:''},{setting_key:'close.start_ym',setting_value:'2026-12',updated_at:''},{setting_key:'backup_last_at',setting_value:'',updated_at:''},{setting_key:'backup_last_result',setting_value:'',updated_at:''},
                     {setting_key:'sales_source',setting_value:'sheet',updated_at:''},{setting_key:'sales_migrate_last',setting_value:'',updated_at:''},{setting_key:'sales_compare_last',setting_value:'',updated_at:''},
+                    ...SCHM.STD_KEYS.map(([k,v])=>({setting_key:'std.'+k,setting_value:v,updated_at:''})),   // v5.2.0 수주 기준(db/014)
                     {setting_key:'sales_cutover_last',setting_value:'',updated_at:''},{setting_key:'hr_source',setting_value:'sheet',updated_at:''},{setting_key:'hr_migrate_last',setting_value:'',updated_at:''},{setting_key:'hr_compare_last',setting_value:'',updated_at:''},{setting_key:'hr_cutover_last',setting_value:'',updated_at:''},{setting_key:'fin_source',setting_value:'sheet',updated_at:''},{setting_key:'fin_migrate_last',setting_value:'',updated_at:''},{setting_key:'fin_compare_last',setting_value:'',updated_at:''},{setting_key:'fin_cutover_last',setting_value:'',updated_at:''},...SCHM.HR_SETTING_KEYS.map(k=>({setting_key:'hr.'+k,setting_value:'',updated_at:''})),...['mm_round_digit','mm_mode','cut_unit','cut_mode','lab_ins_ei_rate','lab_ins_ia_rate','lab_ins_expense','lab_ins_min'].map(k=>({setting_key:'calc.'+k,setting_value:'',updated_at:''}))],   // v4.4.0 db/007   // v4.3.0 db/006
        sales_pipeline:[],sales_project:[],sales_estimate:[],sales_history:[],sales_grade_rate:[],sales_followup:[],
        ...Object.fromEntries(HMM.HM_KEYS.map(k=>[HMM.hmTable(k),[]])),   // v4.5.0 db/008 인력 표 19개
@@ -54,7 +55,8 @@ function newState(){
 // 표의 열 순서(모의): 행이 있으면 첫 행의 키, 없으면 알려진 열
 const BK_COLS={app_audit_log:['log_id','logged_at','actor_id','actor_name','action','target','before_value','after_value'],
   // v4.3.0 영업 표(db/006)의 열 — 행이 없을 때 백업 탭의 열 이름 줄에 쓴다
-  sales_pipeline:['pipeline_id','opportunity','client','end_client','probability','contract_amount','expected_start','expected_end','payment_cycle','status','memo','created_at','biz_type','updated_at','updated_by'],
+  sales_pipeline:['pipeline_id','opportunity','client','end_client','probability','contract_amount','expected_start','expected_end','payment_cycle','status','memo','created_at','biz_type','updated_at','updated_by','route_party_id','industry','is_preinvest'],   // v5.2.0 끝 3칸(db/014)
+ 
   sales_project:['project_id','project_name','client','end_client','contract_amount','start_date','end_date','status','payment_terms','pipeline_id','memo','updated_at','updated_by'],
   sales_estimate:['estimate_id','pipeline_id','comp_type','item_name','grade','grade_set_id','qty','unit_price','buy_price','amount','mm','start_date','end_date','memo','created_at','mm_round','cut_unit','cut_mode','buy_mm_round','buy_cut_unit','buy_cut_mode','mm_mode','buy_mm_mode','updated_at','updated_by'],
   sales_history:['hist_id','changed_at','pipeline_id','target','old_value','new_value','reason','source'],
@@ -157,6 +159,9 @@ async function handleRoute(route,S){
     const r=hrMigrateRpc(S,p.slice(13),body||{},row,role); if(r.error) await J(route,400,{code:'P0001',message:r.error}); else await J(route,200,r.data); return true; }
   if(p.startsWith('/rest/v1/rpc/hr_')){   // v4.6.0: 인력 저장 · 전환 · 승격 함수(db/008 · db/009)의 간이 모의 — 실제 SQL 은 tests/db_hr.mjs · db_hr_cutover.mjs 가 PostgreSQL 엔진에서 확인한다
     const r=hrRpc(S,p.slice(13),body||{},row,role);
+    if(r.error) await J(route,r.status||400,{code:r.code||'P0001',message:r.error}); else await J(route,200,r.data); return true; }
+  if(CLASS_RPC.has(p.slice(13))&&p.startsWith('/rest/v1/rpc/')){   // v5.2.0: 통로 회사 · 업종 · 수주 기준(db/014)의 간이 모의 — 실제 SQL 은 tests/db_class.mjs
+    const r=classRpc(S,p.slice(13),body||{},row,role);
     if(r.error) await J(route,r.status||400,{code:r.code||'P0001',message:r.error}); else await J(route,200,r.data); return true; }
   if(p.startsWith('/rest/v1/rpc/sales_')){   // v4.4.0: 영업 저장 함수(db/006 · db/007)의 간이 모의 — 실제 SQL 은 tests/db_sales.mjs · db_cutover.mjs 가 PostgreSQL 엔진에서 확인한다
     const r=salesRpc(S,p.slice(13),body||{},row,role);
@@ -327,7 +332,7 @@ function hrRpc(S,name,a,who,role){
       if(!Array.isArray(a.p_rows)) return E('저장할 코드가 없습니다.'); const ids=new Set();
       const next=a.p_rows.map((e,i)=>{ if(!e.code_id||!String(e.setting_key||'').trim()) throw E('코드 번호와 이름이 있어야 합니다.'); if(!['role','industry','project_type','fail_reason'].includes(e.category)) throw E('인력 코드가 아닌 분류입니다: '+(e.category||''));
         if(ids.has(e.code_id)) throw E('같은 코드 번호가 두 번 있습니다: '+e.code_id); ids.add(e.code_id); const old=S.t.hr_code.find(c=>c.code_id===e.code_id);
-        const o={code_id:e.code_id,category:e.category,setting_key:String(e.setting_key).trim(),setting_value:e.setting_value||null,description:e.description||null,is_active:String(e.is_active||'Y').toUpperCase()==='N'?'N':'Y',sort:i+1};
+        const o={code_id:e.code_id,category:e.category,setting_key:String(e.setting_key).trim(),setting_value:e.setting_value||null,description:e.description||null,is_active:String(e.is_active||'Y').toUpperCase()==='N'?'N':'Y',sort:i+1,sector:Object.prototype.hasOwnProperty.call(e,'sector')?(e.sector||null):((old&&old.sector)||null)};
         o.updated_at=old&&old.setting_key===o.setting_key&&old.is_active===o.is_active?old.updated_at:today(); return o; });
       S.t.hr_code=next; return {data:next.length};
     }
@@ -339,15 +344,16 @@ function hrRpc(S,name,a,who,role){
       const rq=S.t.hr_request.find(x=>x.request_id===a.p_request_id); if(!rq) return E('대상 행을 찾을 수 없습니다. 다시 불러와 주세요.','PT404');
       if(String(rq.updated_at??'')!==String(a.p_base??'')) return E('다른 사용자가 먼저 수정했습니다.','PT409');
       if(rq.pipeline_id) return E('이미 사업기회와 연결된 의뢰입니다.');
-      let pid=String(a.p_pipeline_id||'').trim(), created=false;
+      let pid=String(a.p_pipeline_id||'').trim(), created=false, filled=!String(a.p_pipeline_id||'').trim()&&!!rq.requester_party_id;
       if(pid){ if(!S.t.sales_pipeline.some(p=>p.pipeline_id===pid)) return E('사업기회를 찾지 못했습니다: '+pid);
-        if(S.t.hr_request.some(x=>x.pipeline_id===pid&&x.request_id!==a.p_request_id)) return E('그 사업기회는 방금 다른 의뢰에 연결되었습니다. 다시 선택해 주세요.'); }
-      else{ const e=a.p_row||{}; if(!String(e.opportunity||'').trim()) return E('사업기회 이름을 입력해 주세요.');
+        if(S.t.hr_request.some(x=>x.pipeline_id===pid&&x.request_id!==a.p_request_id)) return E('그 사업기회는 방금 다른 의뢰에 연결되었습니다. 다시 선택해 주세요.');
+        const o=S.t.sales_pipeline.find(p=>p.pipeline_id===pid); if(!o.route_party_id&&rq.requester_party_id){ o.route_party_id=rq.requester_party_id; filled=true; } }
+      else{ const e=a.p_row||{}; const bad=clsBad(S,e); if(bad) return E(bad); if(!String(e.opportunity||'').trim()) return E('사업기회 이름을 입력해 주세요.');
         pid='PL-'+year+'-'+String(S.t.sales_pipeline.reduce((m,p)=>Math.max(m,tail(p.pipeline_id)),0)+1).padStart(3,'0'); const now=new Date(Date.now()+(S.seq++)).toISOString();
-        S.t.sales_pipeline.push({pipeline_id:pid,opportunity:String(e.opportunity).trim(),client:e.client||'',end_client:e.end_client||'',probability:0,contract_amount:0,expected_start:e.expected_start||null,expected_end:e.expected_end||null,payment_cycle:'',status:'기회',memo:'의뢰 '+a.p_request_id+' 에서 승격',created_at:today(),biz_type:'인력공급',updated_at:now,updated_by:who.user_name});
+        S.t.sales_pipeline.push({pipeline_id:pid,opportunity:String(e.opportunity).trim(),client:e.client||'',end_client:e.end_client||'',probability:0,contract_amount:0,expected_start:e.expected_start||null,expected_end:e.expected_end||null,payment_cycle:'',status:'기회',memo:'의뢰 '+a.p_request_id+' 에서 승격',created_at:today(),biz_type:'인력공급',updated_at:now,updated_by:who.user_name,route_party_id:rq.requester_party_id||null,industry:e.industry||null,is_preinvest:null});
         S.t.sales_history.push({hist_id:'H-'+String(S.t.sales_history.reduce((m,h)=>Math.max(m,tail(h.hist_id)),0)+1).padStart(4,'0'),changed_at:today()+' 10:00',pipeline_id:pid,target:'사업기회',old_value:'',new_value:'등록',reason:'의뢰 '+a.p_request_id+' 에서 승격',source:'request'});
         created=true; }
-      rq.pipeline_id=pid; rq.updated_at=stamp(rq.updated_at); return {data:{pipeline_id:pid,created,updated_at:rq.updated_at}};
+      rq.pipeline_id=pid; rq.updated_at=stamp(rq.updated_at); return {data:{pipeline_id:pid,created,updated_at:rq.updated_at,route_filled:filled}};
     }
     if(name==='hr_promote_est_info'){ if(!canV) return E('인력 화면의 보기 권한이 없습니다.','PT403');
       const rq=S.t.hr_request.find(x=>x.request_id===a.p_request_id); if(!rq||!rq.pipeline_id) return E('사업기회와 연결되지 않은 의뢰입니다.');
@@ -565,6 +571,31 @@ function hrCutoverFromSheets(S,sheets){
   S.t.app_screen.filter(x=>SCHM.HR_DB_SCREENS.includes(x.screen_code)).forEach(x=>{ x.data_source='db'; });
   s10rows.forEach(r=>{ if(String(r.category||'')==='hr_setting'&&SCHM.HR_SETTING_KEYS.includes(r.setting_key)) set('hr.'+r.setting_key).setting_value=String(r.setting_value??''); });
 }
+// ── v5.2.0 통로 회사 · 업종 · 선투자(db/014)의 간이 모의 ── 실제 SQL 의 동작은 tests/db_class.mjs 가, 화면과 DB 의 연결은 tests/dom_class.mjs 가 확인한다.
+const CLS_COLS=['route_party_id','industry','is_preinvest'];
+// 받은 내용에 없는 칸은 기존 값을 유지하고, 빈 값은 null 로 둔다.
+function clsKeep(S,o,e){ const cur=S.t.sales_pipeline.find(r=>r.pipeline_id===o.pipeline_id); CLS_COLS.forEach(c=>{ o[c]=Object.prototype.hasOwnProperty.call(e,c)?(e[c]||null):(cur?cur[c]??null:null); }); return o; }
+function clsBad(S,e){ if(e.route_party_id&&!S.t.hr_party.some(p=>p.party_id===e.route_party_id)) return '통로 회사를 거래처에서 찾지 못했습니다: '+e.route_party_id; if(e.industry&&!S.t.hr_code.some(c=>c.code_id===e.industry&&c.category==='industry')) return '업종 코드를 찾지 못했습니다: '+e.industry; return ''; }
+const CLASS_RPC=new Set(['sales_party_list','sales_route_add','industry_add','sales_classify_save','party_route_counts','std_save']);
+function classRpc(S,name,a,who,role){
+  if(!who||!role) return {error:'permission denied for function '+name,code:'42501',status:403};
+  const admin=role==='ADMIN', lv=g=>admin?'E':((S.t.app_role_perm.find(x=>x.role_code===role&&x.group_code===g)||{}).perm_level||'N'), E=(error,code)=>({error,code:code||'P0001',status:code==='PT403'?403:code==='PT409'?409:400});
+  const now=()=>new Date(Date.now()+(S.seq++)).toISOString(), norm=x=>String(x||'').toLowerCase().replace(/\s+/g,'').replace(/\(주\)|（주）|㈜|주식회사/g,''), tail=id=>{ const m=String(id||'').match(/(\d+)$/); return m?parseInt(m[1],10):0; };
+  if(S.rpcFail&&S.rpcFail[name]) return {error:S.rpcFail[name]};
+  if(name==='sales_party_list'){ if(!['G-SALES','G-FIN','G-DASH'].some(g=>lv(g)!=='N')) return E('영업 화면의 보기 권한이 없습니다.','PT403'); return {data:S.t.hr_party.map(p=>({party_id:p.party_id,name:p.name,roles:p.roles,rate_band:p.rate_band||null,is_active:p.is_active||'Y'}))}; }
+  if(name==='party_route_counts'){ if(lv('G-HR')==='N') return E('인력 화면의 보기 권한이 없습니다.','PT403'); const m={}; S.t.sales_pipeline.forEach(o=>{ if(o.route_party_id) m[o.route_party_id]=(m[o.route_party_id]||0)+1; }); return {data:m}; }
+  const addRoute=(nm,band)=>{ const c=S.t.hr_party.find(p=>norm(p.name)===norm(nm)||String(p.aliases||'').split(',').some(x=>x.trim()&&norm(x)===norm(nm))); if(c) return {party_id:c.party_id,name:c.name,roles:c.roles,rate_band:c.rate_band||null,is_active:c.is_active||'Y',existed:true};
+    const id='PTY-'+String(S.t.hr_party.reduce((m,p)=>Math.max(m,tail(p.party_id)),0)+1).padStart(3,'0'), o=Object.fromEntries(SCHM.HEADERS.S27.map(h=>[h,null])); Object.assign(o,{party_id:id,name:String(nm).trim(),roles:'통로 회사',rate_band:band||null,is_active:'Y',created_at:now().slice(0,10),updated_at:now().slice(0,19).replace('T',' ')}); S.t.hr_party.push(o); return {party_id:id,name:o.name,roles:o.roles,rate_band:o.rate_band,is_active:'Y',existed:false}; };
+  if(name==='sales_route_add'){ if(lv('G-SALES')!=='E') return E('영업 화면의 수정 권한이 없습니다.','PT403'); if(!norm(a.p_name)) return E('거래처 이름을 입력해 주세요.'); return {data:addRoute(a.p_name,a.p_band)}; }
+  if(name==='industry_add'){ if(lv('G-SALES')!=='E'&&lv('G-HR')!=='E') return E('업종을 등록할 권한이 없습니다.','PT403'); if(!SCHM.ST.SECTORS.includes(a.p_sector)) return E('분야를 선택해 주세요.');
+    const c=S.t.hr_code.find(x=>x.category==='industry'&&norm(x.setting_key)===norm(a.p_name)); if(c) return {data:{code_id:c.code_id,name:c.setting_key,sector:c.sector||null,existed:true,is_active:c.is_active||'Y'}};
+    const id='IN-'+String(S.t.hr_code.filter(x=>/^IN-\d+$/.test(x.code_id)).reduce((m,x)=>Math.max(m,tail(x.code_id)),0)+1).padStart(3,'0'); S.t.hr_code.push({code_id:id,category:'industry',setting_key:String(a.p_name).trim(),setting_value:null,description:null,updated_at:now().slice(0,10),is_active:'Y',sort:S.t.hr_code.length+1,sector:a.p_sector}); return {data:{code_id:id,name:String(a.p_name).trim(),sector:a.p_sector,existed:false,is_active:'Y'}}; }
+  if(name==='sales_classify_save'){ if(lv('G-SALES')!=='E') return E('영업 화면의 수정 권한이 없습니다.','PT403'); const rows=a.p_rows||[]; if(!rows.length) return E('저장할 내용이 없습니다.');
+    for(const e of rows){ const cur=S.t.sales_pipeline.find(r=>r.pipeline_id===e.pipeline_id); if(!cur) return E('사업기회를 찾지 못했습니다: '+e.pipeline_id); if(!e.expected||cur.updated_at!==e.expected) return E(e.pipeline_id+' 을(를) 다른 사용자가 먼저 저장했습니다(변경자: '+cur.updated_by+'). 저장하지 않았습니다. 다시 불러온 뒤 저장해 주세요.','PT409'); const b=clsBad(S,e); if(b) return E(b); }
+    let saved=0,np=0; rows.forEach(e=>{ const cur=S.t.sales_pipeline.find(r=>r.pipeline_id===e.pipeline_id), old=JSON.stringify(CLS_COLS.map(c=>cur[c]||null)); if(e.route_name){ const p=addRoute(e.route_name); cur.route_party_id=p.party_id; if(!p.existed) np++; } CLS_COLS.forEach(c=>{ if(Object.prototype.hasOwnProperty.call(e,c)) cur[c]=e[c]||null; }); if(JSON.stringify(CLS_COLS.map(c=>cur[c]||null))!==old){ saved++; cur.updated_at=now(); cur.updated_by=who.user_name; } }); return {data:{saved,new_parties:np}}; }
+  if(name==='std_save'){ if(!admin) return E('관리자만 실행할 수 있습니다.','PT403'); const p=a.p||{}; if(Number(p.band_consulting)<=Number(p.band_finance)) return E('컨설팅펌 단가대의 시작 금액은 금융 단가대보다 커야 합니다.'); SCHM.STD_KEYS.forEach(([k])=>{ S.t.app_setting.find(x=>x.setting_key==='std.'+k).setting_value=String(p[k]??''); }); return {data:p}; }
+  return {error:'모의에 없는 함수 '+name};
+}
 // ── 영업 저장 함수의 간이 모의(v4.4.0) ──
 function salesRpc(S,name,a,who,role){
   if(!who||!role) return {error:'permission denied for function '+name,code:'42501',status:403};
@@ -593,7 +624,8 @@ function salesRpc(S,name,a,who,role){
       else{ const cur=S.t.sales_pipeline.find(r=>r.pipeline_id===e.pipeline_id); if(!cur) return {error:'사업기회를 찾지 못했습니다: '+e.pipeline_id};
         if(!a.p_expected||cur.updated_at!==a.p_expected) return {error:`다른 사용자가 먼저 저장했습니다. (변경자: ${cur.updated_by}, 일시: ${kst(cur.updated_at)}) 새로 고침한 뒤 다시 저장해 주세요.`,code:'PT409',status:409}; }
       if(!MG_STATUS.includes(e.status)) return {error:'new row for relation "sales_pipeline" violates check constraint "sales_pipeline_status_check"',code:'23514'};
-      const o=touch(conv('S01',e)); const i=S.t.sales_pipeline.findIndex(r=>r.pipeline_id===o.pipeline_id); if(i>=0) S.t.sales_pipeline[i]=o; else S.t.sales_pipeline.push(o);
+      const bad=clsBad(S,e); if(bad) return {error:bad};
+      const o=clsKeep(S,touch(conv('S01',e)),e); const i=S.t.sales_pipeline.findIndex(r=>r.pipeline_id===o.pipeline_id); if(i>=0) S.t.sales_pipeline[i]=o; else S.t.sales_pipeline.push(o);
       if(['확정','수주','계약','종료'].includes(e.status)){
         let pj=S.t.sales_project.filter(r=>r.pipeline_id===o.pipeline_id).sort((x,y)=>x.project_id<y.project_id?-1:1)[0];
         if(pj){ Object.assign(pj,{project_name:o.opportunity,client:o.client,end_client:o.end_client,contract_amount:o.contract_amount,start_date:o.expected_start,end_date:o.expected_end,status:e.status,payment_terms:o.payment_cycle}); touch(pj); prjId=pj.project_id; }
@@ -692,4 +724,4 @@ function initScript(S,who){
   const me={user_id:r.user_id,login_id:r.login_id,user_name:r.user_name,role_code:r.role_code,is_active:r.is_active,must_change_pw:r.must_change_pw,role_name:rn,lock_minutes:10,perms:permsOf(S,r.role_code)};
   return `try{if(!sessionStorage.getItem('hfc_test_init')){sessionStorage.setItem('hfc_test_init','1');sessionStorage.setItem('hfc_me',${JSON.stringify(JSON.stringify(me))});sessionStorage.setItem('hfc_sb',${JSON.stringify(JSON.stringify(session(a)))});}}catch(e){}`;
 }
-module.exports={closeRpc,closeInfoOf,SB_TEST_URL,UID,newState,handleRoute,initScript,umdPath,fakeAdmin,fnHandle,permsOf,bkDeps,cutoverFromSheets,salesRpc,hrRpc,hrCutoverFromSheets,finRpc,finCutoverFromSheets};
+module.exports={classRpc,closeRpc,closeInfoOf,SB_TEST_URL,UID,newState,handleRoute,initScript,umdPath,fakeAdmin,fnHandle,permsOf,bkDeps,cutoverFromSheets,salesRpc,hrRpc,hrCutoverFromSheets,finRpc,finCutoverFromSheets};

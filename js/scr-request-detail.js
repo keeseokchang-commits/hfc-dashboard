@@ -1,4 +1,4 @@
-// HFC scr-request-detail.js v4.6.0 — STF-SCR-02 의뢰 상세 (개발 단계 ①: 영역 ①②③④⑦ + 실패·취소)
+// HFC scr-request-detail.js v5.2.0 — STF-SCR-02 의뢰 상세 (개발 단계 ①: 영역 ①②③④⑦ + 실패·취소)
 // 근거: 프로그램 설계서 §5(SCR-02). 한 의뢰를 접수 → 요청 라인 → 서치업체 발송 → 회신 관리 순서로 처리한다.
 // 사업기회 승격·견적에 반영은 js/scr-request-promote.js (v2.9.111)
 // 의존: schema.js, common.js, cmn-sheet.js, cmn-derive.js, cmn-msg.js, hr-ui.js
@@ -108,7 +108,7 @@ function fillPartySelects(reqId,clientId){
   const act=D.S27.filter(partyActive).slice().sort((a,b)=>String(a.name).localeCompare(String(b.name),'ko'));
   const withCur=(list,id)=>id&&!list.some(p=>p.party_id===id)&&D.S27.some(p=>p.party_id===id)?[...list,D.S27.find(p=>p.party_id===id)]:list;
   hrQ('fRequester').innerHTML=optList(withCur(act,reqId).map(p=>({v:p.party_id,t:p.name})),reqId,'선택');
-  const cl=act.filter(p=>hrSplit(p.roles).some(r=>r==='최종 고객사'||r==='고객'));
+  const cl=act.filter(p=>hrSplit(p.roles).some(r=>r==='최종 고객'||r==='계약 창구'));
   hrQ('fClientParty').innerHTML=optList(withCur(cl,clientId).map(p=>({v:p.party_id,t:p.name})),clientId,'연결 안 함');
   hqAddNewOption(hrQ('fRequester'),'+ 새 거래처 등록…'); hqAddNewOption(hrQ('fClientParty'),'+ 새 거래처 등록…');
   hrQ('fRequester').dataset.prev=reqId; hrQ('fClientParty').dataset.prev=clientId;
@@ -123,7 +123,7 @@ async function pickNewParty(sel,roles){
 }
 document.addEventListener('change',ev=>{
   const t=ev.target;
-  if(t.id==='fRequester'||t.id==='fClientParty'){ if(t.value===HQ_NEW) pickNewParty(t,t.id==='fRequester'?['고객']:['최종 고객사']); else t.dataset.prev=t.value; return; }
+  if(t.id==='fRequester'||t.id==='fClientParty'){ if(t.value===HQ_NEW) pickNewParty(t,t.id==='fRequester'?['통로 회사']:['최종 고객']); else t.dataset.prev=t.value; return; }
   if(t.matches&&t.matches('.lc-ind,.lc-pt')){ if(t.value===HQ_NEW) pickNewCode(t,t.matches('.lc-ind')?'industry':'project_type'); else t.dataset.prev=t.value; }
 });
 // 업종·프로젝트 유형 선택 목록의 「+ 새로 등록」 — 모든 라인 카드의 같은 목록에 새 항목을 넣고, 누른 카드에서 바로 선택한다
@@ -244,7 +244,7 @@ function lineCard(l){
     </div>
     <div class="hr-rate-pair" style="margin-top:8px">
       <div class="hr-field"><label>판매 단가 (만원/월) · 요청자 제시</label><input class="hr-input num hr-amt lc-sell" inputmode="decimal" value="${hrEsc(hrFmtMan(L.rate_sell))}"${dis}></div>
-      <div class="hr-field"><label>매입 목표 단가 (만원/월) · 서치업체 제시</label><input class="hr-input num hr-amt lc-buy" inputmode="decimal" value="${hrEsc(hrFmtMan(L.rate_buy_target))}"${dis}></div>
+      <div class="hr-field"><label>매입 목표 단가 (만원/월) · 매입처 제시</label><input class="hr-input num hr-amt lc-buy" inputmode="decimal" value="${hrEsc(hrFmtMan(L.rate_buy_target))}"${dis}></div>
     </div>
     <div class="hr-err lc-err-rate"></div>
     <div style="margin-top:6px" class="hr-sub">마진 <b class="lc-margin">${hrEsc(marginText(L.rate_sell,L.rate_buy_target))}</b> 만원/월 (판매 − 매입 목표, 저장하지 않음)</div>
@@ -334,7 +334,7 @@ document.addEventListener('input',ev=>{
 });
 
 // ── ③ 서치업체 발송 ─────────────────────────────────────────────────────────
-function searchParties(){ return D.S27.filter(p=>partyActive(p)&&hrSplit(p.roles).includes('서치업체')).sort((a,b)=>String(a.name).localeCompare(String(b.name),'ko')); }
+function searchParties(){ return D.S27.filter(p=>partyActive(p)&&hrSplit(p.roles).includes('매입처')).sort((a,b)=>String(a.name).localeCompare(String(b.name),'ko')); }
 const dayPlus=(ymd,n)=>new Date(Date.parse(ymd)+n*86400000).toISOString().slice(0,10);
 const LAST_SP_KEY='hfc_last_search_parties';
 function lastSp(){ try{ return JSON.parse(localStorage.getItem(LAST_SP_KEY)||'[]'); }catch(e){ return []; } }
@@ -345,8 +345,8 @@ function renderSend(){
   const live=LINES.filter(l=>!cmnYes(l.is_cancelled)); const sps=searchParties();
   if(!live.length){ box.innerHTML='<div class="hr-empty">요청 라인을 먼저 추가해 주세요.</div>'; return; }
   if(DER&&DER.closed){ box.innerHTML=`<div class="hr-notice warn">${hrEsc(DER.status)}로 처리된 의뢰입니다. 새로 발송하려면 먼저 “진행으로 되돌리기”를 누르세요.</div>`; return; }
-  const partyChips=sps.length?sps.map(p=>`<span class="hr-chip${selParties.has(p.party_id)?' on':''}" data-sp="${hrEsc(p.party_id)}">${hrEsc(p.name)} <span class="hr-sub">${hrEsc(p.party_id)}</span></span>`).join(''):'<span class="hr-help">서치업체 역할의 거래처가 없습니다. <a href="party.html">거래처 관리</a>에서 먼저 등록하세요.</span>';
-  const partyChipsAll=partyChips+'<span class="hr-chip hr-chip-add" data-newsp="1">+ 새 서치업체</span>';
+  const partyChips=sps.length?sps.map(p=>`<span class="hr-chip${selParties.has(p.party_id)?' on':''}" data-sp="${hrEsc(p.party_id)}">${hrEsc(p.name)} <span class="hr-sub">${hrEsc(p.party_id)}</span></span>`).join(''):'<span class="hr-help">매입처로 구분한 거래처가 없습니다. <a href="party.html">거래처 관리</a>에서 먼저 등록하세요.</span>';
+  const partyChipsAll=partyChips+'<span class="hr-chip hr-chip-add" data-newsp="1">+ 새 매입처</span>';
   const lineChips=live.map(l=>`<span class="hr-chip${selLines.has(l.line_id)?' on':''}" data-sl="${hrEsc(l.line_id)}">${hrEsc(lineLabel(l))}</span>`).join('');
   const blank=(DER&&DER.orderCount)?'':'';
   box.innerHTML=`<div class="hr-lbl hr-req">발송할 업체 (여러 곳 선택)</div><div class="hr-chips" id="spChips" style="margin:4px 0">${partyChipsAll}</div><div class="hr-err" id="spErr"></div>
@@ -365,9 +365,9 @@ document.addEventListener('click',ev=>{
   const cp=ev.target.closest('[data-copy]'); if(cp){ hrBusy(cp,()=>copyAndRecord(parseInt(cp.dataset.copy,10),cp)); }
 });
 async function pickNewSearch(){
-  const p=await hqNewParty({roles:['서치업체']}); if(!p) return;
+  const p=await hqNewParty({roles:['매입처']}); if(!p) return;
   D.S27.push(p); selParties.add(p.party_id); const due=hrQ('sDue').value, sent=hrQ('sSent').value;
-  renderSend(); hrQ('sDue').value=due; hrQ('sSent').value=sent; toast(`✓ 서치업체 ‘${p.name}’을(를) 등록했습니다 (${p.party_id})`);
+  renderSend(); hrQ('sDue').value=due; hrQ('sSent').value=sent; toast(`✓ 매입처 ‘${p.name}’을(를) 등록했습니다 (${p.party_id})`);
 }
 function sendInput(){
   ['spErr','slErr','sDueErr','sendMsg'].forEach(i=>hrQ(i).textContent='');
@@ -442,7 +442,7 @@ async function saveSend(){
 // ── ④ 발송 내역·회신 관리 ───────────────────────────────────────────────────
 function renderOrders(){
   const box=hrQ('orderBox'); if(!REQ){ box.innerHTML=needSaved(); return; }
-  if(!ORDERS.length){ box.innerHTML='<div class="hr-empty">아직 발송한 서치업체가 없습니다.</div>'; return; }
+  if(!ORDERS.length){ box.innerHTML='<div class="hr-empty">아직 발송한 매입처가 없습니다.</div>'; return; }
   const pm=hrMap(D.S27,'party_id'), lm=hrMap(D.S33,'line_id'); const closed=DER&&DER.closed; const today=hrToday();
   box.innerHTML=ORDERS.map(o=>{
     const d=cmnReplyDelay(o,REQ,today); const l=lm.get(o.line_id);

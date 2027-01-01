@@ -1,4 +1,4 @@
-// HFC scr-request.js v2.9.76 — STF-SCR-01 의뢰 대장
+// HFC scr-request.js v5.2.0 — STF-SCR-01 의뢰 대장
 // 근거: 프로그램 설계서 §4(SCR-01). 인력 의뢰 건을 한 화면에서 보고, 부족한 건과 조치가 필요한 건을 바로 찾게 한다. 읽기 전용(등록·수정은 의뢰 상세에서).
 // 의존: schema.js, common.js, cmn-sheet.js, cmn-derive.js(상태·충원·지연), cmn-alert.js(알림·연락처 유무), hr-ui.js
 const PAGE_SIZE=50;                     // 한 화면 표시 건수 (R5 확정) — 이후 "더 보기"
@@ -87,7 +87,7 @@ function clearFilters(){ ['fYear','fMonth','fStatus','fClient'].forEach(i=>hrQ(i
 function showMore(){ shown+=PAGE_SIZE; renderList(); }
 
 const COLS=[['id','의뢰 번호',110,''],['customer','고객사',110,''],['alias','프로젝트명',150,''],['roles','역할',110,''],['need','필요 인원',64,'r'],['filled','충원 인원',64,'r'],['short','부족 여부',84,''],
-  ['sell','판매 단가(만원/월)',96,'r'],['buy','매입 목표 단가(만원/월)',104,'r'],['received','의뢰일',92,''],['status','상태',84,''],['party','서치업체',200,'']];
+  ['sell','판매 단가(만원/월)',96,'r'],['buy','매입 목표 단가(만원/월)',104,'r'],['received','의뢰일',92,''],['status','상태',84,''],['party','매입처',200,'']];
 function cellOf(r,k){
   switch(k){
     case 'id': return hrEsc(r.id);

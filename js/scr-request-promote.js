@@ -1,4 +1,4 @@
-// HFC scr-request-promote.js v4.6.0 — STF-SCR-02 의뢰 상세: 사업기회 승격 · 견적에 반영 (개발 단계 ④-2, 사용자 승인 2026-10-21)
+// HFC scr-request-promote.js v5.2.0 — STF-SCR-02 의뢰 상세: 사업기회 승격 · 견적에 반영 (개발 단계 ④-2, 사용자 승인 2026-10-21)
 // 근거: 통합 설계서 v0.9 §3.3 불변식·§기존 시스템 연결(S01), §5.4 마진·재무 연결(S12).
 // 쓰는 곳: S32.pipeline_id(수정, CMN-01) · 사업기회(새 행 추가) · 견적(새 행 추가). 기존 사업기회·견적 행은 바꾸지 않는다.
 // v4.4.0(Phase 2 설계서 §5.2): 사업기회·견적은 DB 에 기록한다(번호는 DB 발급).
@@ -11,8 +11,10 @@
 //   · 기존 사업기회에 연결도 고를 수 있다(유사한 것을 위에 표시). 이미 다른 의뢰에 연결된 사업기회는 고를 수 없다.
 //   · 견적 반영: 선정·계약 단계 후보만, 새 행만 추가(같은 사업기회에 같은 이름의 인건비 행이 있으면 건너뜀). 기존 견적 행은 건드리지 않는다.
 //     단가 = 후보 단가, 없으면 요청 라인 단가. 두 단가 중 하나라도 없으면 건너뜀. 기간 = 의뢰 투입 시기 + 개월 수. 지급 형태는 세금계산서형(기본).
+// v5.2.0(활용·개선 설계안 v0.1 §4.4 · §4.5): ① 새 사업기회의 통로 회사는 요청자로 자동 입력한다(DB 함수가 기록). 계약 창구는 정해진 뒤 입력하도록 비워 두고, 업종을 함께 기록한다.
+//   ② 기존 사업기회에 연결은 인터뷰 전에도 할 수 있다(새로 만들기는 종전대로 인터뷰부터). 연결할 때 사업기회의 통로 회사가 비어 있으면 요청자로 채운다.
 // 의존: scr-request-detail.js(REQ·D·LINES·DER), scr-request-cands.js(PV·PV_DATA·pName), calc.js, cmn-sheet.js, hr-ui.js
-const PRM={opps:[],mode:'new',busy:false};
+const PRM={opps:[],mode:'new',busy:false,indCode:{}};
 const prmQ=id=>document.getElementById(id);
 const PRM_STAGES=['인터뷰','선정','계약'];
 const prmEsc=s=>hrEsc(String(s??''));
@@ -52,14 +54,14 @@ function renderPromote(){
   prmQ('promotePanel').style.display='none';
   if(!REQ){ bp.disabled=be.disabled=true; help.textContent='의뢰 정보를 먼저 저장해 주세요.'; return; }
   const closed=!!(DER&&DER.closed), st=DER?DER.status:'', pid=String(REQ.pipeline_id||'').trim();
-  bp.disabled=!(!closed&&!pid&&PRM_STAGES.includes(st));
+  bp.disabled=closed||!!pid;
   const ad=prmAdoptable();
   be.disabled=!(pid&&!closed&&ad.length);
-  bp.title=pid?'이미 사업기회와 연결된 의뢰입니다.':(closed?'종료된 의뢰입니다.':(bp.disabled?'후보가 인터뷰 단계에 들어가면 사용할 수 있습니다.':''));
+  bp.title=pid?'이미 사업기회와 연결된 의뢰입니다.':(closed?'종료된 의뢰입니다.':'');
   be.title=!pid?'사업기회 승격 후 사용할 수 있습니다.':(closed?'종료된 의뢰입니다.':(!ad.length?'선정·계약 단계의 후보가 있으면 사용할 수 있습니다.':''));
   if(pid) help.innerHTML=`사업기회 <b>${prmEsc(pid)}</b> 와 연결되어 있습니다. ${prmEstLink(pid,'견적 화면에서 보기')}${ad.length?'':' · 선정·계약 단계의 후보가 생기면 「견적에 반영」을 쓸 수 있습니다.'}`;
   else if(closed) help.textContent='종료(실패·취소)된 의뢰는 사업기회로 승격하지 않습니다.';
-  else if(!PRM_STAGES.includes(st)) help.textContent='사업기회 승격은 후보가 인터뷰 단계에 들어간 뒤에 할 수 있습니다.';
+  else if(!PRM_STAGES.includes(st)) help.textContent='이미 등록된 사업기회에는 지금 연결할 수 있습니다. 새 사업기회는 후보가 인터뷰 단계에 들어간 뒤에 만듭니다.';
   else help.textContent='후보가 인터뷰 단계에 들어갔습니다. 계약 가능성이 보이면 사업기회로 승격해 주세요(한 번만).';
 }
 function prmClose(){ prmQ('promotePanel').style.display='none'; }
@@ -68,35 +70,52 @@ function prmClose(){ prmQ('promotePanel').style.display='none'; }
 async function openPromote(){
   const box=prmQ('promotePanel'); box.style.display=''; box.innerHTML='<div class="hr-empty"><span class="spinner"></span></div>';
   let rows; try{ rows=await dbRpc('hr_promote_list',{}); }catch(e){ box.innerHTML=`<div class="hr-notice err">사업기회 목록을 읽지 못해 승격을 중단했습니다. ${prmEsc(dbErrText(e))} <button class="btn btn-secondary btn-sm" onclick="prmClose()">닫기</button></div>`; return; }
-  PRM.opps=(rows||[]).filter(o=>o.pipeline_id).map(o=>({pipeline_id:String(o.pipeline_id),opportunity:String(o.opportunity??''),client:String(o.client??''),end_client:String(o.end_client??''),status:String(o.status??'')})); PRM.mode='new';
+  PRM.opps=(rows||[]).filter(o=>o.pipeline_id).map(o=>({pipeline_id:String(o.pipeline_id),opportunity:String(o.opportunity??''),client:String(o.client??''),end_client:String(o.end_client??''),status:String(o.status??'')})); 
   const linked=new Set(D.S32.filter(r=>r.request_id!==REQ.request_id&&String(r.pipeline_id||'').trim()).map(r=>r.pipeline_id));
+  const canNew=PRM_STAGES.includes(DER?DER.status:''); PRM.mode=canNew?'new':'link';
+  const inds=await prmIndustries();
   const rq=prmRequesterName(), ec=prmEndClientName(), al=String(REQ.alias||'');
   const free=PRM.opps.filter(o=>!linked.has(o.pipeline_id));
   const sim=o=>(rq&&o.client===rq)||(ec&&(o.end_client===ec||String(o.opportunity||'').includes(ec)))||(al&&String(o.opportunity||'').includes(al));
   const opt=o=>`<option value="${prmEsc(o.pipeline_id)}">${prmEsc(o.pipeline_id)} · ${prmEsc(o.opportunity)} · ${prmEsc(o.client||'-')} · ${prmEsc(o.status||'-')}</option>`;
   const simL=free.filter(sim), other=free.filter(o=>!sim(o));
-  box.innerHTML=`<div class="hr-lbl">사업기회 승격 — 인터뷰 이후 한 번만 합니다</div>
-    <div class="hr-row" style="margin:8px 0"><label><input type="radio" name="prmMode" value="new" checked> 새 사업기회 만들기</label>
-      <label style="margin-left:14px"><input type="radio" name="prmMode" value="link"${free.length?'':' disabled'}> 기존 사업기회에 연결${free.length?'':' (연결할 수 있는 것이 없음)'}</label></div>
-    <div id="prmNew">
+  box.innerHTML=`<div class="hr-lbl">사업기회 승격 — 의뢰마다 한 번만 합니다</div>
+    <div class="hr-row" style="margin:8px 0"><label><input type="radio" name="prmMode" value="new"${canNew?' checked':' disabled'}> 새 사업기회 만들기${canNew?'':' (후보가 인터뷰 단계에 들어간 뒤 가능)'}</label>
+      <label style="margin-left:14px"><input type="radio" name="prmMode" value="link"${free.length?'':' disabled'}${canNew?'':' checked'}> 기존 사업기회에 연결${free.length?'':' (연결할 수 있는 것이 없음)'}</label></div>
+    <div id="prmNew"${canNew?'':' style="display:none"'}>
       <div class="hr-row">
         <div class="hr-field" style="min-width:220px"><label class="hr-req" for="prmName">사업기회 이름</label><input class="hr-input" id="prmName" value="${prmEsc(ec||al)}"><div class="hr-err" id="prmNameErr"></div></div>
-        <div class="hr-field"><label for="prmClient">고객(요청자)</label><input class="hr-input" id="prmClient" value="${prmEsc(rq)}"></div>
+        <div class="hr-field"><label for="prmRoute">통로 회사(요청자)</label><input class="hr-input" id="prmRoute" value="${prmEsc(rq||'요청자 미지정')}" disabled></div>
+        <div class="hr-field"><label for="prmClient">계약 창구</label><input class="hr-input" id="prmClient" placeholder="정해지면 입력"></div>
         <div class="hr-field"><label for="prmEndClient">최종 고객</label><input class="hr-input" id="prmEndClient" value="${prmEsc(ec)}"></div>
       </div>
       <div class="hr-row" style="margin-top:6px">
         <div class="hr-field fixed"><label for="prmStart">시작 예정</label><input class="hr-input" type="date" id="prmStart" value="${prmEsc(prmStart())}"></div>
         <div class="hr-field fixed"><label for="prmEnd">종료 예정</label><input class="hr-input" type="date" id="prmEnd" value="${prmEsc(prmEnd())}"></div>
+        <div class="hr-field fixed" style="min-width:180px"><label for="prmInd">업종</label><select class="hr-select" id="prmInd" data-prev="${prmEsc(inds.cur)}">${inds.html}</select></div>
       </div>
-      <div class="hr-help" style="margin-top:6px">계약금액은 비워 두고(계약 후 입력), 상태는 「기회」, 유형은 「인력공급」, 확도는 비워서 만듭니다. 이름은 고칠 수 있습니다.</div>
+      <div class="hr-help" style="margin-top:6px">통로 회사는 요청자로 자동 입력됩니다. 통로 회사와 계약하면 계약 창구에도 같은 이름을 적습니다. 계약금액은 비워 두고(계약 후 입력), 상태는 「기회」, 유형은 「인력공급」, 확도는 비워서 만듭니다. 이름은 고칠 수 있습니다.</div>
     </div>
-    <div id="prmLink" style="display:none"><div class="hr-field"><label for="prmSel">연결할 사업기회</label><select class="hr-select" id="prmSel">
+    <div id="prmLink"${canNew?' style="display:none"':''}><div class="hr-field"><label for="prmSel">연결할 사업기회</label><select class="hr-select" id="prmSel">
       ${simL.length?`<optgroup label="비슷한 사업기회">${simL.map(opt).join('')}</optgroup>`:''}${other.length?`<optgroup label="그 밖의 사업기회">${other.map(opt).join('')}</optgroup>`:''}</select></div>
-      <div class="hr-help" style="margin-top:6px">이미 다른 의뢰에 연결된 사업기회는 목록에 나오지 않습니다. 연결만 하고 사업기회 내용은 바꾸지 않습니다.</div></div>
-    <div class="hr-row" style="margin-top:10px"><button class="btn btn-primary btn-sm" id="prmDo" onclick="doPromote()">승격</button><button class="btn btn-secondary btn-sm" onclick="prmClose()">닫기</button></div>
-    <div class="hr-err" id="prmMsg" style="margin-top:6px"></div>`;
+      <div class="hr-help" style="margin-top:6px">이미 다른 의뢰에 연결된 사업기회는 목록에 나오지 않습니다. 사업기회의 통로 회사가 비어 있으면 요청자로 채우고, 그 밖의 내용은 바꾸지 않습니다.</div></div>
+    <div class="hr-row" style="margin-top:10px"><button class="btn btn-primary btn-sm" id="prmDo" onclick="doPromote()"${!canNew&&!free.length?' disabled':''}>승격</button><button class="btn btn-secondary btn-sm" onclick="prmClose()">닫기</button></div>
+    <div class="hr-err" id="prmMsg" style="margin-top:6px">${!canNew&&!free.length?'연결할 수 있는 사업기회가 없습니다. 후보가 인터뷰 단계에 들어가면 새로 만들 수 있습니다.':''}</div>`;
   box.querySelectorAll('input[name=prmMode]').forEach(r=>r.addEventListener('change',()=>{ PRM.mode=r.value; prmQ('prmNew').style.display=r.value==='new'?'':'none'; prmQ('prmLink').style.display=r.value==='link'?'':'none'; }));
 }
+// 업종 선택지: 요청 라인의 업종이 하나로 모이면 미리 선택한다(고객 요청의 업종 = 사업기회의 업종)
+async function prmIndustries(){
+  const map=await hrCodeMap().catch(()=>null), by=(map&&map.industry&&map.industry.byName)||new Map(); PRM.indCode=Object.fromEntries(by);
+  const used=[...new Set(LINES.filter(l=>!cmnYes(l.is_cancelled)).map(l=>String(l.industry||'').trim()).filter(x=>x&&PRM.indCode[x]))], cur=used.length===1?used[0]:'';
+  const names=[...new Set((CODES.industry||[]).concat(used))].filter(x=>PRM.indCode[x]);
+  return {cur,html:`<option value="">미확인</option>${names.map(x=>`<option${x===cur?' selected':''}>${prmEsc(x)}</option>`).join('')}<option value="${HQ_NEW}">+ 새로 등록…</option>`};
+}
+document.addEventListener('change',async ev=>{
+  const t=ev.target; if(t.id!=='prmInd') return; if(t.value!==HQ_NEW){ t.dataset.prev=t.value; return; }
+  t.value=t.dataset.prev||''; const r=await hqNewCode('industry'); if(!r) return;
+  PRM.indCode[r.name]=r.code_id; CODES.industry.push(r.name); const o=document.createElement('option'); o.textContent=r.name; t.insertBefore(o,t.querySelector(`option[value="${HQ_NEW}"]`)); t.value=r.name; t.dataset.prev=r.name;
+  toast(`✓ 업종 ‘${r.name}’을(를) 등록했습니다 (${r.code_id})`);
+});
 async function doPromote(){
   await hrBusy(prmQ('prmDo'),async()=>{
     const msg=prmQ('prmMsg'); msg.textContent=''; prmQ('prmNameErr')&&(prmQ('prmNameErr').textContent='');
@@ -108,7 +127,7 @@ async function doPromote(){
       linkId=prmQ('prmSel').value; if(!linkId){ msg.textContent='연결할 사업기회를 고르세요.'; return; }
     }else{
       const name=prmQ('prmName').value.trim(); if(!name){ prmQ('prmNameErr').textContent='사업기회 이름을 입력해 주세요.'; return; }
-      row={opportunity:name,client:prmQ('prmClient').value.trim(),end_client:prmQ('prmEndClient').value.trim(),expected_start:prmQ('prmStart').value,expected_end:prmQ('prmEnd').value};
+      row={opportunity:name,client:prmQ('prmClient').value.trim(),end_client:prmQ('prmEndClient').value.trim(),expected_start:prmQ('prmStart').value,expected_end:prmQ('prmEnd').value,industry:PRM.indCode[prmQ('prmInd').value]||''};
     }
     if(typeof HR_STALE!=='undefined'&&HR_STALE){ msg.textContent=HR_MSG.stale; return; }
     let res;
@@ -116,7 +135,7 @@ async function doPromote(){
     catch(e){ if(e.kind==='conflict'){ hrStaleOn(); msg.textContent=HR_MSG.conflict; } else msg.textContent=dbErrText(e); return; }
     const pid=res&&res.pipeline_id;
     if(!pid){ msg.textContent='사업기회 번호를 받지 못해 중단했습니다. 화면을 다시 불러와 연결 여부를 확인해 주세요.'; return; }
-    toast(res.created?`✓ 사업기회 ${pid} 를 만들고 연결했습니다`:`✓ 사업기회 ${pid} 에 연결했습니다`); await loadAll();
+    toast((res.created?`✓ 사업기회 ${pid} 를 만들고 연결했습니다`:`✓ 사업기회 ${pid} 에 연결했습니다`)+(res.route_filled?' · 통로 회사 입력':'')); await loadAll();
   });
 }
 

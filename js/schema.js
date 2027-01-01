@@ -45,7 +45,7 @@ const HEADERS={
   S15:['payout_id','project_id','year_month','pay_type','person_name','est_item','gross_amt','withheld_amt','ins_emp_amt','employer_amt','net_amt','payment_date','est_status','date_edited','memo','matched_txn_id','pay_actual_date','updated_at'],
   // v3.9.0 프로젝트 변경 건 S18 — 인력 철수·종료일 단축 한 건 = 한 행. impact_json 은 영향 행의 "변경 후 값"(다시 적용해도 같은 결과), amend_json 은 수정세금계산서 필요 목록.
   S18:['change_id','project_id','pipeline_id','change_type','target_item','effective_date','reason_code','reason_memo','status','steps_done','impact_json','amend_json','sell_before','sell_after','buy_before','buy_after','created_at'],
-  S01:["pipeline_id", "opportunity", "client", "end_client", "probability", "contract_amount", "expected_start", "expected_end", "payment_cycle", "status", "memo", "created_at", "biz_type"],
+  S01:["pipeline_id", "opportunity", "client", "end_client", "probability", "contract_amount", "expected_start", "expected_end", "payment_cycle", "status", "memo", "created_at", "biz_type", "route_party_id", "industry", "is_preinvest"],   // v5.2.0: 끝 3칸 = 통로 회사(거래처 번호) · 업종(코드 번호) · 선투자(Y/N) — DB 전용(db/014)
   S02:["year_month","est_inflow","est_outflow","est_vat","est_balance","pipeline_basis","updated_at"],
   S03:["project_id","project_name","client","end_client","contract_amount","start_date","end_date","status","payment_terms","pipeline_id","memo"],
   S04:["revenue_id", "project_id", "year_month", "tax_invoice_amt", "cash_recv_amt", "cash_recv_date", "is_received", "memo", "vat_amt", "invoice_plan_date", "invoice_date", "matched_txn_id", "recv_actual_date"],
@@ -108,7 +108,8 @@ const STAGE8=['추천수령','회신','서류통과','인터뷰','선정','계�
 const GRADE4=['특급','고급','중급','초급'];
 const HR_TABS={
   S27:{tab:'S27_PARTY',rows:200,mode:'full',id:{prefix:'PTY-',digits:3},
-    cols:'party_id:ID,name:T,roles:CL,aliases:TL,main_phone:T,memo:TL,is_active:YN,created_at:D,updated_at:DT'},
+    cols:'party_id:ID,name:T,roles:CL,aliases:TL,main_phone:T,memo:TL,is_active:YN,created_at:D,updated_at:DT,rate_band:E',   // v5.2.0: 단가대(db/014)
+    enums:{rate_band:['컨설팅펌','금융','공공']}},
   S36:{tab:'S36_PARTY_CONTACT',rows:600,mode:'full',id:{prefix:'PCT-',digits:4},
     cols:'pcontact_id:ID,party_id:ID,name:T,title:T,phone:T,email:T,contact_memo:TL,last_contacted_at:D,is_primary:YN,is_active:YN,created_at:D,updated_at:DT'},
   S32:{tab:'S32_REQUEST',rows:800,mode:'full',id:{prefix:'REQ-',digits:3,yearly:true},
@@ -196,8 +197,18 @@ const HR_DELETABLE=new Set(['S26','S33','S32','S27','S36','S34','S21','S22','S24
 // 소수 한 자리(N1) 컬럼 — 정수로 잘리지 않게 rowsFor가 numF로 처리
 const DECIMAL_COLS=new Set(['career_years_reported','career_years_manual','mm']); // v2.9.111: 견적 MM은 소수 2자리를 저장해야 한다(정수로 잘리던 결함)
 Object.assign(ST,{STAGE8,GRADE4,
-  PARTY_ROLES:['고객','최종 고객사','중개업자','서치업체','인력업체','개인','경로'],
+  PARTY_KINDS:['통로 회사','계약 창구','최종 고객','매입처'],   // v5.2.0 거래처 구분 4종(활용·개선 설계안 v0.1 §4.4)
+  PARTY_ROLES:['통로 회사','계약 창구','최종 고객','매입처','경로'],   // 「경로」는 기본 거래처(직접 · 내부)에만 쓴다
+  RATE_BANDS:['컨설팅펌','금융','공공'], SECTORS:['금융','공공','일반 기업'],
   PERSON_LEVEL:['주력','가능','보조']});
+// v5.2.0 이전 구분 이름 → 새 이름. DB 변환(db/014 party_roles_new)과 같은 규칙이며, 이전 이름이 남은 자료(예전 백업의 복원 등)도 같은 화면에서 보이게 한다.
+const PARTY_ROLE_MAP={'고객':['통로 회사','계약 창구'],'중개업자':['통로 회사'],'최종 고객사':['최종 고객'],'서치업체':['매입처'],'인력업체':['매입처'],'개인':['매입처']};
+function partyRolesNew(roles){ const set=new Set(); String(roles??'').split(',').map(x=>x.trim()).filter(Boolean).forEach(x=>(PARTY_ROLE_MAP[x]||[x]).forEach(y=>set.add(y)));
+  return [...set].sort((a,b)=>{ const i=ST.PARTY_ROLES.indexOf(a), j=ST.PARTY_ROLES.indexOf(b); return (i<0?99:i)-(j<0?99:j); }).join(','); }
+// 수주 기준 설정값(app_setting 의 std.<키>, db/014) — [키, 기본값, 이름]. 선투자 한도는 대표가 정하기 전까지 빈 값이다.
+const STD_KEYS=[['band_consulting','13000000','컨설팅펌 단가대의 시작 금액'],['band_finance','10000000','금융 단가대의 시작 금액'],['margin_finance','10','금융 이익 기준'],['margin_general','10','일반 기업 이익 기준'],['margin_public','0','공공 이익 기준'],['preinvest_limit','','선투자 연간 한도']];
+// 월 단가(원) → 단가대. 경계 금액과 같으면 위 단가대에 속한다. 값이 없으면 ''.
+function rateBandOf(won,std){ const n=Number(String(won??'').replace(/,/g,'')); if(!(n>0)) return ''; const v=k=>Number((std||{})[k]||STD_KEYS.find(x=>x[0]===k)[1]); return n>=v('band_consulting')?'컨설팅펌':n>=v('band_finance')?'금융':'공공'; }
 // 코드 관리(S10) 카테고리 — 설정 저장·코드 저장이 함께 쓰는 단일 목록(SCR-12: 두 곳으로 흩어져 있던 목록을 한 곳으로 합침)
 const S10_LEGACY_CODE_CATS=['txn_type','branch_rule','fixed_item','skill_tag','balance_item','recon_exclude'];          // 기존 코드 카테고리(balance_item: 자금수지 유형별 누적 잔액 대상 — key=거래유형명, value=기준 방향 출금/입금; recon_exclude: 통장 대사 목록에서 뺄 유형 — key=거래유형명)
 const S10_HR_CODE_CATS=['role','industry','project_type','fail_reason','change_reason'];                  // 인력 모듈 코드 카테고리
@@ -235,7 +246,7 @@ const HR_SEED_SETTINGS=[
 // ── 코드 관리(SCR-12): 코드 삭제 때 "사용 건수"를 세는 위치 [탭, 열, 쉼표로 여러 개 들어가는 열인가] — 설계서 §16.6: S21~S23, S33, S31 조회 + 변경 003(2026-10-12): S25·S32 추가, 모두 읽기만
 const S10_CODE_USAGE={
   role:[['S21','role_code',false],['S23','role_codes',true],['S33','role_codes',true],['S25','role_code',false]], // S25 추가: 변경 003(사용자 승인 2026-10-12)
-  industry:[['S23','industry',false],['S33','industry',false]],
+  industry:[['S23','industry',false],['S33','industry',false]],   // 사업기회의 업종은 설정 화면(codeUsage)이 따로 센다 — 이 목록은 이름 ↔ 코드 변환 대상이기도 해서 영업 표를 넣지 않는다
   project_type:[['S23','project_type',true],['S33','project_type',false]],
   fail_reason:[['S31','fail_reason_code',false],['S32','fail_reason_code',false]], // S32 추가: 변경 003
   change_reason:[['S18','reason_code',false]],   // v3.9.0
@@ -399,7 +410,7 @@ const HR_DB={
 };
 const HR_DB_ORDER=Object.keys(HR_DB);
 // 인력 코드(S10 의 4개 분류) → hr_code. 열 이름은 S10 과 같고, sort 는 시트의 행 순서(DB 는 행 순서를 보관하지 않는다).
-const HR_CODE_DB={table:'hr_code',name:'인력 코드',cats:['role','industry','project_type','fail_reason'],cols:['code_id','category','setting_key','setting_value','description','updated_at','is_active','sort']};
+const HR_CODE_DB={table:'hr_code',name:'인력 코드',cats:['role','industry','project_type','fail_reason'],cols:['code_id','category','setting_key','setting_value','description','updated_at','is_active','sort','sector']};
 // 화면에 묶어 보여 주는 단위(설정 화면 「인력 데이터 이전」 카드). CODE = 인력 코드.
 const HR_DB_GROUPS=[
   {name:'거래처 · 담당자',keys:['S27','S36']},{name:'의뢰 · 라인 · 발송',keys:['S32','S33','S34']},{name:'후보 · 단계 기록',keys:['S31','S38']},
@@ -462,4 +473,4 @@ const CLOSE_SPEC={
   S08_DETAIL:[{k:'FIN',d:'txn_date',g:['description','inflow_amt','outflow_amt','balance','recv','branch','category','type_code']}],
   S13:[{k:'FIN',d:'paid_date',g:['actual_payment','status']}],
 };
-if(typeof module!=='undefined'&&module.exports) module.exports={CLOSE_KINDS,CLOSE_SPEC,FIN_DB,FIN_DB_ORDER,FIN_SET_DB,FIN_DB_GROUPS,FIN_ID_SPEC,S10_CODE_CATS,SALES_TABS,CALC_SETTING_KEYS,HR_SETTING_KEYS,HR_DB_SCREENS,S10_HR_SETTING_CAT,NUMERIC_COLS,HR_TABS,HR_COLS,HEADERS,R,HR_DB,HR_DB_ORDER,HR_CODE_DB,HR_DB_GROUPS,hrDbType,HR_DELETABLE,HR_CODE_COLS,HR_CODE_RE,hrCodeMapOf,hrCellToCodes,ZERO_DEFAULT_COLS,ST};
+if(typeof module!=='undefined'&&module.exports) module.exports={PARTY_ROLE_MAP,partyRolesNew,STD_KEYS,rateBandOf,CLOSE_KINDS,CLOSE_SPEC,FIN_DB,FIN_DB_ORDER,FIN_SET_DB,FIN_DB_GROUPS,FIN_ID_SPEC,S10_CODE_CATS,SALES_TABS,CALC_SETTING_KEYS,HR_SETTING_KEYS,HR_DB_SCREENS,S10_HR_SETTING_CAT,NUMERIC_COLS,HR_TABS,HR_COLS,HEADERS,R,HR_DB,HR_DB_ORDER,HR_CODE_DB,HR_DB_GROUPS,hrDbType,HR_DELETABLE,HR_CODE_COLS,HR_CODE_RE,hrCodeMapOf,hrCellToCodes,ZERO_DEFAULT_COLS,ST};

@@ -16,7 +16,8 @@ create table if not exists public.hr_party(          -- S27_PARTY 거래처
   memo text,
   is_active text check (is_active in ('Y','N')),
   created_at date,
-  updated_at text check (updated_at ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}( [0-9]{2}:[0-9]{2}(:[0-9]{2})?)?$')
+  updated_at text check (updated_at ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}( [0-9]{2}:[0-9]{2}(:[0-9]{2})?)?$'),
+  rate_band text check (rate_band in ('컨설팅펌','금융','공공'))
 );
 create table if not exists public.hr_party_contact(          -- S36_PARTY_CONTACT 거래처 담당자
   pcontact_id text primary key,
@@ -333,7 +334,8 @@ create table if not exists public.hr_code(          -- S10_SETTINGS 의 인력 �
   description text,
   updated_at text,
   is_active text,
-  sort int not null default 0
+  sort int not null default 0,
+  sector text check (sector in ('금융','공공','일반 기업'))   -- v5.2.0 분야(업종 코드에만 지정)
 );
 create index if not exists hr_code_category on public.hr_code(category);
 

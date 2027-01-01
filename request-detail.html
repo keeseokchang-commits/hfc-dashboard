@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 인력 의뢰 상세</title>
-<link rel="stylesheet" href="css/common.css?v=5.1.0">
-<link rel="stylesheet" href="css/hr.css?v=5.1.0">
+<link rel="stylesheet" href="css/common.css?v=5.2.0">
+<link rel="stylesheet" href="css/hr.css?v=5.2.0">
 </head>
 <body data-page="stf_req_detail">
 
@@ -36,7 +36,7 @@
         <button class="btn btn-secondary btn-sm" id="btnPromote" disabled onclick="openPromote()" title="후보가 인터뷰 단계에 들어가면 사용할 수 있습니다.">사업기회 승격</button>
         <button class="btn btn-secondary btn-sm" id="btnEstimate" disabled onclick="openEstimatePanel()" title="사업기회 승격 후 사용할 수 있습니다.">견적에 반영</button>
       </div>
-      <div class="hr-help" style="margin-top:6px" id="promoteHelp">사업기회 승격은 후보가 인터뷰 단계에 들어간 뒤에 할 수 있습니다.</div>
+      <div class="hr-help" style="margin-top:6px" id="promoteHelp">의뢰 정보를 먼저 저장해 주세요.</div>
       <div id="promotePanel" style="display:none;margin-top:10px" class="hr-line-card"></div>
       <div id="closePanel" style="display:none;margin-top:10px" class="hr-line-card">
         <div class="hr-lbl" id="closeTitle"></div>
@@ -48,7 +48,7 @@
 
     <!-- 진행 순서 띠 -->
     <div class="hr-steps" id="steps">
-      <a class="hr-step" href="#secInfo"><b>①</b> 의뢰 정보</a><a class="hr-step" href="#secLines"><b>②</b> 요청 라인</a><a class="hr-step" href="#secSend"><b>③</b> 서치업체 발송</a>
+      <a class="hr-step" href="#secInfo"><b>①</b> 의뢰 정보</a><a class="hr-step" href="#secLines"><b>②</b> 요청 라인</a><a class="hr-step" href="#secSend"><b>③</b> 매입처 발송</a>
       <a class="hr-step" href="#secOrders"><b>④</b> 발송 내역</a><a class="hr-step" href="#secCands"><b>⑤</b> 후보 단계</a><a class="hr-step" href="#secClaude"><b>⑥</b> Claude 질문</a><a class="hr-step" href="#secMemo"><b>⑦</b> 메모</a>
     </div>
 
@@ -92,13 +92,13 @@
     <!-- ② 요청 라인 -->
     <div class="card" id="secLines">
       <div class="card-title"><span><span class="hr-block-no">2</span>요청 라인 <span class="hr-sub" id="fillText"></span></span><button class="btn btn-secondary btn-sm" id="btnAddLine" onclick="addLine()">+ 요청 라인 추가</button></div>
-      <div class="hr-help" style="margin-bottom:8px">금액은 만원/월. 판매 단가(요청자 제시)와 매입 목표 단가(서치업체 제시)는 나란히 둡니다. 마진은 저장하지 않고 화면에서 계산합니다.</div>
+      <div class="hr-help" style="margin-bottom:8px">금액은 만원/월. 판매 단가(요청자 제시)와 매입 목표 단가(매입처 제시)는 나란히 둡니다. 마진은 저장하지 않고 화면에서 계산합니다.</div>
       <div id="lineBox"></div>
     </div>
 
     <!-- ③ 서치업체 발송 -->
     <div class="card" id="secSend">
-      <div class="card-title"><span><span class="hr-block-no">3</span>서치업체 발송</span></div>
+      <div class="card-title"><span><span class="hr-block-no">3</span>매입처 발송</span></div>
       <div id="sendBox"></div>
     </div>
 
@@ -133,28 +133,28 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/calc.js?v=5.1.0"></script>
-<script src="js/schema.js?v=5.1.0"></script>
-<script src="js/common.js?v=5.1.0"></script>
+<script src="js/calc.js?v=5.2.0"></script>
+<script src="js/schema.js?v=5.2.0"></script>
+<script src="js/common.js?v=5.2.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=5.1.0"></script>
-<script src="js/perm.js?v=5.1.0"></script>
-<script src="js/auth.js?v=5.1.0"></script>
-<script src="js/db.js?v=5.1.0"></script>
-<script src="js/close.js?v=5.1.0"></script>
-<script src="js/cmn-sheet.js?v=5.1.0"></script>
-<script src="js/cmn-derive.js?v=5.1.0"></script>
-<script src="js/cmn-msg.js?v=5.1.0"></script>
-<script src="js/cmn-stage.js?v=5.1.0"></script>
-<script src="js/cmn-alert.js?v=5.1.0"></script>
-<script src="js/cmn-person.js?v=5.1.0"></script>
-<script src="js/cmn-prompt.js?v=5.1.0"></script>
-<script src="js/hr-ui.js?v=5.1.0"></script>
-<script src="js/hr-quick.js?v=5.1.0"></script>
-<script src="js/scr-request-detail.js?v=5.1.0"></script>
-<script src="js/scr-request-cands.js?v=5.1.0"></script>
-<script src="js/scr-request-resume.js?v=5.1.0"></script>
-<script src="js/scr-request-promote.js?v=5.1.0"></script>
-<script src="js/nav.js?v=5.1.0"></script>
+<script src="js/sb.js?v=5.2.0"></script>
+<script src="js/perm.js?v=5.2.0"></script>
+<script src="js/auth.js?v=5.2.0"></script>
+<script src="js/db.js?v=5.2.0"></script>
+<script src="js/close.js?v=5.2.0"></script>
+<script src="js/cmn-sheet.js?v=5.2.0"></script>
+<script src="js/cmn-derive.js?v=5.2.0"></script>
+<script src="js/cmn-msg.js?v=5.2.0"></script>
+<script src="js/cmn-stage.js?v=5.2.0"></script>
+<script src="js/cmn-alert.js?v=5.2.0"></script>
+<script src="js/cmn-person.js?v=5.2.0"></script>
+<script src="js/cmn-prompt.js?v=5.2.0"></script>
+<script src="js/hr-ui.js?v=5.2.0"></script>
+<script src="js/hr-quick.js?v=5.2.0"></script>
+<script src="js/scr-request-detail.js?v=5.2.0"></script>
+<script src="js/scr-request-cands.js?v=5.2.0"></script>
+<script src="js/scr-request-resume.js?v=5.2.0"></script>
+<script src="js/scr-request-promote.js?v=5.2.0"></script>
+<script src="js/nav.js?v=5.2.0"></script>
 </body>
 </html>

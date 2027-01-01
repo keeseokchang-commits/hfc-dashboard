@@ -133,11 +133,11 @@ const YEAR=new Date(Date.now()+9*3600*1000).toISOString().slice(0,4), TODAY=new 
   // ── 7. 사업기회 승격 · 견적에 반영 ──
   chk(!(await pg.page.locator('#btnPromote').isDisabled()),'승격: 후보가 인터뷰 단계이면 「사업기회 승격」 사용 가능');
   await pg.page.click('#btnPromote'); await pg.page.waitForSelector('#prmName',{timeout:8000}).catch(()=>{});
-  chk((await pg.page.inputValue('#prmName'))==='시험 의뢰'&&(await pg.page.inputValue('#prmClient'))==='A생명','승격: 이름 · 고객이 의뢰 내용으로 채워짐');
+  chk((await pg.page.inputValue('#prmName'))==='시험 의뢰'&&(await pg.page.inputValue('#prmRoute'))==='A생명'&&(await pg.page.inputValue('#prmClient'))==='','승격: 이름과 통로 회사(요청자)가 의뢰 내용으로 채워지고 계약 창구는 빈칸(v5.2.0)');
   snap.promoteLinkOptions=await pg.page.$$eval('#prmSel option',o=>o.length);
   await pg.page.click('#prmDo'); await wait(pg,1200);
   rq=R('S32').find(x=>x.request_id===NEW); const PL=rq.pipeline_id, pl=R('sales_pipeline').find(x=>x.pipeline_id===PL);
-  chk(/^PL-\d{4}-002$/.test(PL)&&!!pl&&pl.status==='기회'&&pl.biz_type==='인력공급'&&pl.opportunity==='시험 의뢰'&&pl.client==='A생명'&&Number(pl.contract_amount)===0,'AT-HD-04 승격: 사업기회 1건 등록(기회 · 인력공급 · 계약금액 비움)과 의뢰에 번호 기록',PL+' '+JSON.stringify(pl));
+  chk(/^PL-\d{4}-002$/.test(PL)&&!!pl&&pl.status==='기회'&&pl.biz_type==='인력공급'&&pl.opportunity==='시험 의뢰'&&pl.client===''&&pl.route_party_id===rq.requester_party_id&&Number(pl.contract_amount)===0,'AT-HD-04 승격: 사업기회 1건 등록(기회 · 인력공급 · 계약금액 비움)과 의뢰에 번호 기록',PL+' '+JSON.stringify(pl));
   chk((await txt(pg,'#promoteHelp')).includes(PL)&&(await pg.page.locator('#btnPromote').isDisabled()),'승격 후: 연결된 사업기회 번호 표시, 다시 승격할 수 없음');
   await cc().locator('[data-cact="next"][data-next="선정"]').click(); await wait(pg,1000);
   chk(R('S31').find(x=>x.cand_id===CID).stage==='선정'&&!(await pg.page.locator('#btnEstimate').isDisabled()),'선정 단계: 「견적에 반영」 사용 가능');
@@ -167,7 +167,7 @@ const YEAR=new Date(Date.now()+9*3600*1000).toISOString().slice(0,4), TODAY=new 
   await pg.page.selectOption('#fRequester','__new__'); await pg.page.waitForSelector('#hq_name',{timeout:5000}).catch(()=>{});
   await pg.page.fill('#hq_name','새 고객사'); await pg.page.click('[data-hq="save"]'); await wait(pg,1000);
   let pt=R('S27').find(x=>x.name==='새 고객사');
-  chk(!!pt&&pt.party_id==='PTY-005'&&pt.roles==='고객'&&pt.is_active==='Y'&&(await pg.page.inputValue('#fRequester'))==='PTY-005','AT-HD-08 거래처 즉시 등록: 번호(PTY-005) 발급 후 바로 선택',JSON.stringify(pt));
+  chk(!!pt&&pt.party_id==='PTY-005'&&pt.roles==='통로 회사'&&pt.is_active==='Y'&&(await pg.page.inputValue('#fRequester'))==='PTY-005','AT-HD-08 거래처 즉시 등록: 번호(PTY-005) 발급 후 바로 선택',JSON.stringify(pt));
   await pg.page.selectOption('#fRequester','__new__'); await pg.page.waitForSelector('#hq_name',{timeout:5000}).catch(()=>{});
   await pg.page.fill('#hq_name','새고객사'); await pg.page.click('[data-hq="save"]'); await wait(pg,800);
   chk((await txt(pg,'[data-hq-msg]')).includes('이미 있습니다')&&R('S27').filter(x=>x.name.replace(/\s/g,'')==='새고객사').length===1,'AT-HD-08 같은 이름(공백 무시)의 거래처는 새로 만들지 않음');
@@ -194,10 +194,10 @@ const YEAR=new Date(Date.now()+9*3600*1000).toISOString().slice(0,4), TODAY=new 
   pg=await E.open(env,'party.html');
   await pg.page.waitForSelector('#partyList',{timeout:8000}).catch(()=>{}); await wait(pg,500);
   snap.partyList=(await txt(pg,'#partyList')).slice(0,400);
-  await pg.page.click('#btnNewParty'); await pg.page.fill('#pfName','새 서치업체'); await pg.page.locator('#pfRoles .hr-chip',{hasText:'서치업체'}).first().click();
+  await pg.page.click('#btnNewParty'); await pg.page.fill('#pfName','새 서치업체'); await pg.page.locator('#pfRoles .hr-chip',{hasText:'매입처'}).first().click();
   await pg.page.fill('#pfPhone','02-000-0000'); await pg.page.click('#btnSaveParty'); await wait(pg,1000);
   pt=R('S27').find(x=>x.name==='새 서치업체');
-  chk(!!pt&&pt.party_id==='PTY-006'&&pt.roles==='서치업체'&&pt.main_phone==='02-000-0000','거래처 등록: 번호(PTY-006) · 역할 · 전화',JSON.stringify(pt));
+  chk(!!pt&&pt.party_id==='PTY-006'&&pt.roles==='매입처'&&pt.main_phone==='02-000-0000','거래처 등록: 번호(PTY-006) · 역할 · 전화',JSON.stringify(pt));
   await pg.page.fill('#pfMemo','메모 수정'); await pg.page.click('#btnSaveParty'); await wait(pg,1000);
   chk(R('S27').find(x=>x.party_id==='PTY-006').memo==='메모 수정','거래처 수정: 바뀐 칸만 저장');
   await pg.page.fill('#cfName','김담당'); await pg.page.fill('#cfPhone','010-2222-3333'); await pg.page.click('#btnSaveContact'); await wait(pg,1000);

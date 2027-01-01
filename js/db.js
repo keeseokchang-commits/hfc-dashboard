@@ -1,4 +1,4 @@
-// HFC db.js v4.9.0 — 영업 · 인력 · 자금 데이터의 DB 조회 관문 · 저장 호출 · 계산 설정 · 인력 설정값
+// HFC db.js v5.2.0 — 영업 · 인력 · 자금 데이터의 DB 조회 관문 · 저장 호출 · 계산 설정 · 인력 설정값
 // (설계서 phase2-sales-db-migration-design v0.1 §4.4·§5, 2-B / phase3-hr-db-migration-design v0.1 §4.4·§5.1, 사용자 승인 2026-12-29, 3-B)
 // 구성: ① 값 변환(순수 함수 — tests/calc_db.js 가 단독 실행) ② 전환 상태와 계산 설정 조회 ③ 조회 관문(시트 조회 함수 fetchSheet 가 부른다)
 //       ④ 저장(DB 함수 호출과 거절 사유 구분) ⑤ 포기 · 실주의 청구 일정 정리(관리자, 시트)
@@ -64,7 +64,7 @@ function dbHrCell(type,v){
 // DB 행 목록 → 화면이 쓰는 행(열 이름 = 시트의 열, 값은 글자). 순서는 번호 끝의 숫자(등록 순서) → 번호 글자 — 시트의 행 순서를 대신한다.
 function dbHrRows(key,rows){
   const cols=HR_COLS[key], pk=cols[0].name;
-  return (rows||[]).map(r=>{ const o={}; cols.forEach(c=>{ o[c.name]=dbHrCell(hrDbType(c.type),r[c.name]); }); return o; })
+  return (rows||[]).map(r=>{ const o={}; cols.forEach(c=>{ o[c.name]=dbHrCell(hrDbType(c.type),r[c.name]); }); if(key==='S27'&&typeof partyRolesNew==='function') o.roles=partyRolesNew(o.roles); return o; })
     .sort((a,b)=>dbTailNo(a[pk])-dbTailNo(b[pk])||String(a[pk]).localeCompare(String(b[pk])));
 }
 // 인력 코드(hr_code) · 인력 설정값(hr.*) · 계산 설정을 설정 시트(S10)의 줄과 같은 모양으로 만든다 — 인력 화면은 설정 시트를 읽지 않는다(직원 계정은 시트를 읽지 못한다).
@@ -115,14 +115,15 @@ function dbState(force){
   DBS.p=(async()=>{
     await authSbReady();
     const HK=typeof HR_SETTING_KEYS!=='undefined'?HR_SETTING_KEYS:[];
-    const keys=['sales_source','hr_source','fin_source'].concat(CALC_SETTING_KEYS.map(k=>'calc.'+k),HK.map(k=>'hr.'+k));
+    const keys=['sales_source','hr_source','fin_source'].concat(CALC_SETTING_KEYS.map(k=>'calc.'+k),HK.map(k=>'hr.'+k),typeof STD_KEYS!=='undefined'?STD_KEYS.map(x=>'std.'+x[0]):[]);
     const r=await sb().from('app_setting').select('setting_key,setting_value').in('setting_key',keys);
     if(r.error) throw new Error('전환 상태를 확인하지 못했습니다: '+(r.error.message||r.error));
     const m={}; (r.data||[]).forEach(x=>{ m[x.setting_key]=x.setting_value; });
     if(m.sales_source===undefined) throw new Error('DB 준비가 끝나지 않았습니다. 준비 안내서의 SQL(db/006, db/007)을 실행해 주세요.');
     const calc={}; CALC_SETTING_KEYS.forEach(k=>{ calc[k]=m['calc.'+k]??''; });
     const hr={}; HK.forEach(k=>{ hr[k]=m['hr.'+k]??''; });
-    return {source:m.sales_source==='db'?'db':'sheet',calc,hrSource:m.hr_source==='db'?'db':'sheet',hr,finSource:m.fin_source==='db'?'db':'sheet'};   // v4.8.0 finSource = 자금 데이터의 전환 상태
+    const std={}; if(typeof STD_KEYS!=='undefined') STD_KEYS.forEach(([k])=>{ if(m['std.'+k]!==undefined) std[k]=m['std.'+k]; });   // v5.2.0 수주 기준(db/014)
+    return {source:m.sales_source==='db'?'db':'sheet',calc,std,hrSource:m.hr_source==='db'?'db':'sheet',hr,finSource:m.fin_source==='db'?'db':'sheet'};   // v4.8.0 finSource = 자금 데이터의 전환 상태
   })();
   DBS.p.catch(()=>{ DBS.p=null; });   // 실패한 조회는 보관하지 않는다(다음 호출에서 다시 시도)
   return DBS.p;

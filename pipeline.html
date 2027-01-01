@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 사업기회 관리</title>
-<link rel="stylesheet" href="css/common.css?v=5.1.0">
+<link rel="stylesheet" href="css/common.css?v=5.2.0">
 <style>
   :root {
     --bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;
@@ -86,6 +86,27 @@
   .opp-actions button:disabled{opacity:.45;cursor:not-allowed}
   #btnNewOpp:disabled{opacity:.45;cursor:not-allowed}
   .btn-row .btn{flex:1;padding:12px}
+  /* v5.2.0: 통로 회사 · 업종 · 선투자(한 줄 3칸, 휴대전화는 한 줄에 하나) · 분류 한 번에 채우기 */
+  .form-row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;align-items:end}
+  .sc-help{font-size:11px;color:var(--text3);line-height:1.5}
+  .sc-tag{display:inline-block;font-size:10px;font-weight:600;padding:2px 7px;border-radius:4px;background:var(--surface2);color:var(--text2);border:1px solid var(--border);margin:4px 4px 0 0}
+  .sc-tag.pre{background:var(--amber-lt);color:#92400E;border-color:#FDE68A}
+  .sc-tag.none{background:var(--surface);color:var(--text3);border-style:dashed}
+  #bulkModal .modal{max-width:1080px}
+  .bf-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;max-height:56dvh;overflow-y:auto;border:1px solid var(--border);border-radius:8px;margin-top:10px}
+  .bf-table{width:100%;min-width:860px;border-collapse:collapse;table-layout:fixed;font-size:12px}
+  .bf-table th{position:sticky;top:0;z-index:1;background:var(--surface2);text-align:center;padding:8px 6px;border-bottom:1px solid var(--border);color:var(--text2);font-weight:600}
+  .bf-table td{padding:8px 6px;border-bottom:1px solid var(--border);vertical-align:middle;word-break:keep-all;line-height:1.45}
+  .bf-table td.c{text-align:center}
+  .bf-table tr.chg td{background:#EFF6FF}
+  .bf-table tr.wait td{background:#FFFBEB}
+  .bf-table .sc-sel{padding:7px 24px 7px 8px;font-size:12px;background-position:right 8px center}
+  .sc-why{margin-top:3px;font-size:11px;color:#92400E}
+  .sc-chk{display:inline-flex;gap:4px;align-items:center;font-size:11px;white-space:nowrap;cursor:pointer}
+  .bf-tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .bf-tools .btn{display:inline-block}
+  #bfMsgs{margin-top:8px;font-size:12px;color:#1D4ED8;line-height:1.6}
+  @media(max-width:767px){.form-row3{grid-template-columns:1fr;gap:0}}
   .empty-state{text-align:center;padding:32px;color:var(--text3);font-size:13px}
   /* 간트 */
   .view-toggle{display:flex;gap:0;border:1px solid var(--border);border-radius:8px;overflow:hidden}
@@ -146,6 +167,7 @@
         <option>전체</option>
       </select>
       <div class="view-toggle"><button id="vList" class="active" onclick="setView('list')">목록</button><button id="vGantt" onclick="setView('gantt')">간트</button></div>
+      <button class="btn btn-secondary" id="btnBulk" style="white-space:nowrap;display:none" onclick="bfOpen()">분류 한 번에 채우기</button>
       <button class="btn btn-primary" id="btnNewOpp" style="white-space:nowrap" onclick="openNewForm()">+ 새 기회 등록</button>
     </div>
   </div>
@@ -181,14 +203,20 @@
     </div>
     <div class="form-row">
       <div class="form-group">
-        <label class="form-label">거래처 <span class="req">*</span></label>
-        <input class="form-input" id="f_client" placeholder="계약 거래처">
+        <label class="form-label" for="f_client">계약 창구 <span class="req">*</span></label>
+        <input class="form-input" id="f_client" placeholder="계약서를 쓰는 회사">
       </div>
       <div class="form-group">
         <label class="form-label">최종 고객사</label>
         <input class="form-input" id="f_end_client" placeholder="최종 발주처">
       </div>
     </div>
+    <div class="form-row3">
+      <div class="form-group"><label class="form-label" for="f_route">통로 회사</label><select class="form-input" id="f_route"></select></div>
+      <div class="form-group"><label class="form-label" for="f_industry">업종</label><select class="form-input" id="f_industry"></select></div>
+      <div class="form-group"><label class="form-label" for="f_pre">선투자</label><select class="form-input" id="f_pre"></select></div>
+    </div>
+    <div class="sc-help" id="f_class_help" style="margin:-4px 0 12px"></div>
     <div class="form-group">
       <label class="form-label">금액 (원) <span class="req" id="amountReq">*</span></label>
       <input class="form-input" id="f_amount" inputmode="numeric" placeholder="예: 158,400,000" oninput="this.value=formatComma(this.value)">
@@ -241,6 +269,27 @@
   </div>
 </div>
 
+<!-- v5.2.0 분류 한 번에 채우기(화면 코드는 js/sales-class.js) -->
+<div class="modal-overlay" id="bulkModal">
+  <div class="modal">
+    <div class="modal-title"><span>분류 한 번에 채우기</span>
+      <button onclick="bfClose()" aria-label="닫기" style="background:none;border:none;font-size:20px;cursor:pointer;color:var(--text3)">✕</button></div>
+    <div class="sc-help" style="margin-bottom:10px">통로 회사, 업종, 선투자만 저장합니다. 금액, 상태, 프로젝트, 청구 일정은 바뀌지 않습니다.</div>
+    <div class="bf-tools">
+      <label class="btn btn-secondary btn-sm" for="bfFileIn">초안 파일 불러오기</label><input type="file" id="bfFileIn" accept=".csv,text/csv" onchange="bfFile(this)" style="position:absolute;width:1px;height:1px;opacity:0">
+      <label class="sc-chk"><input type="checkbox" id="bfOnly" onchange="BF.onlyMissing=this.checked;bfRender()"> 저장된 빈 칸이 있는 건만</label>
+    </div>
+    <div id="bfMsgs" role="status"></div>
+    <div class="bf-scroll"><table class="bf-table">
+      <colgroup><col style="width:100px"><col><col style="width:170px"><col style="width:120px"><col style="width:96px"><col style="width:88px"></colgroup>
+      <thead><tr><th>번호</th><th>사업기회</th><th>통로 회사</th><th>업종</th><th>선투자</th><th>확인</th></tr></thead>
+      <tbody id="bfBody"></tbody></table></div>
+    <div id="bfErr" class="pl-err" style="display:none" role="alert"></div>
+    <div class="btn-row"><button class="btn btn-secondary" onclick="bfClose()">닫기</button><button class="btn btn-primary" id="bfSave" onclick="bfSave()" disabled>저장</button></div>
+    <div id="bfWhy" class="pl-why"></div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="histModal">
   <div class="modal">
     <div class="modal-title"><span id="histTitle">변경 이력</span>
@@ -252,16 +301,17 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=5.1.0"></script>
-<script src="js/common.js?v=5.1.0"></script>
+<script src="js/schema.js?v=5.2.0"></script>
+<script src="js/common.js?v=5.2.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=5.1.0"></script>
-<script src="js/perm.js?v=5.1.0"></script>
-<script src="js/auth.js?v=5.1.0"></script>
-<script src="js/db.js?v=5.1.0"></script>
-<script src="js/close.js?v=5.1.0"></script>
-<script src="js/calc.js?v=5.1.0"></script>
-<script src="js/nav.js?v=5.1.0"></script>
+<script src="js/sb.js?v=5.2.0"></script>
+<script src="js/perm.js?v=5.2.0"></script>
+<script src="js/auth.js?v=5.2.0"></script>
+<script src="js/db.js?v=5.2.0"></script>
+<script src="js/close.js?v=5.2.0"></script>
+<script src="js/calc.js?v=5.2.0"></script>
+<script src="js/sales-class.js?v=5.2.0"></script>
+<script src="js/nav.js?v=5.2.0"></script>
 <script>
 let opps=[];
 let currentFilter='전체';
@@ -280,7 +330,7 @@ let pendingAuth=null;
 // ── 데이터 로드 ───────────────────────────────────────────────
 async function loadOpps(){
   try{
-    const rows=await fetchSheet(...R.S01);
+    const [rows]=await Promise.all([fetchSheet(...R.S01),scLoad()]);   // v5.2.0: 거래처 · 업종 목록(실패해도 사업기회는 표시한다)
     opps=dedupe(toObj(rows).filter(o=>o.pipeline_id),'pipeline_id');   // v4.4.0: DB 에서 읽는다(조회 관문). 각 행의 updated_at 은 저장할 때 「읽은 시점」으로 보낸다
     plApplyPerm();
     const yf=document.getElementById('yearFilter');
@@ -375,8 +425,9 @@ function renderList(){
         <span class="badge badge-${o.status}">${o.status}</span>
       </div>
       <div class="opp-meta">
-        ${o.pipeline_id} · ${o.client||'거래처 미정'}${o.end_client?' → '+o.end_client:''}${o.biz_type?' · '+o.biz_type:''}<br>
+        ${o.pipeline_id} · ${o.client||'계약 창구 미정'}${o.end_client?' → '+o.end_client:''}${o.biz_type?' · '+o.biz_type:''}<br>
         ${period}${o.status==='기회'?` · 확도 ${o.probability||0}%`:''}
+        <div>${o.route_party_id?`<span class="sc-tag">통로 ${plEsc(scPartyName(SC.parties,o.route_party_id))}</span>`:''}${o.industry?`<span class="sc-tag">${plEsc(scIndText(SC.inds,o.industry))}</span>`:''}${o.is_preinvest==='Y'?'<span class="sc-tag pre">선투자</span>':''}${scMissing(o).length?`<span class="sc-tag none">${scMissing(o).map(k=>({route_party_id:'통로',industry:'업종',is_preinvest:'선투자'}[k])).join(' · ')} 미확인</span>`:''}</div>
       </div>
       <div style="display:flex;align-items:center;justify-content:space-between">
         <span class="opp-amount">${o.contract_amount?wonFull(o.contract_amount):'금액 미정'}${isFinance?'<span class="finance-mark">재무반영</span>':''}</span>
@@ -422,6 +473,7 @@ function openEdit(idx){
   document.getElementById('f_biz_type').value=o.biz_type||'인력공급';
   document.getElementById('f_status').value=o.status||'기회';
   document.getElementById('f_memo').value=o.memo||'';
+  plClassFill(o);
   document.getElementById('formModal').classList.add('open');
 }
 
@@ -441,6 +493,7 @@ function openTransition(idx,targetStatus){
   document.getElementById('f_payment').value=['익월말','기타'].includes(o.payment_cycle)?o.payment_cycle:'익월말';
   document.getElementById('f_biz_type').value=o.biz_type||'인력공급';
   document.getElementById('f_memo').value=o.memo||'';
+  plClassFill(o);
   document.getElementById('f_status').value=targetStatus;
   document.getElementById('statusGroup').style.display='none';
 
@@ -501,6 +554,7 @@ function resetForm(){
   ['f_id','f_target_status','f_name','f_client','f_end_client','f_amount','f_start','f_end','f_extra','f_memo'].forEach(id=>{
     document.getElementById(id).value='';
   });
+  plClassFill({});
   document.getElementById('f_prob').value=50;
   document.getElementById('probVal').textContent='50%';
   document.getElementById('f_payment').value='익월말';
@@ -513,6 +567,23 @@ function resetForm(){
   document.getElementById('transitionInfo').style.display='none';
 }
 
+// ── 통로 회사 · 업종 · 선투자 (v5.2.0) ──────────────────────────
+// 목록을 읽지 못했으면 세 칸을 끄고 사유를 적는다 — 그 상태로 저장하면 새 칸은 보내지 않고, DB 는 기존 값을 그대로 둔다.
+function plClassFill(o){
+  const r=document.getElementById('f_route'), i=document.getElementById('f_industry'), p=document.getElementById('f_pre');
+  r.innerHTML=scRouteOptions(o.route_party_id||''); i.innerHTML=scIndOptions(o.industry||''); p.innerHTML=scPreOptions(o.is_preinvest||'');
+  [r,i,p].forEach(el=>{ el.disabled=!SC.ok||plReadOnly(); el.dataset.prev=el.value; }); plClassHelp();
+}
+function plClassHelp(){
+  const el=document.getElementById('f_class_help'), i=document.getElementById('f_industry').value, s=scSectorOf(SC.inds,i);
+  el.textContent=!SC.ok?SC.why:(i?`분야: ${s||'미지정(설정 화면의 코드 관리에서 지정)'}. `:'')+(document.getElementById('f_pre').value==='Y'?'선투자 사업은 계약금액 없이 저장할 수 있습니다.':'통로 회사는 일을 연결해 준 회사입니다. 계약 창구와 같을 수 있습니다.');
+}
+document.addEventListener('change',async ev=>{
+  const t=ev.target; if(!['f_route','f_industry','f_pre'].includes(t.id)) return;
+  if(t.value===SC_NEW){ t.value=t.dataset.prev||''; const id=await scQuick(t.id==='f_route'?'route':'industry'); if(id){ t.innerHTML=t.id==='f_route'?scRouteOptions(id):scIndOptions(id); } }
+  t.dataset.prev=t.value; plClassHelp();
+});
+
 // ── 저장 ─────────────────────────────────────────────────────
 // v4.4.0(Phase 2 설계서 §5.2·§5.3): 사업기회 1행 저장 + 연결 프로젝트 생성·동기화 + 변경 이력 추가를 DB 함수 하나(sales_pipeline_save)로 처리한다.
 //  · 시트 전체를 지우고 다시 쓰던 방식을 없앴다 — 여러 사람이 동시에 저장해도 다른 사람의 사업기회가 사라지지 않는다.
@@ -524,6 +595,7 @@ function plApplyPerm(){
   if(b){ b.disabled=ro; let w=document.getElementById('btnNewOppWhy');
     if(ro&&!w){ w=document.createElement('span'); w.id='btnNewOppWhy'; w.className='perm-why'; w.style.cssText='font-size:11px;color:var(--text3);margin-left:6px;white-space:nowrap'; w.textContent='보기 권한 — 등록은 영업 담당에게 요청'; b.insertAdjacentElement('afterend',w); }
     if(!ro&&w) w.remove(); }
+  const k=document.getElementById('btnBulk'); if(k) k.style.display=!ro&&SC.ok&&opps.length?'':'none';
 }
 function plSaveState(off,why){
   const btn=document.getElementById('f_save_btn'), w=document.getElementById('f_save_why');
@@ -544,7 +616,7 @@ async function saveOpp(){
   const name=document.getElementById('f_name').value.trim();
   const client=document.getElementById('f_client').value.trim();
   if(!name){ toast('프로젝트명을 입력하세요',true); return; }
-  if(!client){ toast('거래처를 입력하세요',true); return; }
+  if(!client){ toast('계약 창구를 입력하세요',true); return; }
 
   const id=document.getElementById('f_id').value;
   const targetStatus=document.getElementById('f_target_status').value;
@@ -553,7 +625,7 @@ async function saveOpp(){
 
   // 확정 이상 단계는 금액·기간 필수
   if(['확정','수주','계약'].includes(status)){
-    if(!amount){ toast('금액을 입력하세요 (확정 단계부터 필수)',true); return; }
+    if(!amount&&document.getElementById('f_pre').value!=='Y'){ toast('금액을 입력하세요 (확정 단계부터 필수)',true); return; }
     if(!document.getElementById('f_start').value||!document.getElementById('f_end').value){
       toast('기간을 입력하세요 (확정 단계부터 필수)',true); return;
     }
@@ -577,6 +649,7 @@ async function saveOpp(){
     status, memo,
     created_at:orig?(orig.created_at||''):kstToday(),
     biz_type:document.getElementById('f_biz_type').value};
+  if(SC.ok) Object.assign(row,{route_party_id:document.getElementById('f_route').value,industry:document.getElementById('f_industry').value,is_preinvest:document.getElementById('f_pre').value});
 
   // 변경 이력: 금액·기간·확도·상태가 바뀌었으면 사유를 받아 사업기회와 함께 저장한다(따로 저장하지 않는다)
   let hist=[];
@@ -588,6 +661,9 @@ async function saveOpp(){
       const reason=prompt('변경 사유를 입력하세요 (선택, 이력에 기록됩니다):')||'';
       hist=chg.map(([k,label])=>({pl:id,target:label,old:orig[k]||'',newv:row[k]||'',reason,source:'pipeline'}));
     }
+    // v5.2.0: 통로 회사 · 업종 · 선투자의 이전 값은 이름으로 이력에 남긴다(사유는 묻지 않는다)
+    if(SC.ok) [['route_party_id','통로 회사',v=>scPartyName(SC.parties,v)],['industry','업종',v=>v?(SC.inds.find(x=>x.id===v)||{name:v}).name:''],['is_preinvest','선투자',v=>v?SC_PRE[v]:'']].forEach(([k,label,f])=>{
+      if(String(orig[k]||'')!==String(row[k]||'')) hist.push({pl:id,target:label,old:f(orig[k]||''),newv:f(row[k]||''),reason:'',source:'pipeline'}); });
   }
 
   const btn=document.getElementById('f_save_btn');

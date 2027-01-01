@@ -46,7 +46,8 @@ function gen(){
   description text,
   updated_at text,
   is_active text,
-  sort int not null default 0
+  sort int not null default 0,
+  sector text check (sector in ('금융','공공','일반 기업'))   -- v5.2.0 분야(업종 코드에만 지정)
 );
 create index if not exists hr_code_category on public.hr_code(category);
 `);
