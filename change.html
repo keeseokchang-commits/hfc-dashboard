@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 프로젝트 변경</title>
-<link rel="stylesheet" href="css/common.css?v=5.7.0">
+<link rel="stylesheet" href="css/common.css?v=5.8.0">
 <style>
   :root{--bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;--border:#E2E8F0;--text:#1A202C;--text2:#4A5568;--text3:#A0AEC0;--blue:#2563EB;--blue-lt:#EBF4FF;--green:#059669;--green-lt:#ECFDF5;--amber:#D97706;--amber-lt:#FFFBEB;--red:#DC2626;--red-lt:#FEF2F2;--nav-h:56px;--radius:12px;--shadow:0 1px 4px rgba(0,0,0,.08)}
   *{box-sizing:border-box;margin:0;padding:0}
@@ -184,18 +184,19 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=5.7.0"></script>
-<script src="js/common.js?v=5.7.0"></script>
+<script src="js/schema.js?v=5.8.0"></script>
+<script src="js/common.js?v=5.8.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=5.7.0"></script>
-<script src="js/perm.js?v=5.7.0"></script>
-<script src="js/auth.js?v=5.7.0"></script>
-<script src="js/db.js?v=5.7.0"></script>
-<script src="js/close.js?v=5.7.0"></script>
-<script src="js/calc.js?v=5.7.0"></script>
-<script src="js/payout.js?v=5.7.0"></script>
-<script src="js/change.js?v=5.7.0"></script>
-<script src="js/nav.js?v=5.7.0"></script>
+<script src="js/sb.js?v=5.8.0"></script>
+<script src="js/perm.js?v=5.8.0"></script>
+<script src="js/auth.js?v=5.8.0"></script>
+<script src="js/db.js?v=5.8.0"></script>
+<script src="js/close.js?v=5.8.0"></script>
+<script src="js/calc.js?v=5.8.0"></script>
+<script src="js/payout.js?v=5.8.0"></script>
+<script src="js/change.js?v=5.8.0"></script>
+<script src="js/assign.js?v=5.8.0"></script>
+<script src="js/nav.js?v=5.8.0"></script>
 <script>
 let pls=[],prjs=[],ests=[],settings={},hist=[],sel=null,rows=[],locks={},plan=null,busy=false,kseq=0,periodAuto=true,cycle='';
 const wf=n=>comma(n);
@@ -365,7 +366,8 @@ function renderPreview(){
   const nts=[...p.notes,...p.rev.notes,...p.cost.notes];
   if(nts.length) h+=`<div class="po-info">${nts.map(esc).join('<br>')}</div>`;
   if(p.prj) h+=`<div class="ch-h">프로젝트 기간</div><div class="ch-help" style="font-size:12px">${esc(p.prj.oldStart)} ~ ${esc(p.prj.oldEnd)} → <b>${esc(p.prj.newStart)} ~ ${esc(p.prj.newEnd)}</b> (사업기회·프로젝트에 함께 반영)</div>`;
-  h+=`<div class="ch-h">자금수지 영향 월</div><div class="ch-help" style="font-size:12px">${p.months.length?p.months.map(esc).join(' · '):'없음'} — 자금수지는 견적·지급 스케줄·청구 스케줄을 직접 읽으므로 적용하면 바로 반영됩니다.</div>`;
+  h+=`<div class="ch-h">자금수지 영향 월</div><div class="ch-help" style="font-size:12px">${p.months.length?p.months.map(esc).join(' · '):'없음'} — 자금수지는 견적·지급 스케줄·청구 스케줄을 직접 읽으므로 적용하면 바로 반영됩니다.</div>
+    <div class="ch-h">투입 기록</div><div class="ch-help" style="font-size:12px">적용이 끝나면 바뀐 인력과 기간을 투입 기록에 맞추는 창이 열립니다. 확인하고 저장해야 기록이 바뀝니다.</div>`;
   $('pvBody').innerHTML=h;
 }
 // ── 적용 ─────────────────────────────────────────────────────────────
@@ -423,6 +425,7 @@ async function runSteps(rec){
   else toast('✓ 변경이 적용되었습니다 ('+rec.change_id+')');
   if(!failed&&sel&&sel.pipeline_id===rec.pipeline_id){ try{ await reloadProject(); }catch(e){} }
   await loadHist(bad);
+  if(!failed){ busy=false; await asCheck([rec.project_id],{note:'변경을 적용했습니다. 바뀐 인력과 기간을 투입 기록에 맞춰 주세요.'}); }   // v5.8.0
 }
 async function reloadProject(){
   const pid=sel.project_id;

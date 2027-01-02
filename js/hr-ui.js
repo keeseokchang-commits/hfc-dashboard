@@ -67,6 +67,12 @@ document.addEventListener('input',ev=>{
 // ① 권한이 「보기」이면 등록 · 저장 · 단계 변경 · 삭제 버튼을 끄고 버튼 옆에 사유를 적는다. 상세 화면의 입력칸도 끈다(목록의 조회 조건은 그대로 쓴다).
 // ② 동시 수정으로 거절된 뒤에는 「최신 내용 보기」 전까지 같은 버튼을 끈다(cmn-sheet.js hrStaleOn).
 // ③ 이력서 파일(올리기 · 열기 · 「이력서 등록」 화면)은 이력서 파일 처리(3-C) 전까지 관리자만 이용한다.
+// v5.8.0 후보 표시(활용·개선 설계안 §4 Phase 3): 금융 경력 · 단가대 · 예정 투입 · 이름만 등록. v 는 cmnPersonViews 의 한 사람
+function hrFinText(v){ const t=cmnFinanceText(v.finance); return t?hrEsc(t):'<span class="hr-sub">없음</span>'; }
+const hrBandText=v=>v.band?` · ${hrEsc(v.band)} 단가대`:'';
+const hrNameOnly=v=>v.nameOnly?'<span class="hr-badge gray">이름만 등록</span> ':'';
+const hrAsgPeriod=a=>`${hrEsc(cmnDate(a.start_date)?a.start_date:a.start_ym||'?')} ~ ${hrEsc(cmnAssignEnd(a)||'미정')}`;
+function hrPlanText(v){ return v.plans.map(a=>`<div class="hr-sub" data-plan>${cmnAssignPlan(a)?'예정':'시작 전'}: ${hrEsc(a.project_name||a.client_name||'-')} (${hrAsgPeriod(a)})</div>`).join(''); }
 // 화면은 내용을 여러 번 다시 그리므로, 화면이 바뀔 때마다 다시 적용한다. 여기서 하는 것은 표시이며 실제 차단은 DB 접근 규칙이 한다.
 const HR_RO_WHY='보기 권한 — 수정은 관리자에게 요청';
 const HR_STALE_WHY='최신 내용을 확인한 뒤 저장할 수 있습니다';
@@ -76,7 +82,7 @@ const HR_RO={stale:false,timer:0,
        'btnNewParty','btnSaveContact','btnSaveParty','btnCopy','btnShare','btnMail','btnSend','btnUndoSend','btnReplied','btnRepliedUndo','btnFill','prmDo','prmEstDo','btnBasic','btnReg'],
   onclick:['newContact','addLine','saveInfo','saveMemo','doClose','deleteReq','reopenReq','openClosePanel','openPromote','openEstimatePanel','doPromote','doEstimate','newParty','saveParty','saveContact','deleteParty','deleteContact','toggleHideParty','pasteFill'],
   act:['cancelLine','deleteLine','restoreLine','saveLine','addRole','delItem','editCar','revertCar','rvApply','rvDismiss','saveBasis','saveCar','saveContact','saveGrade','saveManual','saveRating',
-       'delCt','editCt','editCur','endCur','saveCt','saveCur','saveTouch','register'],
+       'delCt','editCt','editCur','endCur','reopenCur','fixCur','delAsg','saveCt','saveCur','saveTouch','register'],
   // 상세 화면: 입력칸도 끈다. keep = 조회 조건으로 쓰는 칸(그대로 둔다)
   inputs:{stf_req_detail:['askKind','askExtra','askText'],stf_cand_detail:[],party:['fSearch','fRole','fHidden'],stf_cand_add:'f'}};
 function hrRoPage(){ return (typeof document!=='undefined'&&document.body&&document.body.dataset.page)||''; }

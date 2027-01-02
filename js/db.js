@@ -71,7 +71,7 @@ function dbHrRows(key,rows){
 function dbS10Hr(codes,hr,calc){
   const cat=typeof S10_HR_SETTING_CAT!=='undefined'?S10_HR_SETTING_CAT:'hr_setting', out=[];
   (codes||[]).slice().sort((a,b)=>(Number(a.sort)||0)-(Number(b.sort)||0)||String(a.code_id).localeCompare(String(b.code_id))).forEach(c=>{
-    out.push({setting_key:String(c.setting_key??''),setting_value:String(c.setting_value??''),description:String(c.description??''),category:String(c.category??''),updated_at:String(c.updated_at??''),code_id:String(c.code_id??''),is_active:String(c.is_active??'Y')}); });
+    out.push({setting_key:String(c.setting_key??''),setting_value:String(c.setting_value??''),description:String(c.description??''),category:String(c.category??''),updated_at:String(c.updated_at??''),code_id:String(c.code_id??''),is_active:String(c.is_active??'Y'),...(c.sector===undefined?{}:{sector:String(c.sector??'')})}); });   // v5.8.0: 업종의 분야(금융 경력 계산)
   const add=(k,v)=>{ if(v===undefined||v===null||String(v)==='') return; out.push({setting_key:k,setting_value:String(v),description:'',category:cat,updated_at:'',code_id:'',is_active:''}); };
   Object.keys(hr||{}).forEach(k=>add(k,hr[k])); Object.keys(calc||{}).forEach(k=>add(k,calc[k]));
   return out;

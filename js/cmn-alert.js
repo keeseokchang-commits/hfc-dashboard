@@ -1,4 +1,4 @@
-// HFC cmn-alert.js v5.3.0 — STF-CMN-06 알림 집계 및 연락처 유무 확인 (읽기 전용)
+// HFC cmn-alert.js v5.8.0 — STF-CMN-06 알림 집계 및 연락처 유무 확인 (읽기 전용)
 // 근거: 프로그램 설계서 §23(CMN-06), 통합 설계서 v0.9 "파생값 표"
 // 하는 일: 회신 지연·연락처 요청·인터뷰 대기·철수 예정·재확인 필요·생일 알림의 목록과 건수를 한 곳에서 계산한다.
 // 이 파일은 S39(민감·연락 정보)를 읽는 유일한 코드다. 휴대폰·이메일·요청일 열만 읽어 "있다/없다"만 돌려주고 값은 돌려주지 않는다.
@@ -54,8 +54,8 @@ function cmnDaysToBirthday(birthDate,asOf){
 }
 // 철수 예정: S25 진행 행의 종료(예정)가 기준일+철수 알림 일수 이내. 종료가 월 단위만 알려진 경우 종료 월의 직전 월 1일부터.
 function cmnExitDue(a,asOf,days){
-  const full=cmnDate(a.end_ym);
-  if(full){ const d=cmnDiffDays(asOf,a.end_ym); return d!==null&&d<=days?{due:true,end:a.end_ym,left:d}:{due:false}; }
+  const day=cmnDate(a.end_date)?a.end_date:a.end_ym;   // v5.8.0: 마지막 근무일을 알면 그 날짜로 판정한다
+  if(cmnDate(day)){ const d=cmnDiffDays(asOf,day); return d!==null&&d<=days?{due:true,end:day,left:d}:{due:false}; }
   const ym=cmnYm(a.end_ym); if(ym===null) return {due:false};
   const startFrom=cmnYmStr(ym-1)+'-01';
   const after=cmnDiffDays(startFrom,asOf);
@@ -93,6 +93,8 @@ function cmnAlerts(data,asOf,settings,presence){
   out.exitSoon=[];
   (data.assigns||[]).forEach(a=>{
     if(String(a.status??'').trim()!=='진행'||!okP(a.person_id)) return;
+    if(String(a.assign_kind??'').trim()==='HFC 투입'&&String(a.confidence??'').trim()==='예정') return;   // v5.8.0: 예정 투입은 철수 알림에 넣지 않는다
+    if((cmnDate(a.start_date)?a.start_date:cmnYm(a.start_ym)!==null?String(a.start_ym).slice(0,7)+'-01':'')>asOf) return;
     const r=cmnExitDue(a,asOf,st.exit_alert_days); if(r.due) out.exitSoon.push({assign_id:a.assign_id,person_id:a.person_id,client_name:a.client_name,end:r.end,left:r.left,confidence:a.confidence});
   });
   // 재확인 필요

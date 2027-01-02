@@ -17,12 +17,13 @@ async function loadPeople(){
   PV_DATA.gone=[]; if(!hrRoView()) try{ PV_DATA.gone=(await dbRpc('hr_trash_list',{p_request_id:REQ.request_id})||[]).filter(t=>!t.restored_at).flatMap(t=>t.info.aliases||[]); }catch(e){}   // v5.6.0 삭제한 후보에게 쓴 기호
   PROMPT_TPL=''; r.tabs.S10.rows.forEach(s=>{ if(String(s.category??'').trim()===S10_HR_SETTING_CAT&&String(s.setting_key??'').trim()==='claude_prompt_template') PROMPT_TPL=String(s.setting_value??''); });
   const st={}; r.tabs.S10.rows.forEach(s=>{ const v=parseInt(s.setting_value,10); if(['short_tenure_months','exit_alert_days','reconfirm_days'].includes(s.setting_key)&&!isNaN(v)) st[s.setting_key]=v; });
-  PV=cmnPersonViews({persons:PV_DATA.S20,roles:PV_DATA.S21,skills:PV_DATA.S22,careers:PV_DATA.S23,assigns:PV_DATA.S25,files:PV_DATA.S28,ratings:PV_DATA.S29,cands:D.S31,contacts:PV_DATA.S26},hrToday(),st,null);
+  PV=cmnPersonViews({persons:PV_DATA.S20,roles:PV_DATA.S21,skills:PV_DATA.S22,careers:PV_DATA.S23,assigns:PV_DATA.S25,files:PV_DATA.S28,ratings:PV_DATA.S29,cands:D.S31,contacts:PV_DATA.S26,sectors:cmnSectorMap(r.tabs.S10.rows)},hrToday(),st,null);
 }
 const rcAll=()=>{ if(typeof renderReco==='function'){ renderReco(); renderReply(); } };   // v5.6.0 ⑥ 후보 추천과 고객 답신(scr-request-reco.js)
 const liveLines=()=>LINES.filter(l=>!cmnYes(l.is_cancelled));
 const candsOf=lid=>D.S31.filter(c=>c.line_id===lid).sort((a,b)=>String(a.cand_id).localeCompare(String(b.cand_id)));
 const pName=pid=>{ const v=PV&&PV[pid]; if(v) return v.name; const p=(PV_DATA.S20||[]).find(x=>x.person_id===pid); return p?p.name:pid; };
+const pMark=pid=>{ const v=PV&&PV[pid]; if(!v) return ''; const t=cmnFinanceText(v.finance); return [t?`금융 경력 ${hrEsc(t)}`:'',v.avail.date?`가용일 ${hrEsc(v.avail.text)}`:''].filter(Boolean).map(x=>`<span class="hr-sub" data-pmark>${x}</span>`).join(' · ')+hrPlanText(v); };   // v5.8.0
 const pTemp=pid=>{ const p=(PV_DATA.S20||[]).find(x=>x.person_id===pid); return p&&cmnYes(p.name_temp)?'<span class="hr-badge amber">이름 확인 필요</span> ':''; };   // v5.5.0
 async function renderCands(){
   const box=hrQ('candBox'), cbox=hrQ('askBox'); if(!box) return;
@@ -51,6 +52,7 @@ function renderCandBox(){
     return `<div class="hr-line-card" data-cand="${hrEsc(c.cand_id)}">
       <div class="hr-row" style="justify-content:space-between;margin-bottom:6px"><span><b>${hrEsc(pName(c.person_id))}</b> ${pTemp(c.person_id)}<span class="hr-sub">${hrEsc(c.person_id)} · ${hrEsc(c.cand_id)}</span> ${fit} ${cmnYes(c.is_adopted)?'<span class="hr-badge green">채택 경로</span>':''}</span>
         <span class="hr-sub">경로 ${hrEsc(c.via_party_id?hrPartyLabel(pm,c.via_party_id):'-')}${c.rate_buy!==''&&c.rate_buy!==undefined?` · 매입 ${hrEsc(hrFmtMan(c.rate_buy))}만원`:''}</span></div>
+      ${pMark(c.person_id)?`<div style="margin-bottom:6px">${pMark(c.person_id)}</div>`:''}
       ${c.pitch_points?`<div class="hr-sub" style="white-space:pre-line;margin-bottom:6px">${hrEsc(c.pitch_points)}</div>`:''}
       ${dups.length?`<div class="hr-notice warn" data-dup="1">중복 추천: ${dups.map(x=>`${hrEsc(x.via_party_id?hrPartyName(pm,x.via_party_id):'-')}${x.rate_buy!==''&&x.rate_buy!==undefined?` (${hrEsc(hrFmtMan(x.rate_buy))}만원)`:''}`).join(', ')} 에서도 들어왔습니다. ${cmnYes(c.is_adopted)?'':'<button class="btn btn-secondary btn-sm" data-cact="adopt">이 경로를 채택</button>'}</div>`:''}
       ${(()=>{ const nx=cmnNextStage(stage); return closed?'':`<div class="hr-row" style="margin-bottom:8px;align-items:center"><span class="hr-badge blue" data-curstage>현재 ${hrEsc(stage)}</span>${nx?`<button class="btn btn-primary btn-sm" data-cact="next" data-next="${hrEsc(nx)}">다음 단계: ${hrEsc(nx)} ▶</button>`:''}${(()=>{ const i=CMN_STAGE_FLOW.indexOf(stage); return i>=0?CMN_STAGE_FLOW.slice(i+2).map(x=>`<button class="btn btn-secondary btn-sm" data-cact="next" data-next="${hrEsc(x)}" title="${hrEsc(x)} 단계로 바로 이동">→ ${hrEsc(x)}</button>`).join(''):''; })()}${['탈락','철회'].includes(stage)?'':'<button class="btn btn-secondary btn-sm" data-cact="drop">탈락</button>'}</div>`; })()}

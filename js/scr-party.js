@@ -1,8 +1,8 @@
-// HFC scr-party.js v5.2.0 — STF-SCR-11 거래처 관리
+// HFC scr-party.js v5.8.0 — STF-SCR-11 거래처 관리
 // 근거: 프로그램 설계서 §15(SCR-11). 거래처(S27)와 담당자(S36)를 한 곳에서 관리하고, 의뢰·발송 화면이 이 목록을 선택지로 쓴다.
 // 삭제는 없다(숨김으로 대체). 기본 행 "직접"(PTY-001)·"내부"(PTY-002)는 이름·구분 변경과 숨김이 불가능하다.
 // 의존: schema.js, common.js, cmn-sheet.js, hr-ui.js
-let D={S27:[],S36:[],S32:[],S34:[],S28:[]};
+let D={S27:[],S36:[],S32:[],S34:[],S28:[],S33:[],S31:[]};
 let selParty=null;      // 선택한 거래처 ID (null = 새 거래처 입력 중)
 let selContact=null;    // 선택한 담당자 ID (null = 새 담당자)
 let pfRoles=new Set();
@@ -38,7 +38,7 @@ function countsFor(pid){
 
 async function loadAll(){
   const box=hrQ('loadBox'); box.innerHTML='<div class="hr-empty"><span class="spinner"></span></div>';
-  const r=await hrLoadScreen(['S27','S36','S32','S34','S28']);
+  const r=await hrLoadScreen(['S27','S36','S32','S34','S28','S33','S31']);
   if(r.state!=='ok'){ hrQ('screen').style.display='none'; hrShowLoadProblem(box,r.state,r.message); return; }
   box.innerHTML=''; hrQ('screen').style.display='';
   D=r.data;
@@ -180,6 +180,7 @@ function contactsOf(pid){
   return D.S36.filter(c=>c.party_id===pid).sort((a,b)=>(hrYes(b.is_primary)-hrYes(a.is_primary))||((String(a.is_active)==='N')-(String(b.is_active)==='N'))||String(a.name).localeCompare(String(b.name),'ko'));
 }
 function renderContacts(){
+  phRender();   // ⑤ 의뢰와 지급 이력(js/party-history.js)
   const p=curParty(); if(!p){ return; }
   hrQ('ctTitle').textContent=`④ 담당자 — ${p.name}`;
   const list=contactsOf(p.party_id);

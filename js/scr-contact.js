@@ -1,5 +1,5 @@
-// HFC scr-contact.js v5.2.0 — STF-SCR-09 후보 상세 · 접촉·현행 프로젝트 (candidate-detail.html 의 "접촉·현행 프로젝트" 탭)
-// 근거: 프로그램 설계서 §13(SCR-09). 사용 탭: S26(접촉 이력 추가·수정·삭제), S25(투입·현행 프로젝트 추가·수정, 삭제 없음), S27·S03(읽기만), S23(이력서 "진행 중" 참고 표시)
+// HFC scr-contact.js v5.8.0 — STF-SCR-09 후보 상세 · 접촉·현행 프로젝트 (candidate-detail.html 의 "접촉·현행 프로젝트" 탭)
+// 근거: 프로그램 설계서 §13(SCR-09). 사용 탭: S26(접촉 이력 추가·수정·삭제), S25(투입·현행 프로젝트 추가·수정, v5.8.0부터 진행으로 되돌리기와 삭제 — 삭제한 기록은 삭제 보관함에서 되살린다), S27·S03(읽기만), S23(이력서 "진행 중" 참고 표시)
 // 정한 것(2026-10-15):
 //   · 현행 프로젝트의 시작·종료는 월(YYYY-MM)로 받는다. 일까지 쓰면 월로 자른다(설계서 "월로 자름"). 종료 월은 필수.
 //   · 고객사 선택지 = 거래처 중 구분에 '최종 고객'·'계약 창구'가 있는 곳, 경유 업체 선택지 = '매입처'·'통로 회사'·'경로'(v5.2.0 구분 이름). 선택하면 이름을 자동으로 채운다.
@@ -8,12 +8,14 @@
 //   · 접촉 저장은 ID를 미리 받아 S25→S26 순서로 쓴다. 한쪽이 실패하면 그 사실을 알리고 새로 읽는다.
 //   · 설계서 §13.6 표의 S26 수정·삭제 "—" 는 §13.9 R1(수정·삭제 가능, 확정)과 어긋나므로 R1 을 따른다(다음 개정 때 표 정정).
 // 의존: scr-cand-detail.js(D·P·V·PID·PM·ASOF·mine·fld·sel·say·save·reload·render·ACT), cmn-sheet.js, hr-ui.js
-let touch={editCur:false,editContact:'',notice:'',s03:null,s03Fail:false};
+let touch={editCur:'',editContact:'',notice:'',s03:null,s03Fail:false};
 const T_TYPES=['통화','문자','메일','미팅','기타'], T_DIR=['발신','수신'], T_CONF=['확정','예정','불확실'], T_SRC=['본인','서치업체','지인·기타'], T_KIND=['HFC 투입','외부 투입'];
 const CLIENT_ROLES=['최종 고객','계약 창구'], VIA_ROLES=['매입처','통로 회사','경로'];
 const tNorm=s=>String(s||'').replace(/\s|\(주\)|㈜/g,'').toLowerCase();
 const tYm=s=>{ const t=String(s||'').trim(); const m=/^(\d{4})-(0[1-9]|1[0-2])(-\d{2})?$/.exec(t); return m?`${m[1]}-${m[2]}`:null; };
-const progressRow=()=>mine('S25').filter(a=>String(a.status??'').trim()==='진행').sort((p,q)=>String(q.created_at||'').localeCompare(String(p.created_at||'')))[0]||null;
+const onRows=()=>mine('S25').filter(cmnAssignOn).sort((p,q)=>String(q.created_at||'').localeCompare(String(p.created_at||''))||String(q.assign_id).localeCompare(String(p.assign_id)));
+const curRows=()=>onRows().filter(a=>!cmnAssignPlan(a)&&!cmnAssignAhead(a,ASOF));   // v5.8.0: 이미 시작한 확정 기록. 예정과 시작 전 기록은 cmnPlans 로 따로 표시한다
+const progressRow=()=>curRows()[0]||null;
 const partyOpts=(roles,cur)=>{ const rows=D.S27.filter(p=>String(p.is_active??'Y').trim()!=='N'&&cmnSplit(p.roles).some(r=>roles.includes(r))||p.party_id===cur);
   return `<option value="">선택 안 함</option>`+rows.map(p=>`<option value="${hrEsc(p.party_id)}"${p.party_id===cur?' selected':''}>${hrEsc(p.name)} (${hrEsc(p.party_id)})</option>`).join(''); };
 const projOpts=cur=>{ const rows=touch.s03||[]; const miss=cur&&!rows.some(r=>r.project_id===cur)?`<option value="${hrEsc(cur)}" selected>${hrEsc(cur)} (목록 미확인)</option>`:''; return `<option value="">연결 안 함</option>`+miss+rows.map(r=>`<option value="${hrEsc(r.project_id)}"${r.project_id===cur?' selected':''}>${hrEsc(r.project_name)} (${hrEsc(r.project_id)})</option>`).join(''); };
@@ -48,7 +50,7 @@ function readCur(p){
   const v=id=>hrQ(p+id).value.trim(); let bad=false; const say=(id,m)=>{ hrQ(p+id+'Err').textContent=m; bad=true; };
   ['Kind','Client','Project','Start','End','Conf','Load','Src'].forEach(i=>{ const e=hrQ(p+i+'Err'); if(e) e.textContent=''; });
   let client=v('Client'); const party=v('ClientParty'); if(!client&&party&&PM.get(party)) client=PM.get(party).name;
-  if(!client) say('Client','고객사를 입력해 주세요.');
+  if(!client&&!(v('Kind')==='HFC 투입'&&v('ProjId'))) say('Client','고객사를 입력해 주세요.');   // v5.8.0: HFC 사업과 연결한 기록은 사업 이름만으로 충분하다
   if(!v('Project')) say('Project','프로젝트명을 입력해 주세요.');
   const s=v('Start')?tYm(v('Start')):'', e=tYm(v('End'));
   if(v('Start')&&!s) say('Start','시작 월은 YYYY-MM 형식으로 입력해 주세요.');
@@ -62,19 +64,24 @@ function readCur(p){
 
 // ── 화면 ────────────────────────────────────────────────────────────────────
 function touchHtml(){
-  const cur=progressRow(), recon=V.recon;
+  const cur=progressRow(), recon=V.recon, hfc=x=>String(x.assign_kind||'')==='HFC 투입'&&x.project_id;
+  const delB=x=>`<button class="btn btn-secondary btn-sm" data-act="delAsg" data-assign="${hrEsc(x.assign_id)}">기록 삭제</button>`;
+  const editBox=x=>`<div class="card" style="margin-top:10px" id="curEdit"><div class="card-title">투입 기록 수정 <span class="hr-sub">수정해도 마지막 확인일은 바뀌지 않습니다. 확인한 날은 접촉으로 남겨 주세요.${hfc(x)?' 월을 바꾸면 적어 둔 날짜는 지워집니다. 날짜까지 고치려면 프로젝트 화면의 「투입 인력」을 이용해 주세요.':''}</span></div>${curFields('e',x)}
+        <div class="hr-row" style="margin-top:8px"><button class="btn btn-primary" data-act="saveCur" data-assign="${hrEsc(x.assign_id)}">저장</button><button class="btn btn-secondary" data-act="cancelCur">취소</button></div></div>`;
+  const rest=[...curRows().slice(1),...cmnPlans(mine('S25'),ASOF)].map(x=>{ const plan=cmnAssignPlan(x);
+    return `<div style="border-top:1px solid var(--border);margin-top:10px;padding-top:10px" data-rest="${hrEsc(x.assign_id)}"><div><span class="hr-badge ${plan?'blue':'gray'}">${plan?'예정':cmnAssignAhead(x,ASOF)?'시작 전':'진행'}</span> ${hrEsc([x.client_name,x.project_name].filter(Boolean).join(' · ')||'-')} <span class="hr-sub">${hrAsgPeriod(x)}${x.role_code?' · '+hrEsc(x.role_code):''}${plan?' · 가용일 계산에 넣지 않음':''}</span></div>
+      ${touch.editCur===x.assign_id?editBox(x):`<div class="hr-row" style="margin-top:6px">${plan?`<button class="btn btn-primary btn-sm" data-act="fixCur" data-assign="${hrEsc(x.assign_id)}">확정으로 변경</button>`:''}<button class="btn btn-secondary btn-sm" data-act="editCur" data-assign="${hrEsc(x.assign_id)}">수정</button><button class="btn btn-secondary btn-sm" data-act="endCur" data-st="취소" data-assign="${hrEsc(x.assign_id)}">취소 처리</button>${delB(x)}</div>`}</div>`; }).join('');
   let a;
   if(cur){
     const kv=(l,x)=>`<div><span class="hr-sub">${l}</span> ${x}</div>`;
     const party=cur.client_party_id?` <span class="hr-sub">${hrEsc(hrPartyLabel(PM,cur.client_party_id))}</span>`:'';
     a=`<div class="hr-row" style="gap:18px;flex-wrap:wrap" id="curView">
       ${kv('구분',hrEsc(cur.assign_kind||'-'))}${kv('고객사',hrEsc(cur.client_name||'-')+party)}${kv('프로젝트',hrEsc(cur.project_name||'-'))}${kv('역할',hrEsc(cur.role_code||'-'))}
-      ${kv('기간',`${hrEsc(cur.start_ym||'?')} ~ ${hrEsc(cur.end_ym||'미정')}`)}${kv('확신도',hrEsc(cur.confidence||'-'))}${kv('투입률',hrEsc(cur.load_pct||'100')+'%')}
+      ${kv('기간',hrAsgPeriod(cur))}${kv('확신도',hrEsc(cur.confidence||'-'))}${kv('투입률',hrEsc(cur.load_pct||'100')+'%')}
       ${kv('경유',hrEsc(cur.via_party_id?hrPartyLabel(PM,cur.via_party_id):'-'))}${kv('정보 출처',hrEsc(cur.info_source||'-'))}${kv('마지막 확인일',hrEsc(recon?recon.last:'-'))}
       ${V.exitDue?'<span class="hr-badge amber">철수 예정</span>':''}${recon&&recon.needed?'<span class="hr-badge amber">재확인 필요</span>':''}</div>
-      ${touch.editCur?`<div class="card" style="margin-top:10px" id="curEdit"><div class="card-title">현행 프로젝트 수정 <span class="hr-sub">수정해도 마지막 확인일은 바뀌지 않습니다. 확인한 날은 접촉으로 남겨 주세요.</span></div>${curFields('e',cur)}
-        <div class="hr-row" style="margin-top:8px"><button class="btn btn-primary" data-act="saveCur" data-assign="${hrEsc(cur.assign_id)}">저장</button><button class="btn btn-secondary" data-act="cancelCur">취소</button></div></div>`
-      :`<div class="hr-row" style="margin-top:10px"><button class="btn btn-secondary btn-sm" data-act="editCur">수정</button><button class="btn btn-secondary btn-sm" data-act="endCur" data-st="종료" data-assign="${hrEsc(cur.assign_id)}">종료 처리</button><button class="btn btn-secondary btn-sm" data-act="endCur" data-st="취소" data-assign="${hrEsc(cur.assign_id)}">취소 처리</button></div>`}`;
+      ${touch.editCur===cur.assign_id?editBox(cur)
+      :`<div class="hr-row" style="margin-top:10px"><button class="btn btn-secondary btn-sm" data-act="editCur" data-assign="${hrEsc(cur.assign_id)}">수정</button><button class="btn btn-secondary btn-sm" data-act="endCur" data-st="종료" data-assign="${hrEsc(cur.assign_id)}">종료 처리</button><button class="btn btn-secondary btn-sm" data-act="endCur" data-st="취소" data-assign="${hrEsc(cur.assign_id)}">취소 처리</button>${delB(cur)}</div>`}`;
   } else {
     const rc=V.current&&V.current.kind==='resume'?V.current:null;
     a=`<div class="hr-muted" id="noCur">확인된 현행 프로젝트가 없습니다. 아래 접촉 입력에서 현행 프로젝트를 함께 기록하세요.</div>
@@ -106,8 +113,8 @@ function touchHtml(){
       <td style="white-space:nowrap"><button class="btn btn-secondary btn-sm" data-act="editCt" data-contact="${hrEsc(c.contact_id)}">수정</button> <button class="btn btn-secondary btn-sm" data-act="delCt" data-contact="${hrEsc(c.contact_id)}">삭제</button></td></tr>`; }).join('');
   const hist=cons.length?`<div class="hr-scroll"><table class="hr-table auto" style="min-width:640px"><thead><tr><th>접촉일</th><th>유형·방향</th><th>내용</th><th>표시</th><th></th></tr></thead><tbody>${cRows}</tbody></table></div>`:'<div class="hr-muted" id="noContact">접촉 기록이 없습니다.</div>';
   const past=mine('S25').filter(x=>String(x.status??'').trim()!=='진행').sort((p,q)=>String(q.end_ym||'').localeCompare(String(p.end_ym||'')));
-  const pastT=past.length?`<div class="hr-scroll"><table class="hr-table auto" style="min-width:640px"><thead><tr><th>구분</th><th>고객사</th><th>프로젝트</th><th>기간</th><th>확신도</th><th>상태</th></tr></thead><tbody>${past.map(x=>`<tr data-assign="${hrEsc(x.assign_id)}"><td>${hrEsc(x.assign_kind||'-')}</td><td>${hrEsc(x.client_name||'-')}</td><td>${hrEsc(x.project_name||'-')}</td><td>${hrEsc(x.start_ym||'?')} ~ ${hrEsc(x.end_ym||'?')}</td><td>${hrEsc(x.confidence||'-')}</td><td>${hrEsc(x.status||'-')}</td></tr>`).join('')}</tbody></table></div>`:'<div class="hr-muted" id="noPast">과거 투입 이력이 없습니다.</div>';
-  return `<div class="card"><div class="card-title">현행 프로젝트</div>${a}</div>
+  const pastT=past.length?`<div class="hr-scroll"><table class="hr-table auto" style="min-width:640px"><thead><tr><th>구분</th><th>고객사</th><th>프로젝트</th><th>기간</th><th>확신도</th><th>상태</th><th></th></tr></thead><tbody>${past.map(x=>`<tr data-assign="${hrEsc(x.assign_id)}"><td>${hrEsc(x.assign_kind||'-')}</td><td>${hrEsc(x.client_name||'-')}</td><td>${hrEsc(x.project_name||'-')}</td><td>${hrAsgPeriod(x)}</td><td>${hrEsc(x.confidence||'-')}</td><td>${hrEsc(x.status||'-')}</td><td style="white-space:nowrap"><button class="btn btn-secondary btn-sm" data-act="reopenCur" data-assign="${hrEsc(x.assign_id)}">진행으로 되돌리기</button> ${delB(x)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="hr-muted" id="noPast">과거 투입 이력이 없습니다.</div>';
+  return `<div class="card"><div class="card-title">현행 프로젝트</div>${a}${rest}</div>
     <div class="card"><div class="card-title">접촉 입력</div>${form}</div>
     <div class="card"><div class="card-title">접촉 이력 <span class="hr-sub">최신순</span></div>${touch.notice?`<div class="hr-notice" id="ctNotice">${hrEsc(touch.notice)}</div>`:''}${hist}</div>
     <div class="card"><div class="card-title">과거 투입 이력</div>${pastT}</div>`;
@@ -146,7 +153,9 @@ const failMsg=r=>toast((r&&r.message)||hrSaveFailText(r),true);
 async function saveTouch(btn){
   const c=readContact('n'); const useCur=hrQ('nCurOn').checked; const cv=useCur?readCur('n'):{};
   if(!c||(useCur&&!cv)) return;
-  const old=progressRow(); const same=useCur&&old&&tNorm(old.client_name)===tNorm(cv.client_name)&&tNorm(old.project_name)===tNorm(cv.project_name);
+  // 같은 프로젝트의 기록이 있으면(진행 · 예정) 그 기록을 고친다. 새 기록이 예정이거나 아직 시작하지 않았으면 지금 진행 중인 기록은 그대로 둔다(v5.8.0)
+  const hit=useCur?onRows().find(x=>(cv.project_id&&x.project_id===cv.project_id)||(tNorm(x.client_name)===tNorm(cv.client_name)&&tNorm(x.project_name)===tNorm(cv.project_name))):null, same=!!hit;
+  const later=useCur&&(cmnAssignPlan({...cv,status:'진행'})||cmnAssignAhead({...cv,status:'진행'},ASOF)), old=same?hit:later?null:progressRow();
   if(useCur&&old&&!same&&!confirm(`진행 중인 프로젝트(${[old.client_name,old.project_name].filter(Boolean).join(' · ')})를 종료로 바꾸고 새로 등록합니다.`)) return;
   await hrBusy(btn,async()=>{
     if(!useCur){ const r=await hrAppend('S26',{person_id:PID,...c}); if(!r.ok){ failMsg(r); return; } touch.notice=''; toast('접촉을 저장했습니다.'); await reload(); return; }
@@ -171,14 +180,18 @@ async function saveTouch(btn){
 async function saveCur(btn){
   const row=D.S25.find(x=>x.assign_id===btn.dataset.assign); if(!row) return; const cv=readCur('e'); if(!cv) return;
   await hrBusy(btn,async()=>{ const r=await hrUpdate('S25',row.assign_id,cv,{readUpdatedAt:row.updated_at});
-    if(r.ok){ touch.editCur=false; toast('현행 프로젝트를 수정했습니다.'); await reload(); } else failMsg(r); });
+    if(r.ok){ touch.editCur=''; toast('투입 기록을 수정했습니다.'); await reload(); } else failMsg(r); });
 }
 async function endCur(btn){
   const row=D.S25.find(x=>x.assign_id===btn.dataset.assign); if(!row) return; const st=btn.dataset.st;
-  if(!confirm(`진행 중인 프로젝트를 ${st}로 바꿉니다. 기록은 과거 투입 이력에 남습니다.`)) return;
+  if(!confirm(`진행 중인 프로젝트를 ${st}로 바꿉니다. 기록은 과거 투입 이력에 남고, 거기에서 다시 진행으로 되돌릴 수 있습니다.`)) return;
   await hrBusy(btn,async()=>{ const r=await hrUpdate('S25',row.assign_id,{status:st},{readUpdatedAt:row.updated_at});
-    if(r.ok){ touch.editCur=false; toast(`${st} 처리했습니다.`); await reload(); } else failMsg(r); });
+    if(r.ok){ touch.editCur=''; toast(`${st} 처리했습니다.`); await reload(); } else failMsg(r); });
 }
+async function setAsg(btn,ch,ok){ const row=D.S25.find(x=>x.assign_id===btn.dataset.assign); if(!row) return;
+  await hrBusy(btn,async()=>{ const r=await hrUpdate('S25',row.assign_id,ch,{readUpdatedAt:row.updated_at}); if(r.ok){ toast(ok); await reload(); } else failMsg(r); }); }
+const reopenCur=b=>setAsg(b,{status:'진행'},'진행으로 되돌렸습니다.'), fixCur=b=>setAsg(b,{confidence:'확정'},'확정으로 변경했습니다.');
+const delAsg=b=>trOpen('투입 기록',b.dataset.assign,{after:async()=>{ const p=await hrReadOne('S20',PID); if(p===null) setTimeout(()=>{ location.href='candidate.html'; },700); else await reload(); }});
 async function saveCt(btn){
   const row=D.S26.find(x=>x.contact_id===btn.dataset.contact); if(!row) return; const c=readContact('x'); if(!c) return;
   await hrBusy(btn,async()=>{ const r=await hrUpdate('S26',row.contact_id,c,{readUpdatedAt:row.updated_at});
@@ -196,9 +209,9 @@ async function delCt(btn){
     touch.notice=''; touch.editContact=''; toast('접촉 이력을 삭제했습니다.'); await reload();
   });
 }
-Object.assign(ACT,{saveTouch,saveCur,endCur,saveCt,delCt,
+Object.assign(ACT,{saveTouch,saveCur,endCur,reopenCur,fixCur,delAsg,saveCt,delCt,
   toggleCur:()=>{ hrQ('nCurBox').style.display=hrQ('nCurOn').checked?'':'none'; },
-  editCur:()=>{ touch.editCur=true; render(); },cancelCur:()=>{ touch.editCur=false; render(); },
+  editCur:b=>{ touch.editCur=b.dataset.assign; render(); },cancelCur:()=>{ touch.editCur=''; render(); },
   editCt:b=>{ touch.editContact=b.dataset.contact; render(); const e=hrQ('ctEdit'); if(e&&e.scrollIntoView) e.scrollIntoView({block:'center'}); },cancelCt:()=>{ touch.editContact=''; render(); }});
 document.addEventListener('change',ev=>{
   const e=ev.target; if(e.dataset.curkind) onKind(e); else if(e.dataset.curproj) onProj(e); else if(e.dataset.curparty) onParty(e);

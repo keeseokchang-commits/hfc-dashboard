@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 거래처 관리</title>
-<link rel="stylesheet" href="css/common.css?v=5.7.0">
-<link rel="stylesheet" href="css/hr.css?v=5.7.0">
+<link rel="stylesheet" href="css/common.css?v=5.8.0">
+<link rel="stylesheet" href="css/hr.css?v=5.8.0">
 </head>
 <body data-page="party">
 
@@ -37,6 +37,10 @@
           <div class="card-title">② 거래처 목록 <button class="btn btn-primary btn-sm" id="btnNewParty" onclick="newParty()">+ 새 거래처</button></div>
           <div class="hr-help" style="margin-bottom:8px">건수(담당자·의뢰·발송·이력서·사업기회)는 읽기 전용 집계입니다.</div>
           <div id="partyList"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">매입처별 성사 기록</div>
+          <div id="phCompare"></div>
         </div>
       </div>
 
@@ -88,6 +92,13 @@
             <div class="hr-row" style="margin-top:10px"><button class="btn btn-primary" id="btnSaveContact" onclick="saveContact()">담당자 저장</button> <button class="btn btn-danger" id="btnDeleteContact" onclick="deleteContact()" style="display:none">담당자 삭제</button></div>
           </div>
         </div>
+
+        <!-- ⑤ 의뢰와 지급 이력(v5.8.0, 매입처만) -->
+        <div class="card" id="historyCard" style="display:none">
+          <div class="card-title"><span id="phTitle">⑤ 의뢰와 지급 이력</span></div>
+          <div id="phStat"></div>
+          <div id="phPay" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border)"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -96,18 +107,19 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=5.7.0"></script>
-<script src="js/common.js?v=5.7.0"></script>
+<script src="js/schema.js?v=5.8.0"></script>
+<script src="js/common.js?v=5.8.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=5.7.0"></script>
-<script src="js/perm.js?v=5.7.0"></script>
-<script src="js/auth.js?v=5.7.0"></script>
-<script src="js/db.js?v=5.7.0"></script>
-<script src="js/close.js?v=5.7.0"></script>
-<script src="js/cmn-sheet.js?v=5.7.0"></script>
-<script src="js/cmn-derive.js?v=5.7.0"></script>
-<script src="js/hr-ui.js?v=5.7.0"></script>
-<script src="js/scr-party.js?v=5.7.0"></script>
-<script src="js/nav.js?v=5.7.0"></script>
+<script src="js/sb.js?v=5.8.0"></script>
+<script src="js/perm.js?v=5.8.0"></script>
+<script src="js/auth.js?v=5.8.0"></script>
+<script src="js/db.js?v=5.8.0"></script>
+<script src="js/close.js?v=5.8.0"></script>
+<script src="js/cmn-sheet.js?v=5.8.0"></script>
+<script src="js/cmn-derive.js?v=5.8.0"></script>
+<script src="js/hr-ui.js?v=5.8.0"></script>
+<script src="js/scr-party.js?v=5.8.0"></script>
+<script src="js/party-history.js?v=5.8.0"></script>
+<script src="js/nav.js?v=5.8.0"></script>
 </body>
 </html>

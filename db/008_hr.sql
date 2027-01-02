@@ -126,7 +126,8 @@ create table if not exists public.hr_person(          -- S20_PERSON 인력
   is_active text check (is_active in ('Y','N')),
   created_at date,
   updated_at text check (updated_at ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}( [0-9]{2}:[0-9]{2}(:[0-9]{2})?)?$'),
-  name_temp text check (name_temp in ('Y','N'))
+  name_temp text check (name_temp in ('Y','N')),
+  name_only text check (name_only in ('Y','N'))
 );
 create index if not exists hr_person_merged_into on public.hr_person(merged_into);
 create table if not exists public.hr_person_private(          -- S39_PERSON_PRIVATE 연락처
@@ -303,7 +304,10 @@ create table if not exists public.hr_assignment(          -- S25_ASSIGNMENT 투�
   info_source text check (info_source in ('본인','서치업체','지인·기타')),
   source_contact_id text,
   created_at date,
-  updated_at text check (updated_at ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}( [0-9]{2}:[0-9]{2}(:[0-9]{2})?)?$')
+  updated_at text check (updated_at ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}( [0-9]{2}:[0-9]{2}(:[0-9]{2})?)?$'),
+  est_name text,
+  start_date date,
+  end_date date
 );
 create index if not exists hr_assignment_person_id on public.hr_assignment(person_id);
 create index if not exists hr_assignment_client_party_id on public.hr_assignment(client_party_id);

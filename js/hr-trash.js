@@ -1,12 +1,12 @@
-// HFC hr-trash.js v5.6.0 — 삭제와 되돌리기: 삭제 확인 창(함께 지울 것 · 남는 것)과 삭제 보관함(되살리기 · 완전 삭제)
+// HFC hr-trash.js v5.8.0 — 삭제와 되돌리기: 삭제 확인 창(함께 지울 것 · 남는 것)과 삭제 보관함(되살리기 · 완전 삭제)
 // 근거: 인력의뢰 빠른 처리 설계안 v0.4 §5.6 (승인 2027-01-02), DB 변경 020(db/017)
 // 정한 것: ① 무엇을 지울지는 DB 함수가 정하고, 이 화면은 그 내용을 보여 준 뒤 삭제를 요청한다. ② 본 뒤에 달라졌으면 지우지 않고 바뀐 내용을 다시 보여 준다.
 //          ③ 막힌 경우에는 사유와 푸는 방법을 함께 적는다. ④ 지운 내용은 30일 동안 보관함에서 되살릴 수 있고, 완전 삭제는 관리자만 한다.
-// 쓰는 방법: trOpen('후보'|'발송 내역'|'의뢰'|'인력 등록', 번호, {after: 지운 뒤 할 일}) · trBox(의뢰 번호 또는 '', {after: 되살린 뒤 할 일})
+// 쓰는 방법: trOpen('후보'|'발송 내역'|'의뢰'|'인력 등록'|'투입 기록', 번호, {after: 지운 뒤 할 일}) · trBox(의뢰 번호 또는 '', {after: 되살린 뒤 할 일})
 // 의존: db.js(dbRpc · dbErrText), hr-ui.js(hrEsc · hrBusy · hrFileOk), common.js(toast)
 const TR_DAYS=30;
 const trErr=e=>/Could not find the function|PGRST202/.test(String(e&&e.msg||e))?'삭제 기능의 DB 준비가 끝나지 않았습니다. 안내서의 DB 준비(017_trash.sql)를 먼저 실행해 주세요.':e&&e.kind==='etc'?e.msg:dbErrText(e);
-const TR_ASK={후보:'후보 삭제','발송 내역':'발송 내역 삭제',의뢰:'의뢰 삭제','인력 등록':'인력 등록 취소'};
+const TR_ASK={후보:'후보 삭제','발송 내역':'발송 내역 삭제',의뢰:'의뢰 삭제','인력 등록':'인력 등록 취소','투입 기록':'투입 기록 삭제'};
 // 열린 창 하나. html 을 바꿔 가며 쓴다. 바깥을 눌러도 닫지 않는다(실수 방지)
 function trModal(onClick){
   document.querySelectorAll('.hr-modal-ov[data-tr-ov]').forEach(x=>x.remove());

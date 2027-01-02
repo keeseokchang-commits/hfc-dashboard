@@ -45,7 +45,7 @@ async function loadAll(){
   if(had){ const e=q('secForm'); if(e&&e.scrollIntoView) e.scrollIntoView({block:'start'}); }
 }
 function build(){
-  const views=cmnPersonViews({persons:D.S20,roles:D.S21,skills:D.S22,careers:D.S23,assigns:D.S25,files:D.S28,ratings:D.S29,cands:D.S31,contacts:D.S26},ASOF,settingsOf(D.S10),null);
+  const views=cmnPersonViews({persons:D.S20,roles:D.S21,skills:D.S22,careers:D.S23,assigns:D.S25,files:D.S28,ratings:D.S29,cands:D.S31,contacts:D.S26,sectors:cmnSectorMap(D.S10)},ASOF,settingsOf(D.S10),null);
   SKILLS=cmnGroup(D.S22,'person_id'); CAREERS=cmnGroup(D.S23,'person_id');
   return Object.values(views).map(v=>{ const cs=CAREERS.get(v.id)||[]; v.inds=new Set(cs.map(c=>c.industry).filter(Boolean)); v.types=new Set(cs.flatMap(c=>cmnSplit(c.project_type)));
     v.skillSet=new Set([...(SKILLS.get(v.id)||[]).map(s=>String(s.skill_name||'').toLowerCase()),...cs.flatMap(c=>cmnSplit(c.tech).map(x=>x.toLowerCase()))]); return v; });
@@ -86,8 +86,8 @@ function filtered(){
 const onLine=pid=>D.S31.filter(c=>c.line_id===LINE.line_id&&c.person_id===pid);
 function rowHtml(v){
   const on=onLine(v.id); const g=v.grade||(v.gradeReported?v.gradeReported+'(기재)':'등급 미정');
-  return `<tr data-id="${hrEsc(v.id)}"><td><b>${hrEsc(v.name)}</b><div class="hr-sub">${hrEsc(v.id)}</div></td><td>${hrEsc(v.roleLabel||'-')}<div class="hr-sub">${hrEsc(g)}</div></td><td>${hrEsc(v.skills.slice(0,4).join(', ')||'-')}</td>
-    <td>${hrEsc(v.age.label||'-')}</td><td class="r">${hrEsc(v.years.applied.years)}년</td><td>${hrEsc(v.avail.text)}</td>
+  return `<tr data-id="${hrEsc(v.id)}"><td><b>${hrEsc(v.name)}</b> ${hrNameOnly(v)}<div class="hr-sub">${hrEsc(v.id)}</div></td><td>${hrEsc(v.roleLabel||'-')}<div class="hr-sub">${hrEsc(g)}</div></td><td>${hrEsc(v.skills.slice(0,4).join(', ')||'-')}</td>
+    <td>${hrEsc(v.age.label||'-')}</td><td class="r">${hrEsc(v.years.applied.years)}년</td><td>${hrFinText(v)}</td><td>${hrEsc(v.avail.text)}${hrPlanText(v)}</td>
     <td>${v.rating.flag==='블랙'?'<span class="hr-badge red">블랙</span> ':v.rating.flag==='화이트'?'<span class="hr-badge green">화이트</span> ':''}${on.length?`<span class="hr-badge blue" data-onlist="1">이 라인에 등록됨 ${on.length}</span> `:''}${v.review?'<span class="hr-badge red">검토 필요</span>':''}</td>
     <td><button class="btn ${SEL===v.id?'btn-primary':'btn-secondary'} btn-sm" data-act="pick" data-id="${hrEsc(v.id)}">${SEL===v.id?'선택됨':'선택'}</button></td></tr>`;
 }
@@ -96,7 +96,7 @@ function renderList(){
   if(!VIEWS.length){ box.innerHTML=`<div class="hr-empty" id="noMatch">${MSG.none}</div>`; q('listCount').textContent=''; return; }
   const list=filtered(); q('listCount').textContent=`${list.length}명`;
   if(!list.length){ box.innerHTML=`<div class="hr-empty" id="noMatch">${MSG.none}</div>`; return; }
-  const cols=[['후보',150],['역할·등급',150],['핵심 기술',200],['나이',100],['연차',60],['가용',90],['표시',200],['',80]];
+  const cols=[['후보',150],['역할·등급',150],['핵심 기술',200],['나이',100],['연차',60],['금융 경력',120],['가용',120],['표시',200],['',80]];
   box.innerHTML=`<div class="hr-scroll"><table class="hr-table auto" style="min-width:${cols.reduce((s,c)=>s+c[1],0)}px"><thead><tr>${cols.map(([l,w],i)=>`<th class="${i===4?'r':''}" style="width:${w}px">${l}</th>`).join('')}</tr></thead><tbody>${list.slice(0,shown).map(rowHtml).join('')}</tbody></table></div>`
     +(list.length>shown?`<div style="text-align:center;margin-top:10px"><button class="btn btn-secondary" id="btnMore">더 보기 (남은 ${list.length-shown}명)</button></div>`:'');
 }
@@ -133,7 +133,7 @@ function renderForm(){
     <div class="hr-row">
       ${F('fVia','경로 (추천한 곳)',`<select class="hr-select" id="fVia"><option value="">선택</option>${via.map(x=>`<option value="${hrEsc(x.v)}">${hrEsc(x.t)}</option>`).join('')}<option value="${HQ_NEW}">+ 새 업체 등록…</option></select>`,true)}
       ${F('fRecv','추천 수령일',`<input class="hr-input" type="date" id="fRecv" value="${hrEsc(ASOF)}">`,true)}
-      <div class="hr-field"><label>가용 시기</label><div class="hr-sub" style="padding:8px 0" id="availTxt">${hrEsc(v.avail.text)}${v.person.avail_text?` · ${hrEsc(v.person.avail_text)}`:''}</div></div>
+      <div class="hr-field"><label>가용 시기</label><div class="hr-sub" style="padding:8px 0" id="availTxt">${hrEsc(v.avail.text)}${v.person.avail_text?` · ${hrEsc(v.person.avail_text)}`:''}${hrPlanText(v)}</div></div>
     </div>
     <div class="hr-rate-pair" style="margin-top:6px">
       ${F('fBuy','매입 단가 (만원/월) · 업체 제시',`<input class="hr-input num hr-amt" id="fBuy" inputmode="decimal">`)}

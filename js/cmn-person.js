@@ -1,4 +1,4 @@
-// HFC cmn-person.js v2.9.81 — STF-CMN-04 후보 파생값 (읽기 전용 · 시트에 쓰지 않음)
+// HFC cmn-person.js v5.8.0 — STF-CMN-04 후보 파생값 (읽기 전용 · 시트에 쓰지 않음)
 // 근거: 프로그램 설계서 §7(SCR-04)·§11(SCR-07)·§12(SCR-08)의 계산 항목, §21(CMN-04), claude/grade-estimation-rule-v0.1(등급 추정, 사용자 승인 2026-10-10)
 // 원칙: cmn-derive.js 와 같다 — 화면이 이미 읽은 행 배열과 기준일만 받는다 / 입력이 부족하면 "미상"을 돌려주고 추측하지 않는다 / 시트에 쓰지 않는다.
 // 이 파일은 S39를 읽지 않는다(연락처 유무는 cmn-alert.js 의 cmnContactPresence 만 읽는다).
@@ -39,22 +39,31 @@ function cmnMultiRole(careers){
 }
 
 // ── 현행 프로젝트 · 가용일 ────────────────────────────────────────────────────
-// S25 진행 행(후보당 최대 1). 없으면 이력서의 "진행 중" 줄을 참고 정보(미확인)로만 돌려준다.
-function cmnCurrentProject(assigns,careers){
-  const a=(assigns||[]).filter(x=>String(x.status??'').trim()==='진행');
+// v5.8.0: 투입 기록은 예정과 확정으로 나뉘고 한 사람에게 여러 건이 있을 수 있다(활용·개선 설계안 §4 Phase 3).
+//   예정 = HFC 사업의 「예정」 기록. 현행 프로젝트 · 가용일 · 철수 예정에는 넣지 않고 참고로만 표시한다.
+const cmnAssignOn=a=>String(a.status??'').trim()==='진행';
+const cmnAssignPlan=a=>cmnAssignOn(a)&&String(a.assign_kind??'').trim()==='HFC 투입'&&String(a.confidence??'').trim()==='예정';
+const cmnAssignStart=a=>cmnDate(a.start_date)?String(a.start_date):(cmnYm(a.start_ym)!==null?String(a.start_ym).slice(0,7)+'-01':'');
+const cmnAssignEnd=a=>cmnDate(a.end_date)?String(a.end_date):String(a.end_ym||'');
+const cmnAssignAhead=(a,asOf)=>cmnAssignOn(a)&&!!asOf&&cmnAssignStart(a)>asOf;   // 아직 시작하지 않음
+// 예정이거나 아직 시작하지 않은 기록(시작 빠른 순) — 화면에서 따로 표시한다
+const cmnPlans=(assigns,asOf)=>(assigns||[]).filter(a=>cmnAssignPlan(a)||cmnAssignAhead(a,asOf)).sort((p,q)=>cmnAssignStart(p).localeCompare(cmnAssignStart(q))||String(p.assign_id).localeCompare(String(q.assign_id)));
+// S25 진행 행 중 이미 시작한 확정 기록(가장 늦게 끝나는 것). 없으면 이력서의 "진행 중" 줄을 참고 정보(미확인)로만 돌려준다.
+function cmnCurrentProject(assigns,careers,asOf){
+  const a=(assigns||[]).filter(x=>cmnAssignOn(x)&&!cmnAssignPlan(x)&&!cmnAssignAhead(x,asOf));
   if(a.length){ const x=a.slice().sort((p,q)=>String(q.created_at||'').localeCompare(String(p.created_at||'')))[0];
-    return {kind:'assign',client:x.client_name||'',project:x.project_name||'',end_ym:x.end_ym||'',confidence:x.confidence||'',assign_kind:x.assign_kind||'',assign_id:x.assign_id}; }
+    return {kind:'assign',client:x.client_name||'',project:x.project_name||'',end_ym:cmnAssignEnd(x),confidence:x.confidence||'',assign_kind:x.assign_kind||'',assign_id:x.assign_id,more:a.length-1}; }
   const c=(careers||[]).filter(x=>cmnYes(x.is_current)).sort((p,q)=>String(q.start_ym||'').localeCompare(String(p.start_ym||'')))[0];
   if(c) return {kind:'resume',client:c.client_name||c.employer||'',project:c.project_name||'',end_ym:'',confidence:'',assign_kind:''};
   return null;
 }
-// 가용일: 진행 중 S25 종료 다음 달(월 표기), 없으면 S20.avail_from. 반환 {text,date:'YYYY-MM-DD'|null,kind}
+// 가용일: 확정된 진행 기록 중 가장 늦은 종료의 다음(마지막 근무일을 알면 그다음 날, 월만 알면 다음 달), 없으면 S20.avail_from. 예정 기록은 계산에 넣지 않는다. 반환 {text,date:'YYYY-MM-DD'|null,kind}
 function cmnAvailable(person,assigns,asOf){
-  const act=(assigns||[]).filter(x=>String(x.status??'').trim()==='진행');
+  const act=(assigns||[]).filter(x=>cmnAssignOn(x)&&!cmnAssignPlan(x));
   if(act.length){
-    const ends=act.map(x=>cmnYm(String(x.end_ym||'').slice(0,7))).filter(n=>n!==null);
-    if(!ends.length) return {text:'종료 미정',date:null,kind:'open'};
-    const ym=cmnYmStr(Math.max(...ends)+1); return {text:ym,date:ym+'-01',kind:'assign'};
+    const ends=act.map(x=>{ if(cmnDate(x.end_date)){ const d=cmnAddDays(x.end_date,1); return {text:d,date:d}; } const n=cmnYm(String(x.end_ym||'').slice(0,7)); if(n===null) return null; const ym=cmnYmStr(n+1); return {text:ym,date:ym+'-01'}; });
+    if(ends.every(x=>!x)) return {text:'종료 미정',date:null,kind:'open'};
+    const m=ends.filter(Boolean).sort((p,q)=>q.date.localeCompare(p.date))[0]; return {...m,kind:'assign'};
   }
   const f=String(person&&person.avail_from||'').trim();
   if(cmnDate(f)) return {text:f,date:f,kind:'avail_from'};
@@ -71,6 +80,24 @@ function cmnRouteInfo(files,cands){
   const search=[...ids].filter(x=>!CMN_BASE_ROUTES.has(x));
   return {latestPartyId:fs[0]?fs[0].source_party_id:'',count:search.length,partyIds:[...ids],searchIds:search};
 }
+
+// ── 금융 경력: 업종의 분야가 「금융」인 경력의 개월 수(겹친 달은 한 번)와 가장 최근 시점 ─────────
+// sectors: {업종 이름: 분야}(cmnSectorMap). 반환 {months, last:'YYYY-MM', now 진행 중인가, n 금융 경력 줄 수, noDate 기간을 모르는 줄 수, unknown 업종이나 분야를 모르는 프로젝트 줄 수}
+function cmnSectorMap(s10){ const m={}; (s10||[]).forEach(r=>{ if(String(r.category??'').trim()==='industry') m[String(r.setting_key??'').trim()]=String(r.sector??'').trim(); }); return m; }
+function cmnFinance(careers,sectors,asOf){
+  const o={months:0,last:'',now:false,n:0,noDate:0,unknown:0}, spans=[]; let top=null;
+  (careers||[]).forEach(c=>{
+    const s=(sectors||{})[String(c.industry??'').trim()]; if(!s){ if(String(c.kind??'').trim()!=='회사재직') o.unknown++; return; } if(s!=='금융') return;
+    o.n++; const r=cmnCareerSpan(c,asOf); if(!r.ok){ o.noDate++; return; }
+    spans.push(r); if(top===null||r.e>top) top=r.e; if(cmnYes(c.is_current)) o.now=true;
+  });
+  o.months=cmnUnionMonths(spans); o.last=top===null?'':cmnYmStr(top); return o;
+}
+// 개월 수 표기: 1년 미만은 개월, 그 이상은 년과 개월
+const cmnMonthsText=m=>m<12?`${m}개월`:`${Math.floor(m/12)}년${m%12?` ${m%12}개월`:''}`;
+const cmnFinanceText=f=>!f.n?'':!f.months?'기간 미상':`${cmnMonthsText(f.months)}, ${f.now?'진행 중':`최근 ${f.last}`}`;
+// 이름만 등록한 인력: 견적의 이름으로 먼저 등록했고 아직 이력서가 없다
+const cmnNameOnly=(p,files)=>cmnYes(p&&p.name_only)&&!(files||[]).length;
 
 // ── 학력·자격 판별(S24) ───────────────────────────────────────────────────────
 function cmnDegreeOf(c){
@@ -139,9 +166,9 @@ function cmnPersonViews(data,asOf,settings,presence){
     if(cmnPersonHidden(p)) return; const id=p.person_id; const get=k=>g[k].get(id)||[];
     const careers=get('careers'), assigns=get('assigns');
     const roles=cmnRoleList(get('roles'),careers,asOf); const multi=cmnMultiRole(careers);
-    const yrs=cmnCareerYears(careers,p,asOf); const age=cmnAge(p,asOf); const cur=cmnCurrentProject(assigns,careers); const av=cmnAvailable(p,assigns,asOf);
+    const yrs=cmnCareerYears(careers,p,asOf); const age=cmnAge(p,asOf); const cur=cmnCurrentProject(assigns,careers,asOf); const av=cmnAvailable(p,assigns,asOf);
     const route=cmnRouteInfo(get('files'),get('cands')); const rating=cmnLatestRating(get('ratings')); const short=cmnShortTenure(careers,asOf,st.short_tenure_months);
-    const progress=assigns.filter(x=>String(x.status??'').trim()==='진행');
+    const progress=assigns.filter(x=>cmnAssignOn(x)&&!cmnAssignPlan(x)&&!cmnAssignAhead(x,asOf));
     const exitDue=progress.map(a=>cmnExitDue(a,asOf,st.exit_alert_days)).find(r=>r.due)||null;
     const recon=cmnReconfirm(get('contacts'),asOf,st.reconfirm_days);
     const pending=careers.filter(c=>String(c.review_state??'').trim()==='검토필요').length;
@@ -152,7 +179,7 @@ function cmnPersonViews(data,asOf,settings,presence){
     const pres=presence===null||presence===undefined?null:(presence[id]||{has:false});
     out[id]={id,person:p,name:p.name||id,aliasNames:alias.get(id)||[],roles,roleLabel:cmnRoleLabel(roles),multi,
       grade:String(p.grade||''),gradeReported:String(p.grade_reported||''),gradeDiff:!!(p.grade&&p.grade_reported&&p.grade!==p.grade_reported),
-      age,years:yrs,current:cur,avail:av,route,rating,short,exitDue,recon,pending,review,skills:skills.slice(0,6),industries:industries.slice(0,3),
+      age,years:yrs,current:cur,avail:av,plans:cmnPlans(assigns,asOf),finance:cmnFinance(careers,data.sectors,asOf),nameOnly:cmnNameOnly(p,get('files')),band:typeof rateBandOf==='function'?rateBandOf(p.desired_rate,st.std):'',route,rating,short,exitDue,recon,pending,review,skills:skills.slice(0,6),industries:industries.slice(0,3),
       contact:pres===null?'unknown':(pres.has?'yes':'no'),
       search:[p.name,p.name_en,...(alias.get(id)||[]),...skills,...Object.keys(inds),...careers.flatMap(c=>[c.client_name,c.project_name,c.employer]),cur&&cur.client,cur&&cur.project,...roles.map(r=>r.code)].filter(Boolean).join(' ').toLowerCase()};
   });

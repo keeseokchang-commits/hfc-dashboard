@@ -129,7 +129,7 @@ const HR_TABS={
     cols:'log_id:ID,cand_id:ID,stage:E,stage_date:D,memo:T,created_at:D',
     enums:{stage:STAGE8}},
   S20:{tab:'S20_PERSON',rows:1000,mode:'row',id:{prefix:'PSN-',digits:4},
-    cols:'person_id:ID,name:T,name_en:T,birth_date:D,birth_year:N0,birth_precision:E,birth_source:E,gender:E,region:T,employment_type:E,grade:E,grade_reported:E,career_years_reported:N1,career_years_manual:N1,career_manual_note:T,career_manual_at:D,desired_rate_text:T,desired_rate:N0,avail_text:T,avail_from:D,summary:TL,review_state:E,merged_into:ID,is_active:YN,created_at:D,updated_at:DT,name_temp:YN',   // v5.5.0(db/016): 이름을 모르는 후보의 임시 이름 여부
+    cols:'person_id:ID,name:T,name_en:T,birth_date:D,birth_year:N0,birth_precision:E,birth_source:E,gender:E,region:T,employment_type:E,grade:E,grade_reported:E,career_years_reported:N1,career_years_manual:N1,career_manual_note:T,career_manual_at:D,desired_rate_text:T,desired_rate:N0,avail_text:T,avail_from:D,summary:TL,review_state:E,merged_into:ID,is_active:YN,created_at:D,updated_at:DT,name_temp:YN,name_only:YN',   // name_only: v5.8.0(db/019) 견적의 이름만으로 먼저 등록한 인력 /   // v5.5.0(db/016): 이름을 모르는 후보의 임시 이름 여부
     enums:{birth_precision:['일','연도추정','미상'],birth_source:['주민번호','이력서','수동'],gender:['남','여'],
       employment_type:['프리랜서','정규직','법인','기타'],grade:GRADE4,grade_reported:GRADE4,review_state:['확정','검토필요']}},
   S39:{tab:'S39_PERSON_PRIVATE',rows:1000,mode:'row',id:null, // 키 person_id는 S20에서 받는다(1:1) — 발번 대상 아님
@@ -149,7 +149,7 @@ const HR_TABS={
     enums:{kind:['회사재직','프로젝트'],duration_basis:['날짜계산','기간표기','추정'],exit_reason:['정상종료','중도이탈','사유불명'],
       origin:['resume','수동'],review_state:['확정','검토필요']}},
   S25:{tab:'S25_ASSIGNMENT',rows:3000,mode:'row',id:{prefix:'ASG-',digits:5},
-    cols:'assign_id:ID,person_id:ID,assign_kind:E,project_id:ID,client_name:T,client_party_id:ID,project_name:T,role_code:C,start_ym:M,end_ym:M,confidence:E,status:E,load_pct:N0,via_party_id:ID,info_source:E,source_contact_id:ID,created_at:D,updated_at:DT',
+    cols:'assign_id:ID,person_id:ID,assign_kind:E,project_id:ID,client_name:T,client_party_id:ID,project_name:T,role_code:C,start_ym:M,end_ym:M,confidence:E,status:E,load_pct:N0,via_party_id:ID,info_source:E,source_contact_id:ID,created_at:D,updated_at:DT,est_name:T,start_date:D,end_date:D',   // v5.8.0(db/019): 견적의 이름 · 투입 시작일 · 마지막 근무일(HFC 사업)
     enums:{assign_kind:['HFC 투입','외부 투입'],confidence:['확정','예정','불확실'],status:['진행','종료','취소'],info_source:['본인','서치업체','지인·기타']}},
   S26:{tab:'S26_CONTACT_LOG',rows:6000,mode:'row',id:{prefix:'CT-',digits:6},
     cols:'contact_id:ID,person_id:ID,contact_date:D,type:E,direction:E,summary:TL,feedback:TL,next_action:T,next_date:D,assign_id:ID,created_at:D,updated_at:DT',

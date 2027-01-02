@@ -1,11 +1,11 @@
-// HFC scr-cand-detail.js v5.6.0 — STF-SCR-07 후보 상세(개요) · SCR-08 경력 · SCR-10 의뢰·경로·이력서
+// HFC scr-cand-detail.js v5.8.0 — STF-SCR-07 후보 상세(개요) · SCR-08 경력 · SCR-10 의뢰·경로·이력서
 // 근거: 프로그램 설계서 §11(SCR-07), §12(SCR-08), §14(SCR-10). 주소: candidate-detail.html?id=PSN-0001
 // 정한 것(2026-10-13): 기본 정보에 생년월일을 넣으면 birth_precision=일·birth_source=수동으로 같이 저장 / 역할은 수준 변경·추가만(삭제 수단은 기준선 변경 사항으로 보고) /
 //   연락처는 "연락처 보기"를 눌렀을 때만 S39 를 읽는다 / 접촉·현행 프로젝트 탭(SCR-09)은 단계 ③에서 연다.
 // 의존: schema.js, common.js, cmn-sheet.js, cmn-derive.js, cmn-person.js, cmn-review.js, hr-ui.js
 const KEYS=['S20','S21','S22','S23','S24','S25','S26','S27','S28','S29','S31','S32','S33','S10'];
 const GRADES=['특급','고급','중급','초급'];
-let tabFromUrl=false, PID='', D={}, P=null, V=null, ASOF='', PM=new Map(), CODES={role:[],industry:[],project_type:[]}, RULE=null, tab='overview', editCar='', contactState=null, busy=false;
+let STD={}, tabFromUrl=false, PID='', D={}, P=null, V=null, ASOF='', PM=new Map(), CODES={role:[],industry:[],project_type:[]}, RULE=null, tab='overview', editCar='', contactState=null, busy=false;
 
 const sel=(items,cur,blank)=>(blank!==undefined?`<option value="">${hrEsc(blank)}</option>`:'')+items.map(x=>`<option${x===cur?' selected':''}>${hrEsc(x)}</option>`).join('');
 const fld=(id,label,val,o={})=>`<div class="hr-field${o.fixed?' fixed':''}"${o.w?` style="min-width:${o.w}px"`:''}><label for="${id}">${hrEsc(label)}</label>${o.html||(o.area?`<textarea class="hr-input" id="${id}" rows="${o.rows||5}" style="width:100%;min-height:96px;resize:vertical;line-height:1.5;white-space:pre-wrap">${hrEsc(val)}</textarea>`:`<input class="hr-input" id="${id}" type="${o.type||'text'}" value="${hrEsc(val)}"${o.ph?` placeholder="${hrEsc(o.ph)}"`:''}${o.inputmode?` inputmode="${o.inputmode}"`:''}>`)}<div class="hr-err" id="${id}Err"></div></div>`;
@@ -14,8 +14,8 @@ function codesOf(rows){ const c={role:[],industry:[],project_type:[]}; rows.forE
 function ruleOf(rows){ const r=rows.find(x=>String(x.setting_key??'').trim()==='grade_rule'); return r?cmnParseGradeRule(r.setting_value):null; }
 function settingsOf(rows){ const o={}; rows.forEach(r=>{ const v=parseInt(r.setting_value,10); if(['short_tenure_months','exit_alert_days','reconfirm_days'].includes(r.setting_key)&&!isNaN(v)) o[r.setting_key]=v; }); return o; }
 function view(){
-  const data={persons:[P],roles:mine('S21'),skills:mine('S22'),careers:mine('S23'),assigns:mine('S25'),files:mine('S28'),ratings:mine('S29'),cands:mine('S31'),contacts:mine('S26')};
-  return cmnPersonViews(data,ASOF,settingsOf(D.S10),null)[PID]||null;
+  const data={persons:[P],roles:mine('S21'),skills:mine('S22'),careers:mine('S23'),assigns:mine('S25'),files:mine('S28'),ratings:mine('S29'),cands:mine('S31'),contacts:mine('S26'),sectors:cmnSectorMap(D.S10)};
+  return cmnPersonViews(data,ASOF,{...settingsOf(D.S10),std:STD},null)[PID]||null;
 }
 function say(r,ok='저장했습니다.'){ if(r&&r.ok){ toast(ok); return true; } toast(hrSaveFailText(r),true); return false; }
 async function save(btn,fn,okMsg){ return hrBusy(btn,async()=>{ const r=await fn(); if(say(r,okMsg)){ await reload(); return true; } return false; }); }   // v4.6.0: 동시 수정으로 거절되면 입력한 값을 남긴다(「최신 내용 보기」를 눌러야 다시 읽는다)
@@ -26,6 +26,7 @@ async function loadAll(){
   PID=new URLSearchParams(location.search).get('id')||'';
   const r=await hrLoadScreen(KEYS);
   if(r.state!=='ok'){ hrQ('screen').style.display='none'; hrShowLoadProblem(box,r.state,r.message); return; }
+  try{ STD=(await dbState()).std||{}; }catch(e){ STD={}; }
   D=r.data; ASOF=hrToday(); PM=hrMap(D.S27,'party_id'); CODES=codesOf(D.S10); RULE=ruleOf(D.S10);
   P=D.S20.find(p=>p.person_id===PID);
   if(!P){ hrQ('screen').style.display='none'; box.innerHTML='<div class="hr-empty">후보를 찾을 수 없습니다.<br><a class="btn btn-secondary btn-sm" style="margin-top:10px" href="candidate.html">후보 목록으로</a></div>'; return; }
@@ -38,14 +39,17 @@ async function loadAll(){
 }
 async function reload(){ const y=window.scrollY; const keepTab=tab; await loadAll(); tab=keepTab; if(V) render(); window.scrollTo(0,y); }
 
+// 금융 경력 카드의 설명: 계산하지 못한 이유나 빠진 줄을 적는다
+function finNote(){ const f=V.finance; if(!Object.values(cmnSectorMap(D.S10)).includes('금융')) return '금융 분야로 지정한 업종이 없어 계산하지 못했습니다'; return [f.noDate?`기간을 모르는 금융 경력 ${f.noDate}줄 제외`:'',f.unknown?`업종이나 분야를 모르는 프로젝트 ${f.unknown}줄 제외`:''].filter(Boolean).join(', ')||'업종의 분야가 금융인 경력'; }
 function render(){
-  hrQ('title').innerHTML=`${hrEsc(P.name||PID)} <span class="hr-sub">${hrEsc(PID)}</span> ${cmnYes(P.name_temp)?'<span class="hr-badge amber">이름 확인 필요</span> ':''}${V.rating.flag==='블랙'?'<span class="hr-badge red">블랙</span>':V.rating.flag==='화이트'?'<span class="hr-badge green">화이트</span>':''} ${V.review?'<span class="hr-badge red">검토 필요</span>':''}`;
+  hrQ('title').innerHTML=`${hrEsc(P.name||PID)} <span class="hr-sub">${hrEsc(PID)}</span> ${cmnYes(P.name_temp)?'<span class="hr-badge amber">이름 확인 필요</span> ':''}${hrNameOnly(V)}${V.rating.flag==='블랙'?'<span class="hr-badge red">블랙</span>':V.rating.flag==='화이트'?'<span class="hr-badge green">화이트</span>':''} ${V.review?'<span class="hr-badge red">검토 필요</span>':''}`;
   const yrs=V.years.applied, cur=V.current;
   const card=(l,v,s)=>`<div class="hr-kpi" style="cursor:default"><div class="l">${l}</div><div class="v" style="font-size:16px">${v}</div><div class="s">${s||''}</div></div>`;
-  hrQ('summary').innerHTML=card('역할·등급',hrEsc(V.roleLabel||'-'),hrEsc(V.grade||(V.gradeReported?V.gradeReported+'(이력서 기재)':'등급 미정')))
+  hrQ('summary').innerHTML=card('역할·등급',hrEsc(V.roleLabel||'-'),hrEsc(V.grade||(V.gradeReported?V.gradeReported+'(이력서 기재)':'등급 미정'))+hrBandText(V))
     +card('적용 경력 연차',`${hrEsc(yrs.years)}년${yrs.basis==='manual'?' <span class="hr-badge gray">수기</span>':''}`,`이력서 기준 ${hrEsc(V.years.auto_years)}년`)
+    +card('금융 경력',hrFinText(V),finNote())
     +card('현행 프로젝트',cur?hrEsc([cur.client,cur.project].filter(Boolean).join(' · ')||'-'):'-',cur?(cur.end_ym?`${hrEsc(cur.end_ym)} 종료`:(cur.kind==='resume'?'이력서 기준':'종료 미정')):'')
-    +card('가용일',hrEsc(V.avail.text),`마지막 확인일 ${hrEsc(V.recon?V.recon.last:'-')}`);
+    +card('가용일',hrEsc(V.avail.text),hrPlanText(V)||`마지막 확인일 ${hrEsc(V.recon?V.recon.last:'-')}`);
   [...hrQ('tabs').children].forEach(c=>c.classList.toggle('on',c.dataset.tab===tab));
   hrQ('body').innerHTML=tab==='career'?careerHtml():tab==='route'?routeHtml():tab==='contact'?touchHtml():overviewHtml();
   if(tab==='overview') bindContact();
@@ -59,14 +63,16 @@ function basicHtml(){
       <div class="hr-field fixed" style="min-width:100px"><label for="bGender">성별</label><select class="hr-select" id="bGender">${sel(['남','여'],P.gender,'미상')}</select></div></div>
     <div class="hr-row" style="margin-top:10px">${fld('bRegion','지역',P.region)}
       <div class="hr-field fixed" style="min-width:120px"><label for="bEmp">고용 형태</label><select class="hr-select" id="bEmp">${sel(['프리랜서','정규직','법인','기타'],P.employment_type,'미상')}</select></div>
-      ${fld('bAvailFrom','가용 시작일',P.avail_from,{type:'date',w:150,fixed:1})}${fld('bAvailText','가용 메모',P.avail_text)}</div>
+      ${fld('bAvailFrom','가용 시작일',P.avail_from,{type:'date',w:150,fixed:1})}${fld('bAvailText','가용 메모',P.avail_text)}
+      ${fld('bRate','희망 단가 (만원/월)',null,{fixed:1,w:140,html:`<input class="hr-input num hr-amt" id="bRate" inputmode="decimal" value="${hrEsc(hrFmtMan(P.desired_rate))}">`})}</div>
     <div class="hr-row" style="margin-top:10px">${fld('bSummary','요약 (줄바꿈이 그대로 저장·표시됩니다)',P.summary,{area:1,rows:6})}</div>
     <div style="margin-top:12px"><button class="btn btn-primary" id="btnBasic" data-act="saveBasic">저장</button></div></div>`;
 }
 async function saveBasic(btn){
   const v=id=>hrQ(id).value.trim(); const name=v('bName'); hrQ('bNameErr').textContent='';
   if(!name){ hrQ('bNameErr').textContent='이름을 입력해 주세요.'; return; }
-  const want={name,name_en:v('bNameEn'),birth_date:v('bBirth'),gender:v('bGender'),region:v('bRegion'),employment_type:v('bEmp'),avail_from:v('bAvailFrom'),avail_text:v('bAvailText'),summary:v('bSummary')};
+  const same=v('bRate')===String(hrFmtMan(P.desired_rate)), rate=same?String(P.desired_rate??''):String(hrManToWon(v('bRate'))); hrQ('bRateErr').textContent=''; if(rate==='NaN'||Number(rate)>50000000){ hrQ('bRateErr').textContent='만원 단위 숫자로 입력해 주세요(월 5,000만원 이하).'; return; }
+  const want={desired_rate:rate,name,name_en:v('bNameEn'),birth_date:v('bBirth'),gender:v('bGender'),region:v('bRegion'),employment_type:v('bEmp'),avail_from:v('bAvailFrom'),avail_text:v('bAvailText'),summary:v('bSummary')};
   const ch={}; Object.keys(want).forEach(k=>{ if(want[k]!==String(P[k]??'')) ch[k]=want[k]; });
   if(!Object.keys(ch).length){ toast('바뀐 내용이 없습니다.'); return; }
   if('name' in ch&&cmnYes(P.name_temp)) ch.name_temp='N';   // v5.5.0 임시 이름을 실제 이름으로 바꿈

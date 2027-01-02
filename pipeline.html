@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 사업기회 관리</title>
-<link rel="stylesheet" href="css/common.css?v=5.7.0">
+<link rel="stylesheet" href="css/common.css?v=5.8.0">
 <style>
   :root {
     --bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;
@@ -301,17 +301,18 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=5.7.0"></script>
-<script src="js/common.js?v=5.7.0"></script>
+<script src="js/schema.js?v=5.8.0"></script>
+<script src="js/common.js?v=5.8.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=5.7.0"></script>
-<script src="js/perm.js?v=5.7.0"></script>
-<script src="js/auth.js?v=5.7.0"></script>
-<script src="js/db.js?v=5.7.0"></script>
-<script src="js/close.js?v=5.7.0"></script>
-<script src="js/calc.js?v=5.7.0"></script>
-<script src="js/sales-class.js?v=5.7.0"></script>
-<script src="js/nav.js?v=5.7.0"></script>
+<script src="js/sb.js?v=5.8.0"></script>
+<script src="js/perm.js?v=5.8.0"></script>
+<script src="js/auth.js?v=5.8.0"></script>
+<script src="js/db.js?v=5.8.0"></script>
+<script src="js/close.js?v=5.8.0"></script>
+<script src="js/calc.js?v=5.8.0"></script>
+<script src="js/sales-class.js?v=5.8.0"></script>
+<script src="js/assign.js?v=5.8.0"></script>
+<script src="js/nav.js?v=5.8.0"></script>
 <script>
 let opps=[];
 let currentFilter='전체';
@@ -437,6 +438,7 @@ function renderList(){
         ${['확정','수주','계약'].includes(o.status)?`<button class="btn-edit-opp" onclick="location.href='estimate.html?pid=${o.pipeline_id}'">견적 보기</button>`:''}
         ${canBill&&['확정','수주','계약'].includes(o.status)?`<button class="btn-edit-opp" onclick="location.href='input.html?gen=${o.pipeline_id}&full=1'">청구 스케줄</button>`:''}
         ${['확정','수주','계약','종료'].includes(o.status)?`<button class="btn-edit-opp" onclick="location.href='project.html?pid=${o.pipeline_id}'">프로젝트</button>`:''}
+        ${o.status!=='기회'?`<button class="btn-edit-opp" data-asg="${o.pipeline_id}" onclick="asOpenPl('${o.pipeline_id}')">투입 인력</button>`:''}
         <button class="btn-drop" onclick="showHistory('${o.pipeline_id}')">이력</button>
         <button class="btn-edit-opp" onclick="openEdit(${idx})">${ro?'상세 보기':'수정'}</button>
         ${!isDead&&o.status!=='계약'?`<button class="btn-drop" ${ro?'disabled':''} onclick="openDrop(${idx})">포기/실주</button>`:''}
@@ -542,7 +544,7 @@ async function openDrop(idx){
   let res;
   try{ res=await dbRpc('sales_pipeline_save',{p_row:row,p_expected:o.updated_at||null,p_hist:hist}); }
   catch(e){ toast(dbErrText(e),true); if(e.kind==='conflict') await loadOpps(); return; }
-  await afterSave(res,status,`${status} 처리 완료`);
+  await afterSave(res,status,`${status} 처리 완료`,true);
 }
 
 function closeForm(){
@@ -680,10 +682,11 @@ async function saveOpp(){
   }
   plSaveState(false,'');
   closeForm();
-  await afterSave(res,status,targetStatus?`${status} 전환 완료 ✓`:'저장 완료 ✓');
+  await afterSave(res,status,targetStatus?`${status} 전환 완료 ✓`:'저장 완료 ✓',!orig||orig.status!==status||['expected_start','expected_end'].some(k=>String(orig[k]||'')!==String(row[k]||'')));
 }
 // 저장 뒤 처리: 목록 다시 읽기 → 포기·실주의 청구 일정(관리자는 바로 정리, 직원은 대기 목록 안내) → 수주의 청구 스케줄 안내
-async function afterSave(res,status,successMsg){
+// staff: 상태나 기간이 바뀌었는가 — 바뀌었으면 투입 기록과 비교해 다를 때만 확인 창을 연다(v5.8.0)
+async function afterSave(res,status,successMsg,staff){
   toast(successMsg);
   await loadOpps();
   const plId=res&&res.pipeline_id;
@@ -698,8 +701,10 @@ async function afterSave(res,status,successMsg){
         else if(c.delR||c.delC) toast(`계획 스케줄 삭제 완료 — 매출 ${c.delR}·매입 ${c.delC}건 ✓`);
       }catch(e){ toast('스케줄 정리 오류: '+e.message,true); }
     }
+    if(staff) await asCheckPl(plId,{note:`「${status}」(으)로 전환했습니다. 투입 기록을 함께 정리해 주세요.`});
     return;
   }
+  if(staff) await asCheckPl(plId,{note:status==='기회'?'「기회」로 되돌렸습니다. 투입 기록을 함께 정리해 주세요.':`「${status}」 상태입니다. 견적의 인력을 확인하고 투입 기록으로 남겨 주세요.`,promote:true});
   if(res&&res.project_id&&['확정','수주','계약','종료'].includes(status)){
     toast(`실행 프로젝트 ${res.project_id} 연결 완료 ✓`);
     // 청구 스케줄 생성 안내는 세금계산서 화면 권한이 있는 사용자에게만(설계서 §5.3)

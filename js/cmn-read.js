@@ -56,7 +56,7 @@ function rdGaps(careers,today){
 function rdSame(person,persons){
   const nm=rdNorm(person.name), temp=rdTempName(person.name), b=person.birth_date, L=persons.filter(x=>!cmnPersonHidden(x)).map(p=>{ const sn=!temp&&rdNorm(p.name)===nm, sb=!!b&&p.birth_date===b; return sn||sb?{p,sn,sb,diff:!!b&&!!p.birth_date&&p.birth_date!==b}:null; }).filter(Boolean)
     .sort((x,y)=>(y.sn+y.sb)-(x.sn+x.sb)||String(x.p.person_id).localeCompare(String(y.p.person_id)));
-  const both=L.find(x=>x.sn&&x.sb); return {list:L.map(x=>({p:x.p,why:x.sn&&x.sb?'이름과 생년월일이 같음':x.sn?(x.diff?'이름은 같으나 생년월일이 다름':'이름이 같음(생년월일은 비교하지 못함)'):'생년월일이 같음(이름은 다름)'})),pick:both?both.p.person_id:(!L.length||L.every(x=>x.diff)?'new':'')};
+  const both=L.find(x=>x.sn&&x.sb); return {list:L.map(x=>({p:x.p,why:(cmnYes(x.p.name_only)&&cmnBlank(x.p.birth_date)?'투입 기록에 이름만 등록한 인력 · ':'')+(x.sn&&x.sb?'이름과 생년월일이 같음':x.sn?(x.diff?'이름은 같으나 생년월일이 다름':'이름이 같음(생년월일은 비교하지 못함)'):'생년월일이 같음(이름은 다름)')})),pick:both?both.p.person_id:(!L.length||L.every(x=>x.diff)?'new':'')};
 }
 
 // ── 저장할 작업 만들기 ─────────────────────────────────────────────────────────
