@@ -21,6 +21,7 @@ async function loadPeople(){
 const liveLines=()=>LINES.filter(l=>!cmnYes(l.is_cancelled));
 const candsOf=lid=>D.S31.filter(c=>c.line_id===lid).sort((a,b)=>String(a.cand_id).localeCompare(String(b.cand_id)));
 const pName=pid=>{ const v=PV&&PV[pid]; if(v) return v.name; const p=(PV_DATA.S20||[]).find(x=>x.person_id===pid); return p?p.name:pid; };
+const pTemp=pid=>{ const p=(PV_DATA.S20||[]).find(x=>x.person_id===pid); return p&&cmnYes(p.name_temp)?'<span class="hr-badge amber">이름 확인 필요</span> ':''; };   // v5.5.0
 async function renderCands(){
   const box=hrQ('candBox'), cbox=hrQ('askBox'); if(!box) return;
   if(!REQ){ box.innerHTML=needSaved(); cbox.innerHTML=needSaved(); return; }
@@ -44,7 +45,7 @@ function renderCandBox(){
     const stage=c.stage||ST.STAGE8[0]; const lastLog=(PV_DATA.S38||[]).filter(x=>x.cand_id===c.cand_id).map(x=>x.stage_date).filter(Boolean).sort().pop()||'';
     const fit=c.fit_level?`<span class="hr-badge ${c.fit_level==='상'?'green':c.fit_level==='중'?'amber':'red'}">적합 ${hrEsc(c.fit_level)}</span>`:'<span class="hr-badge gray">평가 없음</span>';
     return `<div class="hr-line-card" data-cand="${hrEsc(c.cand_id)}">
-      <div class="hr-row" style="justify-content:space-between;margin-bottom:6px"><span><b>${hrEsc(pName(c.person_id))}</b> <span class="hr-sub">${hrEsc(c.person_id)} · ${hrEsc(c.cand_id)}</span> ${fit} ${cmnYes(c.is_adopted)?'<span class="hr-badge green">채택 경로</span>':''}</span>
+      <div class="hr-row" style="justify-content:space-between;margin-bottom:6px"><span><b>${hrEsc(pName(c.person_id))}</b> ${pTemp(c.person_id)}<span class="hr-sub">${hrEsc(c.person_id)} · ${hrEsc(c.cand_id)}</span> ${fit} ${cmnYes(c.is_adopted)?'<span class="hr-badge green">채택 경로</span>':''}</span>
         <span class="hr-sub">경로 ${hrEsc(c.via_party_id?hrPartyLabel(pm,c.via_party_id):'-')}${c.rate_buy!==''&&c.rate_buy!==undefined?` · 매입 ${hrEsc(hrFmtMan(c.rate_buy))}만원`:''}</span></div>
       ${c.pitch_points?`<div class="hr-sub" style="white-space:pre-line;margin-bottom:6px">${hrEsc(c.pitch_points)}</div>`:''}
       ${dups.length?`<div class="hr-notice warn" data-dup="1">중복 추천: ${dups.map(x=>`${hrEsc(x.via_party_id?hrPartyName(pm,x.via_party_id):'-')}${x.rate_buy!==''&&x.rate_buy!==undefined?` (${hrEsc(hrFmtMan(x.rate_buy))}만원)`:''}`).join(', ')} 에서도 들어왔습니다. ${cmnYes(c.is_adopted)?'':'<button class="btn btn-secondary btn-sm" data-cact="adopt">이 경로를 채택</button>'}</div>`:''}

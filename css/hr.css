@@ -128,3 +128,18 @@
 details.hr-more>summary{cursor:pointer;font-size:12px;color:var(--blue);margin:6px 0 10px}
 .hr-today{display:flex;gap:8px;flex-wrap:wrap}
 .hr-today .hr-chip b{margin-left:4px}
+
+/* v5.5.0 이력서 자동 읽기의 확인 창(의뢰 상세) — 왼쪽 원문, 오른쪽 읽은 내용. 좁은 화면은 위아래 */
+.rd-view{position:fixed;inset:0;z-index:1500;background:var(--bg,#F1F5F9);display:flex;flex-direction:column}
+.rd-head,.rd-foot{background:var(--surface,#fff);padding:10px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px}
+.rd-foot{border-bottom:0;border-top:1px solid var(--border);display:block}
+.rd-foot .hr-err:not(:empty){margin-bottom:6px}
+.rd-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
+.rd-body.one{grid-template-columns:minmax(0,1fr)}
+.rd-src{overflow:auto;padding:12px 16px;font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-word;border-right:1px solid var(--border);background:var(--surface,#fff)}
+.rd-src .on{background:var(--amber-lt)}
+.rd-form{overflow:auto;padding:12px 16px 24px}
+.rd-form h4{font-size:14px;font-weight:700;margin:18px 0 8px}
+.rd-item{padding:8px 0;border-bottom:1px solid var(--border)}
+.rd-item.off{opacity:.5}
+@media(max-width:900px){.rd-body{grid-template-columns:minmax(0,1fr);grid-template-rows:32vh minmax(0,1fr)}.rd-body.one{grid-template-rows:minmax(0,1fr)}.rd-src{border-right:0;border-bottom:1px solid var(--border)}}

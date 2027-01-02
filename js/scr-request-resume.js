@@ -1,4 +1,4 @@
-// HFC scr-request-resume.js v5.4.0 — 의뢰 상세 ④ 발송 행별 가져온 이력서 현황 · 후보 등록 연결 · 회신 상태 제안 · 읽기 실패 알림
+// HFC scr-request-resume.js v5.5.0 — 의뢰 상세 ④ 발송 행별 가져온 이력서 현황 · 후보 등록 연결 · 회신 상태 제안 · 읽기 실패 알림
 // 근거: 설계서 resume-intake-process-design v0.2 §5(Phase 3, 사용자 승인 2026-11-02 「3단계 승인」), DB 물리 설계 변경 014(S28.order_id).
 // v5.0.0(Phase 5 설계서 §4.1, 결정 D1 · D3): 구글 드라이브를 쓰는 부분(「받은 이력서 올리기」, 읽기 대기 건수, 드라이브 권한 안내)을 삭제했다. 이미 가져온 이력서 기록(DB)으로 하는 표시와 연결만 남는다. 새 이력서는 v5.4.0부터 js/scr-request-upload.js 가 올린다(읽기 결과의 등록은 B-2).
 // 정한 것: ① 상태 저장값을 따로 만들지 않고 이력서 파일 기록 · 후보에서 계산한다. ② 회신 상태 「대기」는 받은 이력서 기록이 있으면 자동으로 바꾸고, 「나중에」를 누른 건은 이 브라우저에서 다시 묻지 않는다.
@@ -46,6 +46,7 @@ async function renderResumes(){
   if(RS.fail){ boxes.forEach(b=>{ b.innerHTML='<div class="hr-sub">받은 이력서 현황을 읽지 못했습니다. 새로고침해 주세요.</div>'; }); return; }
   boxes.forEach(b=>{ const o=ORDERS.find(x=>x.order_id===b.dataset.resume); b.innerHTML=o?rsBlock(o):''; });
   upDrawBox();
+  if(!hrRoView()&&!(DER&&DER.closed)){ if(RDS.cfg) rdLoadRows().then(upDrawCards); else rdLoadCfg(); }   // v5.5.0 자동 읽기의 연결 상태와 읽은 결과
   rsAutoReply();
 }
 // v3.10.0 회신 상태 자동 판정(설계서 v0.2 AT-SP-04): 「대기」인데 그 발송으로 받은 이력서가 있으면 「후보 추천」+회신일 오늘로 자동 저장한다.

@@ -29,8 +29,16 @@ function makeAdmin(db,users){
   const q=s=>'"'+s+'"'; const run=async(s,p)=>{ await db.exec('reset role; set role service_role;'); try{ return {data:(await db.query(s,p)).rows,error:null}; }catch(e){ return {data:null,error:{message:e.message}}; } finally{ await db.exec('reset role;'); } };
   class S{ constructor(t,c){ this.t=t; this.c=c; this.w=[]; this.p=[]; } eq(c,v){ this.p.push(v); this.w.push(`${q(c)}::text = $${this.p.length}::text`); return this; } maybeSingle(){ this.one=true; return this; } async go(){ const r=await run(`select ${this.c} from public.${this.t} where ${this.w.join(' and ')}`,this.p); return r.error?r:{data:this.one?r.data[0]||null:r.data,error:null}; } then(a,b){ return this.go().then(a,b); } }
   const a={failLog:false,auth:{getUser:async t=>{ const id=String(t||'').replace(/^tok-/,''); return String(t).startsWith('tok-')&&users.includes(id)?{data:{user:{id}},error:null}:{data:null,error:{message:'bad token'}}; }},from:t=>({select:c=>new S(t,c),insert:async o=>{ if(a.failLog) return {error:{message:'기록 실패'}}; const k=Object.keys(o); return run(`insert into public.${t}(${k.map(q).join(',')}) values (${k.map((x,i)=>'$'+(i+1)).join(',')})`,Object.values(o)); }})};
+  // v5.5.0 이력서 읽기(resume-read)가 쓰는 호출: DB 함수 · 여러 행 조회 · 있으면 고치고 없으면 추가 · 고치기
+  const val=(v,i)=>v!==null&&typeof v==='object'&&!(v instanceof Date)?[JSON.stringify(v),`$${i}::jsonb`]:[v,`$${i}`], f0=a.from;
+  a.rpc=async(name,args)=>{ const ks=Object.keys(args||{}); await db.exec('reset role; set role service_role;'); try{ const r=await db.query(`select to_jsonb(public.${name}(${ks.map((k,i)=>`${k} => $${i+1}`).join(', ')})) x`,ks.map(k=>args[k])); return {data:r.rows[0].x,error:null}; }catch(e){ return {data:null,error:{message:e.message,code:e.code}}; } finally{ await db.exec('reset role;'); } };
+  a.from=t=>{ const o=f0(t), sel=o.select; return {...o,select:c=>{ const s=sel(c), th=s.then; s.then=(x,y)=>s.one||s.w.length?th.call(s,x,y):run(`select ${c} from public.${q(t)}`,[]).then(x,y); return s; },
+    upsert:(v,{onConflict:k})=>{ const ks=Object.keys(v), V=ks.map((x,i)=>val(v[x],i+1)); return run(`insert into public.${q(t)}(${ks.map(q).join(',')}) values (${V.map(x=>x[1]).join(',')}) on conflict (${q(k)}) do update set ${ks.filter(x=>x!==k).map(x=>`${q(x)}=excluded.${q(x)}`).join(',')}`,V.map(x=>x[0])); },
+    update:v=>({eq:(k,id)=>{ const ks=Object.keys(v), V=ks.map((x,i)=>val(v[x],i+1)); return run(`update public.${q(t)} set ${ks.map((x,i)=>`${q(x)}=${V[i][1]}`).join(',')} where ${q(k)}=$${ks.length+1}`,[...V.map(x=>x[0]),id]); }})}; };
   return a;
 }
+// v5.5.0 서버 기능 resume-read 를 실제 소스 그대로 불러온다(외부 모듈을 불러오는 줄만 뺀다 — 클로드 호출은 시험이 대신한다)
+const loadRead=()=>import('data:text/javascript;base64,'+Buffer.from(fs.readFileSync(path.join(ROOT,'functions/resume-read/index.js'),'utf8').replace(/^import .*$/gm,'')).toString('base64'));
 async function loadFn(){
   const src=fs.readFileSync(path.join(ROOT,'functions/resume-file/index.js'),'utf8').replace(/^import .*$/m,''); return import('data:text/javascript;base64,'+Buffer.from(src).toString('base64'));
 }
@@ -38,4 +46,4 @@ async function loadFn(){
 const HEAD={pdf:Buffer.from('%PDF-1.7\n'),docx:Buffer.from([0x50,0x4b,3,4]),pptx:Buffer.from([0x50,0x4b,3,4]),hwpx:Buffer.from([0x50,0x4b,3,4]),doc:Buffer.from([0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1]),hwp:Buffer.from([0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1])};
 const body=(ext,text='내용',size=0)=>{ const b=Buffer.concat([HEAD[ext]||Buffer.alloc(0),Buffer.from(text)]); return size>b.length?Buffer.concat([b,Buffer.alloc(size-b.length,7)]):b; };
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
-module.exports={makeDrive,makeAdmin,loadFn,body,sha,URL_OK};
+module.exports={loadRead,makeDrive,makeAdmin,loadFn,body,sha,URL_OK};

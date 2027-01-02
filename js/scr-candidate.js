@@ -55,6 +55,7 @@ function filtered(){
 }
 function badges(v){
   const b=[]; const f=v.rating.flag;
+  if(cmnYes(v.person&&v.person.name_temp)) b.push('<span class="hr-badge amber">이름 확인 필요</span>');
   if(f==='블랙') b.push('<span class="hr-badge red">블랙</span>'); else if(f==='화이트') b.push('<span class="hr-badge green">화이트</span>');
   if(v.exitDue) b.push('<span class="hr-badge amber">철수 예정</span>');
   if(v.reconNeeded) b.push('<span class="hr-badge amber">재확인 필요</span>');

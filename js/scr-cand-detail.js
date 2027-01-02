@@ -39,7 +39,7 @@ async function loadAll(){
 async function reload(){ const y=window.scrollY; const keepTab=tab; await loadAll(); tab=keepTab; if(V) render(); window.scrollTo(0,y); }
 
 function render(){
-  hrQ('title').innerHTML=`${hrEsc(P.name||PID)} <span class="hr-sub">${hrEsc(PID)}</span> ${V.rating.flag==='블랙'?'<span class="hr-badge red">블랙</span>':V.rating.flag==='화이트'?'<span class="hr-badge green">화이트</span>':''} ${V.review?'<span class="hr-badge red">검토 필요</span>':''}`;
+  hrQ('title').innerHTML=`${hrEsc(P.name||PID)} <span class="hr-sub">${hrEsc(PID)}</span> ${cmnYes(P.name_temp)?'<span class="hr-badge amber">이름 확인 필요</span> ':''}${V.rating.flag==='블랙'?'<span class="hr-badge red">블랙</span>':V.rating.flag==='화이트'?'<span class="hr-badge green">화이트</span>':''} ${V.review?'<span class="hr-badge red">검토 필요</span>':''}`;
   const yrs=V.years.applied, cur=V.current;
   const card=(l,v,s)=>`<div class="hr-kpi" style="cursor:default"><div class="l">${l}</div><div class="v" style="font-size:16px">${v}</div><div class="s">${s||''}</div></div>`;
   hrQ('summary').innerHTML=card('역할·등급',hrEsc(V.roleLabel||'-'),hrEsc(V.grade||(V.gradeReported?V.gradeReported+'(이력서 기재)':'등급 미정')))
@@ -69,6 +69,7 @@ async function saveBasic(btn){
   const want={name,name_en:v('bNameEn'),birth_date:v('bBirth'),gender:v('bGender'),region:v('bRegion'),employment_type:v('bEmp'),avail_from:v('bAvailFrom'),avail_text:v('bAvailText'),summary:v('bSummary')};
   const ch={}; Object.keys(want).forEach(k=>{ if(want[k]!==String(P[k]??'')) ch[k]=want[k]; });
   if(!Object.keys(ch).length){ toast('바뀐 내용이 없습니다.'); return; }
+  if('name' in ch&&cmnYes(P.name_temp)) ch.name_temp='N';   // v5.5.0 임시 이름을 실제 이름으로 바꿈
   if('birth_date' in ch){ if(ch.birth_date){ ch.birth_precision='일'; ch.birth_source='수동'; } else { ch.birth_precision='미상'; } }
   await save(btn,()=>hrUpdate('S20',PID,ch,{readUpdatedAt:P.updated_at}));
 }

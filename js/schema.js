@@ -129,7 +129,7 @@ const HR_TABS={
     cols:'log_id:ID,cand_id:ID,stage:E,stage_date:D,memo:T,created_at:D',
     enums:{stage:STAGE8}},
   S20:{tab:'S20_PERSON',rows:1000,mode:'row',id:{prefix:'PSN-',digits:4},
-    cols:'person_id:ID,name:T,name_en:T,birth_date:D,birth_year:N0,birth_precision:E,birth_source:E,gender:E,region:T,employment_type:E,grade:E,grade_reported:E,career_years_reported:N1,career_years_manual:N1,career_manual_note:T,career_manual_at:D,desired_rate_text:T,desired_rate:N0,avail_text:T,avail_from:D,summary:TL,review_state:E,merged_into:ID,is_active:YN,created_at:D,updated_at:DT',
+    cols:'person_id:ID,name:T,name_en:T,birth_date:D,birth_year:N0,birth_precision:E,birth_source:E,gender:E,region:T,employment_type:E,grade:E,grade_reported:E,career_years_reported:N1,career_years_manual:N1,career_manual_note:T,career_manual_at:D,desired_rate_text:T,desired_rate:N0,avail_text:T,avail_from:D,summary:TL,review_state:E,merged_into:ID,is_active:YN,created_at:D,updated_at:DT,name_temp:YN',   // v5.5.0(db/016): 이름을 모르는 후보의 임시 이름 여부
     enums:{birth_precision:['일','연도추정','미상'],birth_source:['주민번호','이력서','수동'],gender:['남','여'],
       employment_type:['프리랜서','정규직','법인','기타'],grade:GRADE4,grade_reported:GRADE4,review_state:['확정','검토필요']}},
   S39:{tab:'S39_PERSON_PRIVATE',rows:1000,mode:'row',id:null, // 키 person_id는 S20에서 받는다(1:1) — 발번 대상 아님
@@ -155,7 +155,7 @@ const HR_TABS={
     cols:'contact_id:ID,person_id:ID,contact_date:D,type:E,direction:E,summary:TL,feedback:TL,next_action:T,next_date:D,assign_id:ID,created_at:D,updated_at:DT',
     enums:{type:['통화','문자','메일','미팅','기타'],direction:['발신','수신']}},
   S28:{tab:'S28_PERSON_FILE',rows:3000,mode:'row',id:{prefix:'FIL-',digits:5},
-    cols:'file_id:ID,person_id:ID,drive_file_id:T,file_name:T,drive_url:T,file_hash:T,version_no:N0,source_party_id:ID,received_at:D,parse_status:E,parse_error:T,match_person_id:ID,run_id:ID,parsed_at:D,created_at:D,order_id:ID',   // order_id: 변경 014(v2.12.0) — 이 이력서를 받은 발송 건(S34.order_id). 빈 값이 정상
+    cols:'file_id:ID,person_id:ID,drive_file_id:T,file_name:T,drive_url:T,file_hash:T,version_no:N0,source_party_id:ID,received_at:D,parse_status:E,parse_error:T,match_person_id:ID,run_id:ID,parsed_at:D,created_at:D,order_id:ID,consent_at:D',   // order_id: 변경 014(v2.12.0) — 이 이력서를 받은 발송 건(S34.order_id). 빈 값이 정상. consent_at: v5.5.0(db/016) 후보자 동의를 확인한 날
     enums:{parse_status:['대기','성공','읽기실패','검토필요','동일인확인','합침완료','처리종료']}},
   S29:{tab:'S29_RATING',rows:1200,mode:'row',id:{prefix:'RTG-',digits:5},
     cols:'rating_id:ID,person_id:ID,flag:E,reason:TL,rated_at:D,created_at:D',

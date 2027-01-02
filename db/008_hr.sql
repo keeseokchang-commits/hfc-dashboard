@@ -125,7 +125,8 @@ create table if not exists public.hr_person(          -- S20_PERSON 인력
   merged_into text references public.hr_person(person_id),
   is_active text check (is_active in ('Y','N')),
   created_at date,
-  updated_at text check (updated_at ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}( [0-9]{2}:[0-9]{2}(:[0-9]{2})?)?$')
+  updated_at text check (updated_at ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}( [0-9]{2}:[0-9]{2}(:[0-9]{2})?)?$'),
+  name_temp text check (name_temp in ('Y','N'))
 );
 create index if not exists hr_person_merged_into on public.hr_person(merged_into);
 create table if not exists public.hr_person_private(          -- S39_PERSON_PRIVATE 연락처
@@ -168,7 +169,8 @@ create table if not exists public.hr_person_file(          -- S28_PERSON_FILE �
   run_id text references public.hr_agent_run(run_id),
   parsed_at date,
   created_at date,
-  order_id text references public.hr_search_order(order_id)
+  order_id text references public.hr_search_order(order_id),
+  consent_at date
 );
 create index if not exists hr_person_file_person_id on public.hr_person_file(person_id);
 create index if not exists hr_person_file_source_party_id on public.hr_person_file(source_party_id);
