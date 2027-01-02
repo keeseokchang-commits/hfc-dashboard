@@ -1,4 +1,4 @@
-// HFC scr-request-read.js v5.5.0 — 의뢰 상세 ④ 이력서 자동 읽기: 글자 뽑기 · 가리기 → 클로드가 읽기(서버 기능 resume-read) → 확인 창에서 고치기 → 인력과 후보로 등록
+// HFC scr-request-read.js v5.6.0 — 의뢰 상세 ④ 이력서 자동 읽기: 글자 뽑기 · 가리기 → 클로드가 읽기(서버 기능 resume-read) → 확인 창에서 고치기 → 인력과 후보로 등록
 // 근거: 인력의뢰 빠른 처리 설계안 v0.3 §5.5 (C-1, 승인 2027-01-02)
 // 정한 것: ① 후보자 동의를 확인한 이력서만 읽는다(동의를 확인한 날을 이력서 기록에 남긴다). ② 파일은 보내지 않고, 이 화면에서 글자만 뽑아 주민등록번호 · 전화 · 메일을 가린 뒤 보낸다.
 //          ③ 읽은 결과는 사람이 확인하고 등록해야 저장된다. 확인 창에서 고친 값은 등록하기 전까지 저장되지 않는다. ④ 글자가 없는 스캔 파일은 읽지 않고, 같은 확인 창에서 직접 입력할 수 있다.
@@ -6,6 +6,8 @@
 // 의존: cmn-extract.js, cmn-read.js, cmn-review.js, scr-request-detail.js(D·ORDERS·REQ·LINES·DER), scr-request-resume.js(RS·rsLine), scr-request-upload.js(UP·upHash·upRefresh·upDrawCards), cmn-sheet.js, hr-ui.js, sb.js
 const RDS={cfg:null,cfgP:null,rows:new Map(),files:new Map(),run:new Map(),err:new Map(),queue:[],busy:0,v:null,tick:0,test:''};
 const RD_STALE=3*60*1000, RD_TWO=2;   // 3분이 지난 「읽는 중」은 끊긴 것으로 본다 · 한 번에 두 개까지 읽는다
+// 동의 확인 문구는 동의 문안의 목적과 같아야 한다(v5.6.0: 조건 비교와 소개 문구 작성을 추가)
+const RD_CONSENT='이력서의 국외 처리에 동의한(내용 정리, 요청 조건과 비교, 소개 문구 작성)';
 const rdReady=()=>!!RDS.cfg&&RDS.cfg.state==='ok';
 const rdFnWhy=m=>/Failed to send|non-2xx|not found/i.test(String(m||''))?'서버 기능 resume-read에 연결하지 못했습니다. 설치가 끝났는지, 인터넷 연결이 되는지 확인해 주세요.':String(m||'원인을 확인하지 못했습니다.');
 
@@ -14,7 +16,7 @@ async function rdLoadCfg(force){
   if(RDS.cfg&&!force) return; if(!RDS.cfg) RDS.cfg={state:'load',why:''};
   const r=await sbFn('resume-read',{action:'status'});
   RDS.cfg=!r.ok?{state:'off',why:rdFnWhy(r.msg)}:r.data.ready?{state:'ok',...r.data}:{state:'off',...r.data,why:r.data.why||'읽기 연결이 준비되지 않았습니다.'};
-  if(!force) await rdLoadRows(); upDrawBox(); upDrawCards();
+  if(!force) await rdLoadRows(); upDrawBox(); upDrawCards(); if(typeof renderReco==='function'&&PV) renderReco();
 }
 async function rdLoadRows(){
   if(!rdReady()||hrRoView()) return; const ids=RS.s28.filter(f=>ORDERS.some(o=>o.order_id===f.order_id)&&!f.person_id).map(f=>f.file_id); if(!ids.length){ RDS.rows=new Map(); return; }
@@ -29,20 +31,21 @@ function rdBoxHtml(){
   const test=hrFileOk()?`<button type="button" class="btn btn-secondary btn-sm" data-rd="test"${c.state==='ok'?'':' disabled'}>읽기 연결 확인</button><span id="rdTest">${hrEsc(RDS.test)}</span>`:'';
   if(c.state==='off') return `<div class="hr-notice warn" id="rdOff">이력서 자동 읽기를 이용할 수 없습니다. ${hrEsc(c.why)} <button type="button" class="btn btn-secondary btn-sm" data-rd="recheck">다시 확인</button></div>`;
   return `<div class="hr-notice" id="rdGuide">후보자 동의를 확인한 이력서는 클로드가 읽고, 내용을 확인한 뒤 인력과 후보로 등록합니다. 스캔한 파일은 읽지 못합니다.
-    <div class="hr-row" style="margin-top:6px;align-items:center">${test}<span class="hr-sub" id="rdUse">오늘 읽기 ${n(c.day)} / ${n(c.day_limit)}회 · 이번 달 이용 금액 ${n(c.month_usd)} / ${n(c.month_limit)}달러</span></div></div>`;
+    <div class="hr-row" style="margin-top:6px;align-items:center">${test}<span class="hr-sub" id="rdUse">오늘 이용 ${n(c.day)} / ${n(c.day_limit)}회 · 이번 달 이용 금액 ${n(c.month_usd)} / ${n(c.month_limit)}달러</span></div></div>`;
 }
-const rdConsentHtml=(id,on)=>rdReady()?`<label class="hr-row" style="margin-top:6px;align-items:flex-start;gap:6px;cursor:pointer"><input type="checkbox" data-rdc="${hrEsc(id)}"${on?' checked':''}><span class="hr-sub">후보자가 이력서의 국외 처리에 동의한 것을 확인했습니다. 체크하면 올린 뒤 바로 읽습니다.</span></label>`:'';
+const rdConsentHtml=(id,on)=>rdReady()?`<label class="hr-row" style="margin-top:6px;align-items:flex-start;gap:6px;cursor:pointer"><input type="checkbox" data-rdc="${hrEsc(id)}"${on?' checked':''}><span class="hr-sub">후보자가 ${RD_CONSENT} 것을 확인했습니다. 체크하면 올린 뒤 바로 읽습니다.</span></label>`:'';
 // 이력서 한 줄의 읽기 상태와 단추
 function rdFileHtml(f,closed){
   const id=f.file_id, fid=hrEsc(id), B=(act,t,pri)=>`<button type="button" class="btn ${pri?'btn-primary':'btn-secondary'} btn-sm" data-rd="${act}" data-file="${fid}">${t}</button>`, badge=(c,t)=>`<span class="hr-badge ${c}">${t}</span>`;
   const run=RDS.run.get(id), row=RDS.rows.get(id), err=RDS.err.get(id), line=x=>`<div class="hr-row" style="margin-top:4px;align-items:center" data-rdst="${fid}">${x}</div>`;
   if(run) return line(`${badge('blue','읽는 중')}<span class="hr-sub"><span class="spinner btn-spin"></span> ${run==='wait'?'순서를 기다리는 중입니다.':run==='text'?'파일에서 글자를 뽑는 중입니다.':'클로드가 읽는 중입니다. 1~2분 걸릴 수 있습니다.'}</span>`);
-  if(closed||hrRoView()) return ''; if(!rdReady()) return RDS.cfg&&RDS.cfg.state==='off'?line(`<span class="hr-sub">아직 읽지 않음. 채팅에서 클로드에게 「${fid} 이력서 읽어 줘」라고 요청하세요.</span>`+(rdOpenable()?B('blank','직접 입력'):'')):'';
-  if(err) return line(`${badge('red',err.scan?'읽지 않음':'읽지 못함')}<span class="hr-sub">${hrEsc(err.msg)}</span>${err.scan?'':B('read',err.pick?'파일 다시 선택':'다시 읽기',1)}${B('blank','직접 입력')}`);
+  const un=f.consent_at?B('unconsent','동의 확인 취소'):'';
+  if(closed||hrRoView()) return un&&!hrRoView()?line(`<span class="hr-sub">동의 확인 ${hrEsc(f.consent_at)}</span>${un}`):''; if(!rdReady()) return RDS.cfg&&RDS.cfg.state==='off'?line(`<span class="hr-sub">아직 읽지 않음. 채팅에서 클로드에게 「${fid} 이력서 읽어 줘」라고 요청하세요.</span>`+(rdOpenable()?B('blank','직접 입력'):'')+un):'';
+  if(err) return line(`${badge('red',err.scan?'읽지 않음':'읽지 못함')}<span class="hr-sub">${hrEsc(err.msg)}</span>${err.scan?'':B('read',err.pick?'파일 다시 선택':'다시 읽기',1)}${B('blank','직접 입력')}${un}`);
   if(row&&row.state==='읽는 중'&&rdFresh(row)) return line(`${badge('blue','읽는 중')}<span class="hr-sub"><span class="spinner btn-spin"></span> 클로드가 읽는 중입니다.</span>`);
-  if(row&&row.state==='확인 대기') return line(`${badge('green','읽기 완료')}${B('open','확인하고 등록',1)}`);
-  if(row) return line(`${badge('red','읽지 못함')}<span class="hr-sub">${hrEsc(row.state==='읽는 중'?'읽기가 중간에 끊겼습니다.':row.error)}</span>${B('again','다시 읽기',1)}${B('split','나누어 다시 읽기')}${B('blank','직접 입력')}`);
-  return line(f.consent_at?`${badge('gray','읽지 않음')}<span class="hr-sub">동의 확인 ${hrEsc(f.consent_at)}</span>${B('read','읽기',1)}`:`${badge('gray','읽지 않음')}${B('read','동의 확인 후 읽기',1)}${B('blank','직접 입력')}`);
+  if(row&&row.state==='확인 대기') return line(`${badge('green','읽기 완료')}${B('open','확인하고 등록',1)}${un}`);
+  if(row) return line(`${badge('red','읽지 못함')}<span class="hr-sub">${hrEsc(row.state==='읽는 중'?'읽기가 중간에 끊겼습니다.':row.error)}</span>${B('again','다시 읽기',1)}${B('split','나누어 다시 읽기')}${B('blank','직접 입력')}${un}`);
+  return line(f.consent_at?`${badge('gray','읽지 않음')}<span class="hr-sub">동의 확인 ${hrEsc(f.consent_at)}</span>${B('read','읽기',1)}${un}`:`${badge('gray','읽지 않음')}${B('read','동의 확인 후 읽기',1)}${B('blank','직접 입력')}`);
 }
 const rdOpenable=()=>typeof rdForm==='function';
 
@@ -65,11 +68,17 @@ async function rdRead(j){
   step('ai'); const r=await sbFn('resume-read',send), f=RS.s28.find(x=>x.file_id===j.id), nm=upName(f&&f.file_name);
   if(r.ok) toast(`✓ 「${nm}」을(를) 읽었습니다. 확인하고 등록해 주세요.`); else { await rdLoadRows(); const row=RDS.rows.get(j.id); if(!row||row.state!=='읽기 실패') RDS.err.set(j.id,{msg:rdFnWhy(r.msg)}); toast(`「${nm}」을(를) 읽지 못했습니다. 사유를 확인해 주세요.`,true); }
 }
+// 「동의 확인 취소」(v5.6.0): 잘못 기록한 동의일을 지운다. 이미 클로드가 읽었으면 보낸 일 자체는 되돌릴 수 없다고 알린다.
+async function rdUnconsent(id){
+  const f=RS.s28.find(x=>x.file_id===id); if(!f||!f.consent_at) return; if(RDS.run.has(id)){ toast('지금 읽는 중인 이력서입니다. 읽기가 끝난 뒤에 취소해 주세요.',true); return; }
+  const sent=RDS.rows.has(id); if(!confirm(`「${upName(f.file_name)}」의 동의 확인을 취소합니다.${sent?'\n이 이력서는 이미 클로드가 읽었습니다. 기록을 취소해도 읽은 일은 취소되지 않습니다. 동의를 받지 않았다면 「올리기 취소」로 이 이력서를 정리해 주세요.':'\n다시 확인할 때까지 클로드가 읽지 않습니다.'}\n취소할까요?`)) return;
+  const r=await hrTx([{t:'u',k:'S28',id,ch:{consent_at:''}}]); if(!r.ok){ toast(hrSaveFailText(r),true); return; } f.consent_at=''; toast('✓ 동의 확인을 취소했습니다'); upDrawCards();
+}
 // 「읽기」: 동의를 확인하고, 이 화면에서 올린 파일이 아니면 같은 파일을 다시 고르게 한다(내용이 같은지 확인한다)
 async function rdAsk(id){
   const f=RS.s28.find(x=>x.file_id===id); if(!f) return;
   if(!f.consent_at){
-    if(!confirm('후보자가 이력서의 국외 처리에 동의한 것을 매입처에서 확인했습니까?\n확인을 누르면 오늘 날짜로 동의 확인을 기록하고 읽습니다.')) return;
+    if(!confirm(`후보자가 ${RD_CONSENT} 것을 매입처에서 확인했습니까?\n확인을 누르면 오늘 날짜로 동의 확인을 기록하고 읽습니다.`)) return;
     const r=await hrTx([{t:'u',k:'S28',id,ch:{consent_at:hrToday()}}]); if(!r.ok){ toast(hrSaveFailText(r),true); return; } f.consent_at=hrToday(); upDrawCards();
   }
   const er=RDS.err.get(id); if(!(er&&er.pick)){ if(RDS.files.has(id)){ rdPush(id,{}); return; } if(RDS.rows.has(id)){ rdPush(id,{again:true}); return; } }
@@ -180,7 +189,7 @@ async function rdSave(){
 document.addEventListener('click',ev=>{
   const g=ev.target.closest('[data-rdgo]'); if(g&&RDS.v){ rdGo(+g.dataset.rdgo); return; }
   const b=ev.target.closest('[data-rd]'); if(!b) return; const a=b.dataset.rd, id=b.dataset.file, v=RDS.v;
-  if(a==='read') hrBusy(b,()=>rdAsk(id)); else if(a==='again'||a==='split') rdPush(id,{again:true,split:a==='split'});
+  if(a==='unconsent') hrBusy(b,()=>rdUnconsent(id)); else if(a==='read') hrBusy(b,()=>rdAsk(id)); else if(a==='again'||a==='split') rdPush(id,{again:true,split:a==='split'});
   else if(a==='open'||a==='blank') hrBusy(b,()=>rdOpen(id,a==='blank')); else if(a==='test') hrBusy(b,rdTest); else if(a==='recheck'){ RDS.cfg=null; rdLoadCfg(); }
   else if(!v) return; else if(a==='close') rdClose(true);
   else if(a==='vagain'||a==='vsplit'){ if(!confirm('클로드가 처음부터 다시 읽습니다. 지금 내용은 새 결과로 바뀌고 이용 금액이 다시 듭니다. 읽을까요?')) return; rdClose(); rdPush(v.id,{again:true,split:a==='vsplit'}); }

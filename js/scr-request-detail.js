@@ -1,4 +1,4 @@
-// HFC scr-request-detail.js v5.4.0 — STF-SCR-02 의뢰 상세 (개발 단계 ①: 영역 ①②③④⑦ + 실패·취소)
+// HFC scr-request-detail.js v5.6.0 — STF-SCR-02 의뢰 상세 (개발 단계 ①: 영역 ①②③④⑦ + 실패·취소)
 // 근거: 프로그램 설계서 §5(SCR-02). 한 의뢰를 접수 → 요청 라인 → 서치업체 발송 → 회신 관리 순서로 처리한다.
 // 사업기회 승격·견적에 반영은 js/scr-request-promote.js (v2.9.111)
 // v5.3.0(인력의뢰 빠른 처리 설계안 v0.1 Phase A, SPEC-23): 붙여넣어 채우기(저장 1회), 공통 문구 하나로 매입처 여러 곳에 발송과 기록(복사 1회), 접수 후 경과와 고객 첫 답신 일시.
@@ -70,7 +70,7 @@ function renderTop(){
   hrQ('topStatus').innerHTML=DER?`<span class="hr-badge ${STATUS_COLOR[DER.status]||'gray'}" id="statusBadge">${hrEsc(DER.status)}</span>`:'<span class="hr-badge gray" id="statusBadge">접수 전</span>';
   const closed=DER&&DER.closed;
   hrQ('btnFail').style.display=hrQ('btnCancel').style.display=REQ&&!closed?'':'none';
-  hrQ('btnReopen').style.display=closed?'':'none'; hrQ('btnDeleteReq').style.display=REQ?'':'none';
+  hrQ('btnReopen').style.display=closed?'':'none'; hrQ('btnDeleteReq').style.display=hrQ('btnTrash').style.display=REQ?'':'none';
   hrQ('closePanel').style.display='none'; closeKind=''; renderResp();
 }
 // 접수 후 경과와 고객 첫 답신(v5.3.0). 접수 일시가 없는 기존 의뢰는 시간을 추정하지 않고 날짜만 보여 준다.
@@ -106,20 +106,9 @@ async function doClose(){
     toast(`✓ 의뢰를 ${closeKind}로 처리했습니다${ORDERS.length?' — ③에서 매입처에 보낼 종료 문구를 복사할 수 있습니다':''}`); await loadAll();
   });
 }
-// 의뢰 삭제 — 발송 기록·후보가 없고 사업기회에 연결되지 않은 의뢰만(변경 004). 지금 시트를 다시 읽어 확인하고, 확인이 안 되면 삭제하지 않는다. 요청 라인은 함께 삭제한다.
+// 의뢰 삭제 — 요청 인력 · 발송 내역 · 후보 · 등록하지 않은 이력서 기록까지 확인 창에서 보여 준 뒤 한 번에 지운다(v5.6.0, hr-trash.js). 종결된 의뢰도 같다. 사업기회에 연결되어 있으면 연결을 먼저 해제한다.
 async function deleteReq(){
-  await hrBusy(hrQ('btnDeleteReq'),async()=>{
-    if(!REQ) return; const msg=t=>{ toast(t,true); };
-    const r=await hrReadMany(['S32','S33','S34','S31']); if(r.failed.length){ msg('사용 여부를 확인하지 못해 삭제하지 않았습니다. 다시 시도해 주세요.'); return; }
-    const cur=r.tabs.S32.rows.find(x=>x.request_id===REQ.request_id); if(!cur){ msg('이미 삭제된 의뢰입니다.'); return; }
-    const lines=r.tabs.S33.rows.filter(l=>l.request_id===REQ.request_id), lids=new Set(lines.map(l=>l.line_id));
-    const orders=r.tabs.S34.rows.filter(o=>o.request_id===REQ.request_id).length, cands=r.tabs.S31.rows.filter(c=>lids.has(c.line_id)).length;
-    if(orders||cands||!cmnBlank(cur.pipeline_id)){ const why=[orders&&`발송 기록 ${orders}건`,cands&&`후보 ${cands}명`,!cmnBlank(cur.pipeline_id)&&'사업기회 연결'].filter(Boolean).join(' · '); msg(`기록이 있어 삭제할 수 없습니다 (${why}). 실패·취소로 처리해 주세요.`); return; }
-    if(!confirm(`의뢰 ‘${REQ.alias}’(${REQ.request_id})${lines.length?`와 요청 라인 ${lines.length}건`:''}을(를) 삭제합니다. 되돌릴 수 없습니다. 삭제할까요?`)) return;
-    for(const l of lines){ const d=await hrDelete('S33',l.line_id,{readUpdatedAt:l.updated_at}); if(!d.ok){ msg(hrSaveFailText(d)); await loadAll(); return; } }
-    const d=await hrDelete('S32',REQ.request_id,{readUpdatedAt:cur.updated_at}); if(!d.ok){ msg(hrSaveFailText(d)); await loadAll(); return; }
-    toast('✓ 의뢰를 삭제했습니다'); setTimeout(()=>{ location.href='request.html'; },700);
-  });
+  await hrBusy(hrQ('btnDeleteReq'),async()=>{ if(REQ) await trOpen('의뢰',REQ.request_id,{after:()=>{ setTimeout(()=>{ location.href='request.html'; },700); }}); });
 }
 async function reopenReq(){
   if(!REQ||!confirm('이 의뢰를 다시 진행 상태로 되돌릴까요?')) return;
@@ -366,9 +355,9 @@ async function setLineCancel(card,flag){
 }
 async function deleteLine(card){
   const cur=LINES.find(l=>l.line_id===card.dataset.line); const msg=card.querySelector('.lc-msg'); msg.textContent='';
-  if(D.S31.some(c=>c.line_id===cur.line_id)){ msg.textContent='후보가 있어 삭제할 수 없습니다. 취소로 처리해 주세요.'; return; }
+  if(D.S31.some(c=>c.line_id===cur.line_id)){ msg.textContent='후보가 있어 삭제할 수 없습니다. ⑤에서 후보를 먼저 삭제하거나 취소로 처리해 주세요.'; return; }
   const sent=D.S34.filter(o=>o.line_id===cur.line_id).length;
-  if(sent){ msg.textContent=`발송 기록 ${sent}건이 있어 삭제할 수 없습니다. 취소로 처리해 주세요.`; return; }   // 의뢰 삭제와 같은 규칙 — 기록이 있는 것은 지우지 않는다(사용자 지적 2026-10-12)
+  if(sent){ msg.textContent=`발송 기록 ${sent}건이 있어 삭제할 수 없습니다. ④에서 발송 내역을 먼저 삭제하거나 취소로 처리해 주세요.`; return; }   // 의뢰 삭제와 같은 규칙 — 기록이 있는 것은 지우지 않는다(사용자 지적 2026-10-12)
   if(!confirm('이 요청 라인을 삭제할까요? 되돌릴 수 없습니다.')) return;
   const r=await hrDelete('S33',cur.line_id,{readUpdatedAt:cur.updated_at});
   if(!r.ok){ msg.textContent=hrSaveFailText(r); return; }
@@ -592,20 +581,8 @@ document.addEventListener('click',ev=>{
   const b=ev.target.closest('[data-oact]'); if(!b) return; const card=b.closest('[data-order]');
   hrBusy(b,()=>b.dataset.oact==='delete'?deleteOrder(card):b.dataset.oact==='none'?closeOrderNone(card):saveOrder(card));
 });
-// 발송 기록 삭제 — 잘못 기록한 것을 지운다(변경 005). 이 발송으로 들어온 후보(S31.order_id)가 있으면 삭제하지 않는다. 직전에 시트를 다시 읽어 확인하고, 확인하지 못하면 삭제하지 않는다.
-async function deleteOrder(card){
-  const cur=ORDERS.find(o=>o.order_id===card.dataset.order); const msg=card.querySelector('.oc-msg'); msg.textContent='';
-  const r=await hrReadMany(['S34','S31','S28']); if(r.failed.length){ msg.textContent='사용 여부를 확인하지 못해 삭제하지 않았습니다. 다시 시도해 주세요.'; return; }
-  const fresh=r.tabs.S34.rows.find(o=>o.order_id===cur.order_id); if(!fresh){ msg.textContent='이미 삭제된 발송 기록입니다.'; return; }
-  const n=r.tabs.S31.rows.filter(c=>c.order_id===cur.order_id).length;
-  if(n){ msg.textContent=`이 발송으로 들어온 후보 ${n}명이 연결되어 있어 삭제할 수 없습니다.`; return; }
-  const nf=r.tabs.S28.rows.filter(f=>f.order_id===cur.order_id).length;
-  if(nf){ msg.textContent=`이 발송으로 받은 이력서 ${nf}건이 연결되어 있어 삭제할 수 없습니다.`; return; }
-  const pm=hrMap(D.S27,'party_id');
-  if(!confirm(`${hrPartyName(pm,cur.party_id)} 발송 기록(${cur.order_id})을 삭제합니다. 되돌릴 수 없습니다. 삭제할까요?`)) return;
-  const d=await hrDelete('S34',cur.order_id,{readUpdatedAt:fresh.updated_at}); if(!d.ok){ msg.textContent=hrSaveFailText(d); return; }
-  toast('✓ 발송 기록을 삭제했습니다'); await loadAll();
-}
+// 발송 내역 삭제 — 연결된 후보와 등록하지 않은 이력서 기록까지 확인 창에서 보여 준 뒤 한 번에 지운다(v5.6.0, hr-trash.js). 등록된 인력과 이력서는 남는다.
+async function deleteOrder(card){ card.querySelector('.oc-msg').textContent=''; await trOpen('발송 내역',card.dataset.order,{after:loadAll}); }
 // 「후보 없음으로 종결」 — 회신 상태를 후보 없음, 회신일을 오늘로 한 번에 저장한다(수동 상태 선택 5종 중 사람이 직접 판단해야 하는 유일한 경우)
 async function closeOrderNone(card){
   const cur=ORDERS.find(o=>o.order_id===card.dataset.order), msg=card.querySelector('.oc-msg'); msg.textContent='';

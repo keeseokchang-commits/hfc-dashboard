@@ -1,4 +1,4 @@
-// HFC scr-request-upload.js v5.5.0 — 의뢰 상세 ④ 「이력서 올리기」: 매입처에서 받은 이력서를 드라이브에 저장하고 어느 발송의 이력서인지 기록한다
+// HFC scr-request-upload.js v5.6.0 — 의뢰 상세 ④ 「이력서 올리기」: 매입처에서 받은 이력서를 드라이브에 저장하고 어느 발송의 이력서인지 기록한다
 // 근거: 인력의뢰 빠른 처리 설계안 v0.2 §6.4.1 · §6.5 · §6.6 (B-1, 승인 2027-01-02). DB 변경 없음(hr_person_file 의 기존 열 이용).
 // 흐름: 파일 선택 → 형식 · 크기 · 이미 받은 이력서 확인 → 서버 기능 resume-file(권한 확인 · 드라이브 저장) → 이력서 파일 기록(S28) → 회신 상태 「후보 추천」(S34)
 // 정한 것: ① 파일마다 결과를 표시하고, 실패한 파일만 다시 올린다. ② 드라이브에 저장된 뒤 기록만 실패하면 「기록 다시 저장」으로 기록만 다시 한다.
@@ -29,7 +29,7 @@ function upDrawBox(){
   const box=hrQ('upBox'); if(!box) return;
   if(!REQ||hrRoView()){ box.innerHTML=''; return; }
   const note=UP.note&&!ORDERS.some(o=>o.order_id===UP.note.id)?upNoteHtml():'';
-  if(DER&&DER.closed){ box.innerHTML=note+(RS.s28.length||ORDERS.length?'<div class="hr-help" style="margin-bottom:8px">종결된 의뢰에는 이력서를 올릴 수 없습니다. 올리려면 맨 위의 「진행으로 되돌리기」를 누르세요.</div>':''); return; }
+  if(DER&&DER.closed){ box.innerHTML=note+(RS.s28.length||ORDERS.length?'<div class="hr-help" style="margin-bottom:8px">종결된 의뢰에는 이력서를 올리거나 읽을 수 없습니다. 이어서 하려면 맨 위의 「진행으로 되돌리기」를 누르세요. 올리기 취소와 삭제는 지금도 할 수 있습니다.</div>':''); return; }
   const c=UP.cfg||{state:'load',why:''};
   if(c.state==='load'){ box.innerHTML=note+`<div class="hr-help" style="margin-bottom:8px">${hrEsc(c.why)}</div>`; return; }
   if(c.state==='off'){ box.innerHTML=note+`<div class="hr-notice warn" id="upOff">이력서 올리기를 이용할 수 없습니다. ${hrEsc(c.why)}<br>그동안은 ${hrFileOk()?`받은 이력서를 ${UP_FOLDER}에 직접 저장해 주세요.`:'받은 이력서를 대표에게 전달해 주세요.'} <button type="button" class="btn btn-secondary btn-sm" data-up="recheck">다시 확인</button></div>${rdBoxHtml()}`; return; }
@@ -57,7 +57,7 @@ const upWaiting=id=>RS.s28.filter(f=>f.order_id===id&&!f.person_id&&['','대기'
 function upHtml(o){
   const closed=DER&&DER.closed, view=hrRoView(), W=upWaiting(o.order_id), id=hrEsc(o.order_id), ok=view||upReady(), busy=!!UP.busy;
   const btn=closed||(hasLater(o)&&!W.length)?'':`<div class="hr-row" style="margin-top:10px;align-items:center;border-top:1px dashed var(--border);padding-top:10px"><button type="button" class="btn btn-primary btn-sm" data-up="pick" data-upo="${id}"${ok&&!busy?'':' disabled'}>이력서 올리기</button>${busy&&!view?'<span class="hr-sub">다른 파일을 올리는 중입니다.</span>':ok?'':`<span class="hr-sub">${UP.cfg&&UP.cfg.state==='off'?'이 단추를 이용할 수 없는 사유는 ④ 맨 위에 있습니다.':'저장 연결을 확인하는 중입니다.'}</span>`}</div>${view||!ok||busy?'':rdConsentHtml(o.order_id,UP.consent.has(o.order_id))}`;
-  const list=W.length?`<div style="margin-top:8px" data-upwait><b>받은 이력서 ${W.length}개</b> <span class="hr-sub">아직 등록하지 않음</span>${W.map(f=>{ const fid=hrEsc(f.file_id); return `<div class="hr-row" style="margin-top:6px;align-items:center" data-upf="${fid}"><span style="word-break:break-all">${hrEsc(upName(f.file_name)||f.file_id)} <span class="hr-sub">${hrEsc(f.received_at||'')}</span></span>${hrFileOk()&&f.drive_url?`<a class="btn btn-secondary btn-sm" href="${hrEsc(f.drive_url)}" target="_blank" rel="noopener">열기</a>`:''}${closed?'':`<button type="button" class="btn btn-secondary btn-sm" data-up="move" data-file="${fid}"${busy?' disabled':''}>매입처 변경</button><button type="button" class="btn btn-secondary btn-sm" data-up="cancel" data-file="${fid}"${busy?' disabled':''}>올리기 취소</button>`}</div>${rdFileHtml(f,closed)}${UP.move===f.file_id&&!closed?upMoveHtml(f):''}`; }).join('')}</div>`:'';
+  const list=W.length?`<div style="margin-top:8px" data-upwait><b>받은 이력서 ${W.length}개</b> <span class="hr-sub">아직 등록하지 않음</span>${W.map(f=>{ const fid=hrEsc(f.file_id); return `<div class="hr-row" style="margin-top:6px;align-items:center" data-upf="${fid}"><span style="word-break:break-all">${hrEsc(upName(f.file_name)||f.file_id)} <span class="hr-sub">${hrEsc(f.received_at||'')}</span></span>${hrFileOk()&&f.drive_url?`<a class="btn btn-secondary btn-sm" href="${hrEsc(f.drive_url)}" target="_blank" rel="noopener">열기</a>`:''}${closed?'':`<button type="button" class="btn btn-secondary btn-sm" data-up="move" data-file="${fid}"${busy?' disabled':''}>매입처 변경</button>`}<button type="button" class="btn btn-secondary btn-sm" data-up="cancel" data-file="${fid}"${busy?' disabled':''}>올리기 취소</button></div>${rdFileHtml(f,closed)}${UP.move===f.file_id&&!closed?upMoveHtml(f):''}`; }).join('')}</div>`:'';
   return `${btn}<div data-uplist="${id}">${upListHtml(o.order_id)}</div>${UP.note&&UP.note.id===o.order_id?upNoteHtml():''}${list}`;
 }
 function upMoveHtml(f){
@@ -146,7 +146,7 @@ const upRecCh=()=>({reply_state:'후보 추천',replied_at:hrToday(),replied_dt:
 async function upReplied(id){
   const r=await hrReadMany(['S34']); if(r.failed.length) return false; const o=r.tabs.S34.rows.find(x=>x.order_id===id); if(!o) return false;
   if(!UP_TO_REC.includes(String(o.reply_state||'').trim())) return true;
-  RS_AUTO.add(id); return (await hrUpdate('S34',id,upRecCh(),{readUpdatedAt:o.updated_at})).ok;
+  return (await hrUpdate('S34',id,upRecCh(),{readUpdatedAt:o.updated_at})).ok;
 }
 async function upAgain(id,from){
   const L=UP.lists.get(id)||[]; if(UP.busy||!L.some(x=>x.st===from)) return; UP.busy=id;
@@ -182,7 +182,7 @@ async function upMove(fileId){
   else if(UP_TO_REC.includes(String(o2.reply_state||'').trim())) ops.push({t:'u',k:'S34',id:o2.order_id,base:o2.updated_at,ch:upRecCh()});
   ops.push({t:'u',k:'S28',id:fileId,ch:{source_party_id:pid,order_id:byNew?'@@o':o2.order_id}},...back.ops);
   const r=await hrTx(ops); if(!r.ok){ err(hrSaveFailText(r)); return; }
-  const nid=byNew?r.res[0].id:o2.order_id; RS_AUTO.add(nid); UP.move=''; UP.lists.delete(z.f.order_id);
+  const nid=byNew?r.res[0].id:o2.order_id; UP.move=''; UP.lists.delete(z.f.order_id);
   UP.note={id:nid,html:`「${hrEsc(upName(z.f.file_name))}」을(를) 이 매입처의 이력서로 바꿨습니다. 드라이브의 파일 이름은 그대로입니다.`};
   toast('✓ 매입처를 바꿨습니다'); await upRefresh(nid);
 }

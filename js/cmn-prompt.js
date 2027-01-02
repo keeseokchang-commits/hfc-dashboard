@@ -1,9 +1,10 @@
-// HFC cmn-prompt.js v2.9.89 — STF-CMN-08 Claude 질문 프롬프트 생성 (읽기 전용, 시스템은 Claude를 호출하지 않고 복사용 문구만 만든다)
+// HFC cmn-prompt.js v5.6.0 — STF-CMN-08 Claude 질문 프롬프트 생성 (읽기 전용, 시스템은 Claude를 호출하지 않고 복사용 문구만 만든다)
 // 근거: 프로그램 설계서 §25(CMN-08). 만든 문구는 어디에도 저장하지 않는다.
 // 지키는 것: 이 함수는 연락처(S39)·주민번호·단가·마진·우려 사항(concern_note)·의뢰 별칭/고객사를 "읽지도 않는다" — 입력으로 받은 값에 없으므로 문구에 섞일 수 없다.
 //   후보 이름은 후보 A, B, C 로 바꾸고, 혹시 경력·기술 칸에 후보의 실명이 적혀 있으면 마지막에 한 번 더 후보 A 등으로 바꾼다(안전망). 대응표(map)는 화면에만 보여 준다.
 // 정한 것(2026-10-15): 질문 종류 5종의 요청 문장은 코드에 기본값을 두고, S10 hr_setting 의 claude_prompt_template 이 있으면 문구 틀로 쓴다({요청조건}·{후보자료}·{요청문장} 자리표시).
-//   후보 자료에는 등급·만 나이·경력 연차·역할 수준·핵심 기술·가용 시기·최근 프로젝트 줄(최대 8줄)·단기 이력 요약만 넣는다. 후보 요약(S20.summary)·역할 근거(evidence)는 실명이 섞일 수 있어 넣지 않는다.
+//   후보 자료에는 등급·경력 연차·역할 수준·핵심 기술·가용 시기·최근 프로젝트 줄(최대 8줄)·단기 이력 요약만 넣는다. 후보 요약(S20.summary)·역할 근거(evidence)는 실명이 섞일 수 있어 넣지 않는다.
+// v5.6.0: 나이와 연령 조건은 넣지 않는다(설계안 v0.3 §5.5.3).
 // 의존: cmn-derive.js, cmn-person.js, cmn-fit.js(cmnFitCompare 는 쓰지 않음 — 사실 대조는 화면에서 따로 보여 줌)
 
 const CMN_ASK_KINDS=['적합도 비교','인터뷰 질문 제안','강약점 정리','단기 이력 확인','추천 순위'];
@@ -17,7 +18,7 @@ const CMN_ASK_TEXT={
 const CMN_PROMPT_DEFAULT_TEMPLATE='아래는 인력 의뢰 한 건의 요청 조건과 후보자 자료입니다. 후보 이름은 가명(후보 A, B…)이며 연락처·단가 등은 포함하지 않았습니다.\n\n■ 요청 조건\n{요청조건}\n\n■ 후보자 자료\n{후보자료}\n\n■ 요청\n{요청문장}';
 const CMN_PROMPT_MAX=6;
 const CMN_PROMPT_MSG={noCand:'질문할 후보를 선택해 주세요.',many:'한 번에 6명까지 권장합니다.',noCareer:'경력 정보 없음'};
-const CMN_PROMPT_EXCLUDED=['연락처·주민번호','후보 실명 (후보 A, B…로 표기)','판매·매입 단가와 마진','내부 메모·우려 사항','의뢰 건명·고객사'];
+const CMN_PROMPT_EXCLUDED=['연락처·주민번호','나이·생년월일·성별','후보 실명 (후보 A, B…로 표기)','판매·매입 단가와 마진','내부 메모·우려 사항','의뢰 건명·고객사'];
 const cmnPromptAlias=i=>'후보 '+String.fromCharCode(65+i);   // 6명 권장이지만 26명까지는 문자로
 
 // inp: {line(S33), req(S32, 투입 시기·기간만 사용), cands:[{view, careers, skills}], kind, extra, template}
@@ -33,14 +34,12 @@ function cmnBuildPrompt(inp){
   if(cmnSplit(L.must_skills).length) cond.push(`- 필수 기술: ${cmnSplit(L.must_skills).join(', ')}`);
   if(cmnSplit(L.nice_skills).length) cond.push(`- 우대 기술: ${cmnSplit(L.nice_skills).join(', ')}`);
   if(L.industry) cond.push(`- 업종: ${L.industry}`); if(L.project_type) cond.push(`- 프로젝트 유형: ${L.project_type}`);
-  if(L.age_min||L.age_max) cond.push(`- 연령: ${L.age_min||''}~${L.age_max||''}세`);
   if(R.start_ym) cond.push(`- 투입 시기: ${String(R.start_ym).slice(0,7)}`); if(R.duration_months) cond.push(`- 기간: ${R.duration_months}개월`);
   const blocks=cands.map((c,i)=>{
     const alias=cmnPromptAlias(i); map.push({alias,id:(c.view&&c.view.id)||''});
     const v=c.view||{}, careers=c.careers||[], p=v.person||{};
     const out=[`[${alias}]`];
     out.push(`- 등급: ${v.grade||v.gradeReported||'미정'}`);
-    if(v.age&&v.age.kind==='exact') out.push(`- 만 나이: ${v.age.age}세`); else if(v.age&&v.age.kind==='range') out.push(`- 나이: ${v.age.label}`);
     if(v.years&&v.years.applied) out.push(`- 경력 연차: ${v.years.applied.years}년`);
     if((v.roles||[]).length) out.push(`- 역할: ${v.roles.map(r=>`${r.code}${r.level?' '+r.level:''}(${r.months}개월)`).join(', ')}`);
     const sk=(c.skills||[]).map(s=>s.skill_name).filter(Boolean); if(sk.length) out.push(`- 핵심 기술: ${sk.slice(0,12).join(', ')}`);

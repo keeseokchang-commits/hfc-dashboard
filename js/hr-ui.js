@@ -91,7 +91,7 @@ function hrRoIsEdit(el){
   if(el.dataset.act&&HR_RO.act.includes(el.dataset.act)) return true;
   if(el.dataset.oact||el.dataset.cact) return true;
   if(el.dataset.rs&&['pick','reply'].includes(el.dataset.rs)) return true;
-  if(el.dataset.up||el.dataset.rd) return true;   // v5.4.0 이력서 올리기 · 매입처 변경 · 올리기 취소
+  if(el.dataset.up||el.dataset.rd||el.dataset.rc) return true;   // v5.4.0 이력서 올리기 · 매입처 변경 · 올리기 취소, v5.6.0 추천 · 고객 답신
   return false;
 }
 function hrRoWhy(el,text){   // 꺼진 버튼 묶음의 마지막 버튼 바로 옆에 사유를 한 번 적는다

@@ -1,4 +1,4 @@
-// HFC scr-request-promote.js v5.2.0 — STF-SCR-02 의뢰 상세: 사업기회 승격 · 견적에 반영 (개발 단계 ④-2, 사용자 승인 2026-10-21)
+// HFC scr-request-promote.js v5.6.0 — STF-SCR-02 의뢰 상세: 사업기회 승격 · 견적에 반영 (개발 단계 ④-2, 사용자 승인 2026-10-21)
 // 근거: 통합 설계서 v0.9 §3.3 불변식·§기존 시스템 연결(S01), §5.4 마진·재무 연결(S12).
 // 쓰는 곳: S32.pipeline_id(수정, CMN-01) · 사업기회(새 행 추가) · 견적(새 행 추가). 기존 사업기회·견적 행은 바꾸지 않는다.
 // v4.4.0(Phase 2 설계서 §5.2): 사업기회·견적은 DB 에 기록한다(번호는 DB 발급).
@@ -59,10 +59,15 @@ function renderPromote(){
   be.disabled=!(pid&&!closed&&ad.length);
   bp.title=pid?'이미 사업기회와 연결된 의뢰입니다.':(closed?'종료된 의뢰입니다.':'');
   be.title=!pid?'사업기회 승격 후 사용할 수 있습니다.':(closed?'종료된 의뢰입니다.':(!ad.length?'선정·계약 단계의 후보가 있으면 사용할 수 있습니다.':''));
-  if(pid) help.innerHTML=`사업기회 <b>${prmEsc(pid)}</b> 와 연결되어 있습니다. ${prmEstLink(pid,'견적 화면에서 보기')}${ad.length?'':' · 선정·계약 단계의 후보가 생기면 「견적에 반영」을 쓸 수 있습니다.'}`;
+  if(pid) help.innerHTML=`사업기회 <b>${prmEsc(pid)}</b> 와 연결되어 있습니다. ${prmEstLink(pid,'견적 화면에서 보기')}${ad.length?'':' · 선정·계약 단계의 후보가 생기면 「견적에 반영」을 쓸 수 있습니다.'} <button type="button" class="btn btn-secondary btn-sm" id="btnUnlink" data-perm="edit" onclick="prmUnlink(this)">연결 해제</button>`;
   else if(closed) help.textContent='종료(실패·취소)된 의뢰는 사업기회로 승격하지 않습니다.';
   else if(!PRM_STAGES.includes(st)) help.textContent='이미 등록된 사업기회에는 지금 연결할 수 있습니다. 새 사업기회는 후보가 인터뷰 단계에 들어간 뒤에 만듭니다.';
   else help.textContent='후보가 인터뷰 단계에 들어갔습니다. 계약 가능성이 보이면 사업기회로 승격해 주세요(한 번만).';
+}
+// 연결 해제(v5.6.0): 잘못 연결한 사업기회를 뗀다. 종결된 의뢰에서도 할 수 있고, 사업기회와 견적은 그대로 둔다.
+async function prmUnlink(b){
+  const pid=String(REQ.pipeline_id||'').trim(); if(!pid||!confirm(`이 의뢰와 사업기회 ${pid}의 연결을 해제합니다.\n사업기회와 이미 반영한 견적은 그대로 남습니다. 새로 만든 사업기회가 필요 없으면 사업기회 화면에서 따로 정리해 주세요.\n해제할까요?`)) return;
+  await hrBusy(b,async()=>{ const r=await hrUpdate('S32',REQ.request_id,{pipeline_id:''},{readUpdatedAt:REQ.updated_at}); if(!r.ok){ toast(hrSaveFailText(r),true); return; } toast('✓ 사업기회 연결을 해제했습니다'); await loadAll(); });
 }
 function prmClose(){ prmQ('promotePanel').style.display='none'; }
 

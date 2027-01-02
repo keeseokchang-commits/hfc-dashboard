@@ -1,4 +1,4 @@
-// HFC scr-request-cands.js v2.9.89 — STF-SCR-02 의뢰 상세 ⑤ 후보 단계 · ⑥ Claude 질문 (개발 단계 ④)
+// HFC scr-request-cands.js v5.6.0 — STF-SCR-02 의뢰 상세 ⑤ 후보 단계 · ⑥의 「클로드 채팅에 직접 묻기」(질문 문구 만들기. 추천은 scr-request-reco.js)
 // 근거: 프로그램 설계서 §5(SCR-02) ⑤⑥, §25(CMN-08), §22(CMN-05). scr-request-detail.js 의 전역(D·REQ·LINES·CODES·PM 등)을 그대로 쓴다.
 // 쓰는 탭: S31(채택 경로 is_adopted 수정) · S38/S31.stage(CMN-05 가 함) / 읽기: S20·S21·S22·S23·S25·S26·S28·S29(후보 이름·이력 — 이 두 영역을 그릴 때만 따로 읽는다)
 // 정한 것(2026-10-15):
@@ -14,22 +14,24 @@ async function loadPeople(){
   const r=await hrReadMany([...CAND_KEYS,'S10','S38']);
   if(r.failed.length){ PV_FAIL=true; return; }
   CAND_KEYS.forEach(k=>{ PV_DATA[k]=r.tabs[k].rows; }); PV_DATA.S38=r.tabs.S38.rows;
+  PV_DATA.gone=[]; if(!hrRoView()) try{ PV_DATA.gone=(await dbRpc('hr_trash_list',{p_request_id:REQ.request_id})||[]).filter(t=>!t.restored_at).flatMap(t=>t.info.aliases||[]); }catch(e){}   // v5.6.0 삭제한 후보에게 쓴 기호
   PROMPT_TPL=''; r.tabs.S10.rows.forEach(s=>{ if(String(s.category??'').trim()===S10_HR_SETTING_CAT&&String(s.setting_key??'').trim()==='claude_prompt_template') PROMPT_TPL=String(s.setting_value??''); });
   const st={}; r.tabs.S10.rows.forEach(s=>{ const v=parseInt(s.setting_value,10); if(['short_tenure_months','exit_alert_days','reconfirm_days'].includes(s.setting_key)&&!isNaN(v)) st[s.setting_key]=v; });
   PV=cmnPersonViews({persons:PV_DATA.S20,roles:PV_DATA.S21,skills:PV_DATA.S22,careers:PV_DATA.S23,assigns:PV_DATA.S25,files:PV_DATA.S28,ratings:PV_DATA.S29,cands:D.S31,contacts:PV_DATA.S26},hrToday(),st,null);
 }
+const rcAll=()=>{ if(typeof renderReco==='function'){ renderReco(); renderReply(); } };   // v5.6.0 ⑥ 후보 추천과 고객 답신(scr-request-reco.js)
 const liveLines=()=>LINES.filter(l=>!cmnYes(l.is_cancelled));
 const candsOf=lid=>D.S31.filter(c=>c.line_id===lid).sort((a,b)=>String(a.cand_id).localeCompare(String(b.cand_id)));
 const pName=pid=>{ const v=PV&&PV[pid]; if(v) return v.name; const p=(PV_DATA.S20||[]).find(x=>x.person_id===pid); return p?p.name:pid; };
 const pTemp=pid=>{ const p=(PV_DATA.S20||[]).find(x=>x.person_id===pid); return p&&cmnYes(p.name_temp)?'<span class="hr-badge amber">이름 확인 필요</span> ':''; };   // v5.5.0
 async function renderCands(){
   const box=hrQ('candBox'), cbox=hrQ('askBox'); if(!box) return;
-  if(!REQ){ box.innerHTML=needSaved(); cbox.innerHTML=needSaved(); return; }
+  if(!REQ){ box.innerHTML=needSaved(); cbox.innerHTML=needSaved(); rcAll(); return; }
   await loadPeople();
   const live=liveLines();
-  if(!live.length){ box.innerHTML='<div class="hr-empty">요청 라인을 먼저 추가해 주세요.</div>'; cbox.innerHTML='<div class="hr-empty">요청 라인을 먼저 추가해 주세요.</div>'; return; }
+  if(!live.length){ box.innerHTML='<div class="hr-empty">요청 라인을 먼저 추가해 주세요.</div>'; cbox.innerHTML='<div class="hr-empty">요청 라인을 먼저 추가해 주세요.</div>'; rcAll(); return; }
   if(!live.some(l=>l.line_id===candLine)) candLine=live[0].line_id;
-  renderCandBox(); renderAskBox();
+  renderCandBox(); renderAskBox(); rcAll();
 }
 function dupInfo(c){
   const same=D.S31.filter(x=>x.person_id===c.person_id&&x.cand_id!==c.cand_id&&LINES.some(l=>l.line_id===x.line_id));
@@ -40,10 +42,12 @@ function renderCandBox(){
   const chips=live.map(l=>`<span class="hr-chip${l.line_id===candLine?' on':''}" data-cl="${hrEsc(l.line_id)}">${hrEsc(lineLabel(l))} <b>${candsOf(l.line_id).length}</b></span>`).join('');
   const rows=candsOf(candLine);
   const failOpts=CODES.fail_reason.map(c=>({v:c,t:c}));
+  const told=typeof cmnReplyAliases==='function'?cmnReplyAliases(PV_DATA.S38):new Map();   // v5.6.0 고객에게 알린 기호
   const body=rows.length?rows.map(c=>{
     const dups=dupInfo(c); const closed=DER&&DER.closed;
     const stage=c.stage||ST.STAGE8[0]; const lastLog=(PV_DATA.S38||[]).filter(x=>x.cand_id===c.cand_id).map(x=>x.stage_date).filter(Boolean).sort().pop()||'';
     const fit=c.fit_level?`<span class="hr-badge ${c.fit_level==='상'?'green':c.fit_level==='중'?'amber':'red'}">적합 ${hrEsc(c.fit_level)}</span>`:'<span class="hr-badge gray">평가 없음</span>';
+    const al=told.get(c.cand_id);
     return `<div class="hr-line-card" data-cand="${hrEsc(c.cand_id)}">
       <div class="hr-row" style="justify-content:space-between;margin-bottom:6px"><span><b>${hrEsc(pName(c.person_id))}</b> ${pTemp(c.person_id)}<span class="hr-sub">${hrEsc(c.person_id)} · ${hrEsc(c.cand_id)}</span> ${fit} ${cmnYes(c.is_adopted)?'<span class="hr-badge green">채택 경로</span>':''}</span>
         <span class="hr-sub">경로 ${hrEsc(c.via_party_id?hrPartyLabel(pm,c.via_party_id):'-')}${c.rate_buy!==''&&c.rate_buy!==undefined?` · 매입 ${hrEsc(hrFmtMan(c.rate_buy))}만원`:''}</span></div>
@@ -59,13 +63,23 @@ function renderCandBox(){
         <div class="hr-field"><label>메모</label><input class="hr-input cc-memo"></div>
       </div>
       <div class="hr-row" style="margin-top:6px"><button class="btn btn-primary btn-sm" data-cact="stage">단계 저장</button></div></details>
+      <div class="hr-row" style="margin-top:8px;align-items:center"><button type="button" class="btn btn-secondary btn-sm" data-cact="del">후보 삭제</button>${al?`<span class="hr-sub" data-told>고객에게 후보 ${hrEsc(al)}로 안내함</span><button type="button" class="btn btn-secondary btn-sm" data-cact="untell">안내 기록 취소</button>`:''}</div>
       <div class="hr-err cc-msg"></div></div>`;
   }).join(''):'<div class="hr-empty" id="candEmpty">아직 이 라인에 등록된 후보가 없습니다.</div>';
   box.innerHTML=`<div class="hr-chips" id="candLines" style="margin-bottom:8px">${chips}</div>
     <div class="hr-row" style="margin-bottom:8px"><a class="btn btn-primary btn-sm" id="btnPick" href="candidate-add.html?line=${encodeURIComponent(candLine)}">후보 선택</a>${PV_FAIL?'<span class="hr-sub">후보 이름을 읽지 못해 번호로 표시합니다.</span>':''}</div>${body}`;
 }
+// 고객에게 알린 기록을 취소한다(v5.6.0). 안내하면서 바뀐 「회신」 단계가 그대로이면 그 전 단계로 되돌린다. 단계 기록은 지우지 않고 취소를 추가로 남긴다.
+async function candUntell(cur,msg){
+  const L=(PV_DATA.S38||[]).filter(x=>x.cand_id===cur.cand_id).sort((a,b)=>String(a.log_id).localeCompare(String(b.log_id))), i=L.map(x=>String(x.memo||'').startsWith(CMN_REPLY_MEMO)).lastIndexOf(true), now=cur.stage||ST.STAGE8[0], prev=i>0?L[i-1].stage:ST.STAGE8[0], mv=i===L.length-1&&i>=0&&L[i].stage===now&&prev!==now, to=mv?prev:now;
+  if(!confirm(`${pName(cur.person_id)}: 고객에게 안내한 기록을 취소합니다.${mv?`\n단계는 「${to}」(으)로 돌아갑니다.`:''}\n이미 보낸 글은 취소되지 않습니다. 고객 첫 답신 시각은 맨 위의 「답신 기록 취소」에서 따로 취소합니다.\n취소할까요?`)) return;
+  const ops=[{t:'a',k:'S38',row:{cand_id:cur.cand_id,stage:to,stage_date:hrToday(),memo:CMN_REPLY_UNDO+rcBy()}}]; if(mv) ops.push({t:'u',k:'S31',id:cur.cand_id,ch:{stage:to},base:cur.updated_at});
+  const r=await hrTx(ops); if(!r.ok){ msg.textContent=hrSaveFailText(r); return; } toast('✓ 안내 기록을 취소했습니다'); await loadAll();
+}
 async function candAction(b){
   const card=b.closest('[data-cand]'); const cur=D.S31.find(c=>c.cand_id===card.dataset.cand); const msg=card.querySelector('.cc-msg'); msg.textContent='';
+  if(b.dataset.cact==='del'){ await trOpen('후보',cur.cand_id,{after:loadAll}); return; }
+  if(b.dataset.cact==='untell'){ await candUntell(cur,msg); return; }
   if(b.dataset.cact==='adopt'){
     const peers=D.S31.filter(x=>x.person_id===cur.person_id&&LINES.some(l=>l.line_id===x.line_id));
     for(const x of peers){ const want=x.cand_id===cur.cand_id?'Y':'N'; if(String(x.is_adopted||'N')===want) continue;
@@ -86,7 +100,7 @@ async function candAction(b){
   toast('✓ 단계를 저장했습니다'); await loadAll();
 }
 document.addEventListener('click',ev=>{
-  const cl=ev.target.closest('#candLines [data-cl]'); if(cl){ candLine=cl.dataset.cl; askSel=new Set(); askResult=null; renderCandBox(); renderAskBox(); return; }   // v3.6.2(#21): 라인을 바꾸면 ⑥ 선택·문구도 초기화
+  const cl=ev.target.closest('#candLines [data-cl]'); if(cl){ candLine=cl.dataset.cl; askSel=new Set(); askResult=null; renderCandBox(); renderAskBox(); rcAll(); return; }   // v3.6.2(#21): 라인을 바꾸면 ⑥ 선택·문구도 초기화
 
   const b=ev.target.closest('[data-cact]'); if(b){ hrBusy(b,()=>candAction(b)); }
 });

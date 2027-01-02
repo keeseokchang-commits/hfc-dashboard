@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 인력 의뢰 상세</title>
-<link rel="stylesheet" href="css/common.css?v=5.5.0">
-<link rel="stylesheet" href="css/hr.css?v=5.5.0">
+<link rel="stylesheet" href="css/common.css?v=5.6.0">
+<link rel="stylesheet" href="css/hr.css?v=5.6.0">
 </head>
 <body data-page="stf_req_detail">
 
@@ -32,10 +32,11 @@
       <div class="hr-row">
         <button class="btn btn-danger btn-sm" id="btnFail" onclick="openClosePanel('실패')">실패 처리</button>
         <button class="btn btn-secondary btn-sm" id="btnCancel" onclick="openClosePanel('취소')">취소 처리</button>
-        <button class="btn btn-danger btn-sm" id="btnDeleteReq" onclick="deleteReq()" style="display:none" title="발송 기록·후보가 없는 의뢰만 삭제할 수 있습니다">의뢰 삭제</button>
+        <button class="btn btn-danger btn-sm" id="btnDeleteReq" onclick="deleteReq()" style="display:none">의뢰 삭제</button>
         <button class="btn btn-secondary btn-sm" id="btnReopen" onclick="reopenReq()" style="display:none">진행으로 되돌리기</button>
         <button class="btn btn-secondary btn-sm" id="btnPromote" disabled onclick="openPromote()" title="후보가 인터뷰 단계에 들어가면 사용할 수 있습니다.">사업기회 승격</button>
         <button class="btn btn-secondary btn-sm" id="btnEstimate" disabled onclick="openEstimatePanel()" title="사업기회 승격 후 사용할 수 있습니다.">견적에 반영</button>
+        <button class="btn btn-secondary btn-sm" id="btnTrash" data-perm="edit" onclick="trBox(REQ&&REQ.request_id,{after:loadAll})" style="display:none">삭제 보관함</button>
       </div>
       <div class="hr-help" style="margin-top:6px" id="promoteHelp">의뢰 정보를 먼저 저장해 주세요.</div>
       <div id="promotePanel" style="display:none;margin-top:10px" class="hr-line-card"></div>
@@ -50,7 +51,7 @@
     <!-- 진행 순서 띠 -->
     <div class="hr-steps" id="steps">
       <a class="hr-step" href="#secInfo"><b>①</b> 의뢰 정보</a><a class="hr-step" href="#secLines"><b>②</b> 요청 라인</a><a class="hr-step" href="#secSend"><b>③</b> 매입처 발송</a>
-      <a class="hr-step" href="#secOrders"><b>④</b> 발송 내역</a><a class="hr-step" href="#secCands"><b>⑤</b> 후보 단계</a><a class="hr-step" href="#secClaude"><b>⑥</b> Claude 질문</a><a class="hr-step" href="#secMemo"><b>⑦</b> 메모</a>
+      <a class="hr-step" href="#secOrders"><b>④</b> 발송 내역</a><a class="hr-step" href="#secCands"><b>⑤</b> 후보 단계</a><a class="hr-step" href="#secClaude"><b>⑥</b> 추천과 답신</a><a class="hr-step" href="#secMemo"><b>⑦</b> 메모</a>
     </div>
 
     <!-- ① 의뢰 정보 (v3.10.0: 빠른 등록 — 꼭 필요한 칸만 위에, 나머지는 「자세히」) -->
@@ -128,10 +129,12 @@
       <div id="candBox"></div>
     </div>
 
-    <!-- ⑥ Claude 질문 -->
+    <!-- ⑥ 후보 추천과 고객 답신 (v5.6.0) -->
     <div class="card" id="secClaude">
-      <div class="card-title"><span><span class="hr-block-no">6</span>Claude 질문</span></div>
-      <div id="askBox"></div>
+      <div class="card-title"><span><span class="hr-block-no">6</span>후보 추천과 고객 답신</span></div>
+      <div id="recoBox"></div>
+      <div id="replyBox" style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border)"></div>
+      <details class="hr-more" id="askDet" style="margin-top:14px"><summary>클로드 채팅에 직접 묻기 (추천을 이용할 수 없을 때)</summary><div id="askBox"></div></details>
     </div>
 
     <!-- ⑦ 메모 -->
@@ -147,34 +150,38 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/calc.js?v=5.5.0"></script>
-<script src="js/schema.js?v=5.5.0"></script>
-<script src="js/common.js?v=5.5.0"></script>
+<script src="js/calc.js?v=5.6.0"></script>
+<script src="js/schema.js?v=5.6.0"></script>
+<script src="js/common.js?v=5.6.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=5.5.0"></script>
-<script src="js/perm.js?v=5.5.0"></script>
-<script src="js/auth.js?v=5.5.0"></script>
-<script src="js/db.js?v=5.5.0"></script>
-<script src="js/close.js?v=5.5.0"></script>
-<script src="js/cmn-sheet.js?v=5.5.0"></script>
-<script src="js/cmn-derive.js?v=5.5.0"></script>
-<script src="js/cmn-msg.js?v=5.5.0"></script>
-<script src="js/cmn-paste.js?v=5.5.0"></script>
-<script src="js/cmn-stage.js?v=5.5.0"></script>
-<script src="js/cmn-alert.js?v=5.5.0"></script>
-<script src="js/cmn-person.js?v=5.5.0"></script>
-<script src="js/cmn-review.js?v=5.5.0"></script>
-<script src="js/cmn-prompt.js?v=5.5.0"></script>
-<script src="js/cmn-extract.js?v=5.5.0"></script>
-<script src="js/cmn-read.js?v=5.5.0"></script>
-<script src="js/hr-ui.js?v=5.5.0"></script>
-<script src="js/hr-quick.js?v=5.5.0"></script>
-<script src="js/scr-request-detail.js?v=5.5.0"></script>
-<script src="js/scr-request-cands.js?v=5.5.0"></script>
-<script src="js/scr-request-resume.js?v=5.5.0"></script>
-<script src="js/scr-request-upload.js?v=5.5.0"></script>
-<script src="js/scr-request-read.js?v=5.5.0"></script>
-<script src="js/scr-request-promote.js?v=5.5.0"></script>
-<script src="js/nav.js?v=5.5.0"></script>
+<script src="js/sb.js?v=5.6.0"></script>
+<script src="js/perm.js?v=5.6.0"></script>
+<script src="js/auth.js?v=5.6.0"></script>
+<script src="js/db.js?v=5.6.0"></script>
+<script src="js/close.js?v=5.6.0"></script>
+<script src="js/cmn-sheet.js?v=5.6.0"></script>
+<script src="js/cmn-derive.js?v=5.6.0"></script>
+<script src="js/cmn-msg.js?v=5.6.0"></script>
+<script src="js/cmn-paste.js?v=5.6.0"></script>
+<script src="js/cmn-stage.js?v=5.6.0"></script>
+<script src="js/cmn-alert.js?v=5.6.0"></script>
+<script src="js/cmn-person.js?v=5.6.0"></script>
+<script src="js/cmn-review.js?v=5.6.0"></script>
+<script src="js/cmn-fit.js?v=5.6.0"></script>
+<script src="js/cmn-prompt.js?v=5.6.0"></script>
+<script src="js/cmn-reco.js?v=5.6.0"></script>
+<script src="js/cmn-extract.js?v=5.6.0"></script>
+<script src="js/cmn-read.js?v=5.6.0"></script>
+<script src="js/hr-ui.js?v=5.6.0"></script>
+<script src="js/hr-quick.js?v=5.6.0"></script>
+<script src="js/hr-trash.js?v=5.6.0"></script>
+<script src="js/scr-request-detail.js?v=5.6.0"></script>
+<script src="js/scr-request-cands.js?v=5.6.0"></script>
+<script src="js/scr-request-resume.js?v=5.6.0"></script>
+<script src="js/scr-request-upload.js?v=5.6.0"></script>
+<script src="js/scr-request-read.js?v=5.6.0"></script>
+<script src="js/scr-request-reco.js?v=5.6.0"></script>
+<script src="js/scr-request-promote.js?v=5.6.0"></script>
+<script src="js/nav.js?v=5.6.0"></script>
 </body>
 </html>

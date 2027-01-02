@@ -1,4 +1,4 @@
-// HFC scr-cand-detail.js v2.9.81 — STF-SCR-07 후보 상세(개요) · SCR-08 경력 · SCR-10 의뢰·경로·이력서
+// HFC scr-cand-detail.js v5.6.0 — STF-SCR-07 후보 상세(개요) · SCR-08 경력 · SCR-10 의뢰·경로·이력서
 // 근거: 프로그램 설계서 §11(SCR-07), §12(SCR-08), §14(SCR-10). 주소: candidate-detail.html?id=PSN-0001
 // 정한 것(2026-10-13): 기본 정보에 생년월일을 넣으면 birth_precision=일·birth_source=수동으로 같이 저장 / 역할은 수준 변경·추가만(삭제 수단은 기준선 변경 사항으로 보고) /
 //   연락처는 "연락처 보기"를 눌렀을 때만 S39 를 읽는다 / 접촉·현행 프로젝트 탭(SCR-09)은 단계 ③에서 연다.
@@ -278,7 +278,7 @@ function routeHtml(){
   const routeT=routes.length?`<div class="hr-scroll"><table class="hr-table auto"><thead><tr><th>일자</th><th>경로</th><th>내용</th></tr></thead><tbody>${routes.map(r=>`<tr><td>${hrEsc(r.d||'-')}</td><td>${hrEsc(hrPartyLabel(PM,r.p))}</td><td>${hrEsc(r.t)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="hr-muted">경로 이력이 없습니다.</div>';
   const fs=files.slice().sort((a,b)=>(parseInt(b.version_no)||0)-(parseInt(a.version_no)||0)||String(b.received_at||'').localeCompare(String(a.received_at||'')));
   const fileT=fs.length?`<div class="hr-scroll"><table class="hr-table auto"><thead><tr><th>버전</th><th>파일</th><th>받은 날</th><th>경로</th><th>상태</th><th></th></tr></thead><tbody>${fs.map((f,i)=>`<tr data-file="${hrEsc(f.file_id)}"><td>v${hrEsc(f.version_no||'?')} ${i===0?'<span class="hr-badge blue">기준 이력서</span>':''}</td><td>${hrEsc(f.file_name||f.file_id)}</td><td>${hrEsc(f.received_at||'-')}</td><td>${hrEsc(f.source_party_id?hrPartyLabel(PM,f.source_party_id):'-')}</td><td>${hrEsc(f.parse_status||'-')}</td>
-    <td>${!hrFileOk()?`<button class="btn btn-secondary btn-sm" disabled data-file-off="1">열기</button><span class="perm-why" style="font-size:11px;color:var(--text3,#94A3B8);margin-left:6px;line-height:1.4">${i===0?hrEsc(HR_FILE_WHY):''}</span>`:/^https:\/\//.test(String(f.drive_url||''))?`<a href="${hrEsc(f.drive_url)}" target="_blank" rel="noopener">열기</a>`:'<span class="hr-sub" data-nolink="1">파일을 열 수 없습니다. 보관 위치를 확인해 주세요.</span>'}</td></tr>`).join('')}</tbody></table></div>`:'<div class="hr-muted">등록된 이력서가 없습니다.</div>';
+    <td>${!hrFileOk()?`<button class="btn btn-secondary btn-sm" disabled data-file-off="1">열기</button><span class="perm-why" style="font-size:11px;color:var(--text3,#94A3B8);margin-left:6px;line-height:1.4">${i===0?hrEsc(HR_FILE_WHY):''}</span>`:/^https:\/\//.test(String(f.drive_url||''))?`<a href="${hrEsc(f.drive_url)}" target="_blank" rel="noopener">열기</a>`:'<span class="hr-sub" data-nolink="1">파일을 열 수 없습니다. 보관 위치를 확인해 주세요.</span>'}${f.order_id&&f.person_id===V.id?` <button type="button" class="btn btn-secondary btn-sm" data-perm="edit" data-act="unreg" data-file="${hrEsc(f.file_id)}">인력 등록 취소</button>`:''}</td></tr>`).join('')}</tbody></table></div>`:'<div class="hr-muted">등록된 이력서가 없습니다.</div>';
   return `<div class="card"><div class="card-title">의뢰 참여</div>${reqRows}</div><div class="card"><div class="card-title">경로 이력</div>${routeT}</div><div class="card"><div class="card-title">이력서 버전</div>${fileT}</div>`+reviewHtml();
 }
 
@@ -292,7 +292,9 @@ async function delItem(a){
   if(r.ok){ toast('삭제했습니다.'); } else toast(hrSaveFailText(r),true);
   await reload();
 }
-const ACT={delItem,saveBasic,saveBasis,addRole,saveGrade,saveManual,showContact,saveContact,saveRating,rvApply,rvDismiss,saveCar,revertCar,
+// 인력 등록 취소(v5.6.0, hr-trash.js). 이 이력서로 새로 등록한 인력이면 인력이 없어지므로 목록으로 이동한다
+async function unreg(b){ await trOpen('인력 등록',b.dataset.file,{after:async()=>{ const p=await hrReadOne('S20',V.id); if(p===null) setTimeout(()=>{ location.href='candidate.html'; },700); else await reload(); }}); }
+const ACT={unreg,delItem,saveBasic,saveBasis,addRole,saveGrade,saveManual,showContact,saveContact,saveRating,rvApply,rvDismiss,saveCar,revertCar,
   editCar:b=>{ editCar=b.dataset.car; render(); const e=hrQ('editBox'); if(e&&e.scrollIntoView) e.scrollIntoView({block:'center'}); },cancelEdit:()=>{ editCar=''; render(); }};
 document.addEventListener('click',ev=>{
   const t=ev.target.closest('[data-tab]'); if(t&&t.closest('#tabs')){ if(t.classList.contains('disabled')) return; tab=t.dataset.tab; editCar=''; render(); return; }

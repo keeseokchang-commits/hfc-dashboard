@@ -1,7 +1,7 @@
-// HFC scr-request-resume.js v5.5.0 — 의뢰 상세 ④ 발송 행별 가져온 이력서 현황 · 후보 등록 연결 · 회신 상태 제안 · 읽기 실패 알림
+// HFC scr-request-resume.js v5.6.0 — 의뢰 상세 ④ 발송 행별 가져온 이력서 현황 · 후보 등록 연결 · 회신 상태 제안 · 읽기 실패 알림
 // 근거: 설계서 resume-intake-process-design v0.2 §5(Phase 3, 사용자 승인 2026-11-02 「3단계 승인」), DB 물리 설계 변경 014(S28.order_id).
 // v5.0.0(Phase 5 설계서 §4.1, 결정 D1 · D3): 구글 드라이브를 쓰는 부분(「받은 이력서 올리기」, 읽기 대기 건수, 드라이브 권한 안내)을 삭제했다. 이미 가져온 이력서 기록(DB)으로 하는 표시와 연결만 남는다. 새 이력서는 v5.4.0부터 js/scr-request-upload.js 가 올린다(읽기 결과의 등록은 B-2).
-// 정한 것: ① 상태 저장값을 따로 만들지 않고 이력서 파일 기록 · 후보에서 계산한다. ② 회신 상태 「대기」는 받은 이력서 기록이 있으면 자동으로 바꾸고, 「나중에」를 누른 건은 이 브라우저에서 다시 묻지 않는다.
+// 정한 것: ① 상태 저장값을 따로 만들지 않고 이력서 파일 기록 · 후보에서 계산한다. ② 받은 이력서가 있는데 회신 상태가 「대기」이면 바꿀지 묻고, 「나중에」를 누른 건은 이 브라우저에서 다시 묻지 않는다.
 // 의존: scr-request-detail.js(D·ORDERS·REQ·LINES·loadAll), cmn-sheet.js, hr-ui.js
 let RS={s28:[],names:new Map(),merged:new Map(),fail:false};
 const RS_BAD=['읽기실패','처리종료'];
@@ -36,7 +36,9 @@ function rsBlock(o){
       :(line?`<a class="btn btn-primary btn-sm" href="candidate-add.html?line=${encodeURIComponent(line)}&person=${encodeURIComponent(x.pid)}&via=${encodeURIComponent(o.party_id)}&order=${encodeURIComponent(o.order_id)}">후보로 등록</a>`:'')}</div>`).join('')}</div>`:'';
   const fail=st.failed.length?`<div class="hr-notice warn" style="margin-top:8px" data-rs-fail>읽지 못한 이력서 ${st.failed.length}건 — ${hrEsc(hrPartyName(pm,o.party_id))}에 다시 요청할까요? <span class="hr-sub">(${st.failed.map(f=>hrEsc(f.file_name||f.file_id)).join(', ')})</span></div>`:'';
   const suggest=(o.reply_state==='대기'&&st.files.length&&!rsSkipped(o.order_id))?`<div class="hr-notice" style="margin-top:8px" data-rs-suggest>이력서를 받았습니다. 회신 상태를 「후보 추천」으로 바꾸고 회신일을 오늘로 할까요? <button class="btn btn-primary btn-sm" data-rs="reply" data-order="${hrEsc(o.order_id)}">바꾸기</button> <button class="btn btn-secondary btn-sm" data-rs="skip" data-order="${hrEsc(o.order_id)}">나중에</button></div>`:'';
-  return `${upHtml(o)}${steps}${suggest}${list}${fail}`;
+  // v5.6.0 등록한 이력서: 잘못 등록했을 때 되돌린다(종결된 의뢰에서도)
+  const reg=st.files.filter(f=>f.person_id&&!RS_BAD.includes(String(f.parse_status).trim())), regs=reg.length?`<details class="hr-more" data-rs-reg><summary>등록한 이력서 ${reg.length}개 · 등록 취소</summary>${reg.map(f=>`<div class="hr-row" style="margin-top:6px;align-items:center" data-rs-file="${hrEsc(f.file_id)}"><span style="word-break:break-all">${hrEsc(rsName(f.person_id))} <span class="hr-sub">${hrEsc(f.file_name||f.file_id)}</span></span><button type="button" class="btn btn-secondary btn-sm" data-perm="edit" data-rs="unreg" data-file="${hrEsc(f.file_id)}">인력 등록 취소</button></div>`).join('')}</details>`:'';
+  return `${upHtml(o)}${steps}${suggest}${list}${regs}${fail}`;
 }
 async function renderResumes(){
   const boxes=[...document.querySelectorAll('[data-resume]')]; upDrawBox(); if(!REQ) return;
@@ -47,18 +49,9 @@ async function renderResumes(){
   boxes.forEach(b=>{ const o=ORDERS.find(x=>x.order_id===b.dataset.resume); b.innerHTML=o?rsBlock(o):''; });
   upDrawBox();
   if(!hrRoView()&&!(DER&&DER.closed)){ if(RDS.cfg) rdLoadRows().then(upDrawCards); else rdLoadCfg(); }   // v5.5.0 자동 읽기의 연결 상태와 읽은 결과
-  rsAutoReply();
 }
-// v3.10.0 회신 상태 자동 판정(설계서 v0.2 AT-SP-04): 「대기」인데 그 발송으로 받은 이력서가 있으면 「후보 추천」+회신일 오늘로 자동 저장한다.
-// 종결된 의뢰·예전에 「그대로 두기」를 누른 발송 건은 건드리지 않는다. 한 화면에서 같은 건은 한 번만 시도한다(실패해도 반복하지 않음).
-const RS_AUTO=new Set();
-async function rsAutoReply(){
-  if((DER&&DER.closed)||UP.busy) return;
-  const o=ORDERS.find(x=>x.reply_state==='대기'&&!RS_AUTO.has(x.order_id)&&!rsSkipped(x.order_id)&&rsStatus(x).files.length);
-  if(!o) return; RS_AUTO.add(o.order_id);
-  const r=await hrUpdate('S34',o.order_id,{reply_state:'후보 추천',replied_at:hrToday(),replied_dt:hrNow()},{readUpdatedAt:o.updated_at});
-  if(r.ok){ toast('✓ 이력서를 받아 회신 상태를 자동으로 「후보 추천」으로 바꿨습니다'); await loadAll(); }
-}
+// 회신 상태: 이력서를 올리면 그때 「후보 추천」으로 기록한다(scr-request-upload.js). 그 뒤에 직접 「대기」로 바꾼 상태는 그대로 두고, 바꿀지 묻는 안내만 보여 준다.
+// v5.6.0(설계안 v0.4 §5.6): 화면을 열 때마다 「대기」를 「후보 추천」으로 다시 저장하던 처리를 없앴다 — 직접 되돌린 상태가 유지되지 않던 원인.
 async function rsReply(orderId){
   const o=ORDERS.find(x=>x.order_id===orderId); if(!o) return;
   const r=await hrUpdate('S34',o.order_id,{reply_state:'후보 추천',replied_at:hrToday(),replied_dt:hrNow()},{readUpdatedAt:o.updated_at});
@@ -69,4 +62,5 @@ document.addEventListener('click',ev=>{
   const b=ev.target.closest('[data-rs]'); if(!b) return; const act=b.dataset.rs, id=b.dataset.order;
   if(act==='skip'){ try{ localStorage.setItem(rsSkipKey(id),'1'); }catch(e){} renderResumes(); return; }
   if(act==='reply'){ hrBusy(b,()=>rsReply(id)); return; }
+  if(act==='unreg') hrBusy(b,()=>trOpen('인력 등록',b.dataset.file,{after:loadAll}));
 });
