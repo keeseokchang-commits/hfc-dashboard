@@ -1,4 +1,4 @@
-// HFC cmn-alert.js v2.9.76 — STF-CMN-06 알림 집계 및 연락처 유무 확인 (읽기 전용)
+// HFC cmn-alert.js v5.3.0 — STF-CMN-06 알림 집계 및 연락처 유무 확인 (읽기 전용)
 // 근거: 프로그램 설계서 §23(CMN-06), 통합 설계서 v0.9 "파생값 표"
 // 하는 일: 회신 지연·연락처 요청·인터뷰 대기·철수 예정·재확인 필요·생일 알림의 목록과 건수를 한 곳에서 계산한다.
 // 이 파일은 S39(민감·연락 정보)를 읽는 유일한 코드다. 휴대폰·이메일·요청일 열만 읽어 "있다/없다"만 돌려주고 값은 돌려주지 않는다.
@@ -73,7 +73,7 @@ function cmnAlerts(data,asOf,settings,presence){
   const out={};
   // 회신 지연
   out.replyDelay=[];
-  (data.orders||[]).forEach(o=>{ const d=cmnReplyDelay(o,reqById.get(o.request_id),asOf); if(d.delayed) out.replyDelay.push({request_id:o.request_id,order_id:o.order_id,party_id:o.party_id,reply_due:o.reply_due,days:d.days}); });
+  (data.orders||[]).forEach(o=>{ const d=cmnReplyDelay(o,reqById.get(o.request_id),asOf); if(d.delayed&&!cmnSuperseded(o,data.orders)) out.replyDelay.push({request_id:o.request_id,order_id:o.order_id,party_id:o.party_id,reply_due:o.reply_due,days:d.days}); });
   // 연락처 요청
   const cc=cmnContactCandidates(data).filter(c=>okP(c.person_id));
   if(presence===null||presence===undefined){ out.contactRequest={status:'unavailable',count:null,list:[]}; }

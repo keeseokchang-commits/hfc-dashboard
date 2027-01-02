@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 인력 의뢰 상세</title>
-<link rel="stylesheet" href="css/common.css?v=5.2.0">
-<link rel="stylesheet" href="css/hr.css?v=5.2.0">
+<link rel="stylesheet" href="css/common.css?v=5.3.0">
+<link rel="stylesheet" href="css/hr.css?v=5.3.0">
 </head>
 <body data-page="stf_req_detail">
 
@@ -27,6 +27,7 @@
         <a href="request.html" class="btn btn-secondary btn-sm" style="text-decoration:none">← 의뢰 대장</a>
         <span id="topTitle"></span><span id="topStatus"></span><span class="hr-sub" id="topId"></span>
       </div>
+      <div class="hr-row" id="topResp" style="margin-bottom:8px;align-items:center;display:none"></div>
       <div class="hr-help" style="margin-bottom:8px">의뢰 상태는 후보 단계·발송 기록으로 자동 계산되는 값이라 직접 고칠 수 없습니다. (실패·취소만 아래 버튼으로 처리)</div>
       <div class="hr-row">
         <button class="btn btn-danger btn-sm" id="btnFail" onclick="openClosePanel('실패')">실패 처리</button>
@@ -55,11 +56,22 @@
     <!-- ① 의뢰 정보 (v3.10.0: 빠른 등록 — 꼭 필요한 칸만 위에, 나머지는 「자세히」) -->
     <div class="card" id="secInfo">
       <div class="card-title"><span><span class="hr-block-no">1</span><span id="infoTitle">의뢰 정보</span></span></div>
+      <!-- 붙여넣어 채우기 (v5.3.0, 새 의뢰에만) — 여기서 시작하고, 직접 입력하는 칸은 접어 둔다 -->
+      <div id="pasteBox" style="display:none">
+        <label class="hr-lbl" for="pfText">붙여넣어 채우기</label>
+        <textarea class="hr-textarea" id="pfText" style="min-height:76px;margin-top:4px" placeholder="예) 요청처, 은행 TA 고급 1명, 여의도, 2월부터 6개월, 매입 목표 1,100"></textarea>
+        <div class="hr-help" style="margin-top:4px">통화 내용이나 클로드가 정리한 조건을 그대로 붙여넣으세요. 금액은 만원 단위의 월 단가이며 「매입 목표」 또는 「판매 단가」를 함께 적습니다. 저장은 내용을 확인한 뒤 한 번만 합니다.</div>
+        <div class="hr-row" style="margin-top:8px"><button type="button" class="btn btn-primary" id="btnFill" data-perm="edit" onclick="pasteFill()">채우기</button><button type="button" class="btn btn-secondary" id="btnManual" onclick="showInfoFields(true)">직접 입력</button></div>
+        <div id="pfResult" style="margin-top:10px"></div>
+      </div>
+      <div id="infoFields">
       <div class="hr-row">
         <div class="hr-field"><label class="hr-req" for="fAlias">별칭 (프로젝트명)</label><input class="hr-input" id="fAlias" maxlength="100" placeholder="고객명이 비공개여도 알아볼 수 있는 이름"><div class="hr-err" id="fAliasErr"></div></div>
         <div class="hr-field"><label class="hr-req" for="fRequester">요청자</label><select class="hr-select" id="fRequester"></select><div class="hr-help" id="fRequesterHelp">목록에 없으면 「+ 새로 등록」을 고르세요.</div><div class="hr-err" id="fRequesterErr"></div></div>
         <div class="hr-field fixed" style="min-width:170px"><label class="hr-req" for="fReceived">접수일</label><input class="hr-input" type="date" id="fReceived"><div class="hr-err" id="fReceivedErr"></div></div>
+        <div class="hr-field fixed" style="min-width:120px"><label for="fReceivedTime">접수 시각</label><input class="hr-input" type="time" id="fReceivedTime"></div>
       </div>
+      <div id="draftLines" style="display:none"></div>
       <div class="hr-quick-line" id="quickLine" style="display:none">
         <div class="hr-lbl">필요 인력 (한 줄) <span class="hr-sub">— 아직 모르면 비워 두고 나중에 ②에서 추가하세요</span></div>
         <div class="hr-chips ql-roles lc-roles" id="qlRoles" style="margin:6px 0"></div><div class="hr-err" id="qlRolesErr"></div>
@@ -87,6 +99,7 @@
       </details>
       <div class="hr-err" id="infoMsg" style="margin-top:8px"></div>
       <div class="hr-row" style="margin-top:10px"><button class="btn btn-primary" id="btnSaveInfo" onclick="saveInfo()">저장</button></div>
+      </div>
     </div>
 
     <!-- ② 요청 라인 -->
@@ -96,7 +109,7 @@
       <div id="lineBox"></div>
     </div>
 
-    <!-- ③ 서치업체 발송 -->
+    <!-- ③ 매입처 발송 (v5.3.0: 공통 문구 하나로 여러 곳에 발송) -->
     <div class="card" id="secSend">
       <div class="card-title"><span><span class="hr-block-no">3</span>매입처 발송</span></div>
       <div id="sendBox"></div>
@@ -133,28 +146,29 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/calc.js?v=5.2.0"></script>
-<script src="js/schema.js?v=5.2.0"></script>
-<script src="js/common.js?v=5.2.0"></script>
+<script src="js/calc.js?v=5.3.0"></script>
+<script src="js/schema.js?v=5.3.0"></script>
+<script src="js/common.js?v=5.3.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=5.2.0"></script>
-<script src="js/perm.js?v=5.2.0"></script>
-<script src="js/auth.js?v=5.2.0"></script>
-<script src="js/db.js?v=5.2.0"></script>
-<script src="js/close.js?v=5.2.0"></script>
-<script src="js/cmn-sheet.js?v=5.2.0"></script>
-<script src="js/cmn-derive.js?v=5.2.0"></script>
-<script src="js/cmn-msg.js?v=5.2.0"></script>
-<script src="js/cmn-stage.js?v=5.2.0"></script>
-<script src="js/cmn-alert.js?v=5.2.0"></script>
-<script src="js/cmn-person.js?v=5.2.0"></script>
-<script src="js/cmn-prompt.js?v=5.2.0"></script>
-<script src="js/hr-ui.js?v=5.2.0"></script>
-<script src="js/hr-quick.js?v=5.2.0"></script>
-<script src="js/scr-request-detail.js?v=5.2.0"></script>
-<script src="js/scr-request-cands.js?v=5.2.0"></script>
-<script src="js/scr-request-resume.js?v=5.2.0"></script>
-<script src="js/scr-request-promote.js?v=5.2.0"></script>
-<script src="js/nav.js?v=5.2.0"></script>
+<script src="js/sb.js?v=5.3.0"></script>
+<script src="js/perm.js?v=5.3.0"></script>
+<script src="js/auth.js?v=5.3.0"></script>
+<script src="js/db.js?v=5.3.0"></script>
+<script src="js/close.js?v=5.3.0"></script>
+<script src="js/cmn-sheet.js?v=5.3.0"></script>
+<script src="js/cmn-derive.js?v=5.3.0"></script>
+<script src="js/cmn-msg.js?v=5.3.0"></script>
+<script src="js/cmn-paste.js?v=5.3.0"></script>
+<script src="js/cmn-stage.js?v=5.3.0"></script>
+<script src="js/cmn-alert.js?v=5.3.0"></script>
+<script src="js/cmn-person.js?v=5.3.0"></script>
+<script src="js/cmn-prompt.js?v=5.3.0"></script>
+<script src="js/hr-ui.js?v=5.3.0"></script>
+<script src="js/hr-quick.js?v=5.3.0"></script>
+<script src="js/scr-request-detail.js?v=5.3.0"></script>
+<script src="js/scr-request-cands.js?v=5.3.0"></script>
+<script src="js/scr-request-resume.js?v=5.3.0"></script>
+<script src="js/scr-request-promote.js?v=5.3.0"></script>
+<script src="js/nav.js?v=5.3.0"></script>
 </body>
 </html>

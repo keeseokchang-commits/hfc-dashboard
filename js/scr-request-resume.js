@@ -1,4 +1,4 @@
-// HFC scr-request-resume.js v5.0.0 — 의뢰 상세 ④ 발송 행별 가져온 이력서 현황 · 후보 등록 연결 · 회신 상태 제안 · 읽기 실패 알림
+// HFC scr-request-resume.js v5.3.0 — 의뢰 상세 ④ 발송 행별 가져온 이력서 현황 · 후보 등록 연결 · 회신 상태 제안 · 읽기 실패 알림
 // 근거: 설계서 resume-intake-process-design v0.2 §5(Phase 3, 사용자 승인 2026-11-02 「3단계 승인」), DB 물리 설계 변경 014(S28.order_id).
 // v5.0.0(Phase 5 설계서 §4.1, 결정 D1 · D3): 구글 드라이브를 쓰는 부분(「받은 이력서 올리기」, 읽기 대기 건수, 드라이브 권한 안내)을 삭제했다. 이미 가져온 이력서 기록(DB)으로 하는 표시와 연결만 남는다. 새 이력서는 이력서 관리 재개발 전까지 시스템으로 가져올 수 없다.
 // 정한 것: ① 상태 저장값을 따로 만들지 않고 이력서 파일 기록 · 후보에서 계산한다. ② 회신 상태 「대기」는 받은 이력서 기록이 있으면 자동으로 바꾸고, 「나중에」를 누른 건은 이 브라우저에서 다시 묻지 않는다.
@@ -53,12 +53,12 @@ async function rsAutoReply(){
   if(DER&&DER.closed) return;
   const o=ORDERS.find(x=>x.reply_state==='대기'&&!RS_AUTO.has(x.order_id)&&!rsSkipped(x.order_id)&&rsStatus(x).files.length);
   if(!o) return; RS_AUTO.add(o.order_id);
-  const r=await hrUpdate('S34',o.order_id,{reply_state:'후보 추천',replied_at:hrToday()},{readUpdatedAt:o.updated_at});
+  const r=await hrUpdate('S34',o.order_id,{reply_state:'후보 추천',replied_at:hrToday(),replied_dt:hrNow()},{readUpdatedAt:o.updated_at});
   if(r.ok){ toast('✓ 이력서를 받아 회신 상태를 자동으로 「후보 추천」으로 바꿨습니다'); await loadAll(); }
 }
 async function rsReply(orderId){
   const o=ORDERS.find(x=>x.order_id===orderId); if(!o) return;
-  const r=await hrUpdate('S34',o.order_id,{reply_state:'후보 추천',replied_at:hrToday()},{readUpdatedAt:o.updated_at});
+  const r=await hrUpdate('S34',o.order_id,{reply_state:'후보 추천',replied_at:hrToday(),replied_dt:hrNow()},{readUpdatedAt:o.updated_at});
   if(!r.ok){ toast(hrSaveFailText(r),true); return; }
   toast('✓ 회신 상태를 후보 추천으로 바꿨습니다'); await loadAll();
 }

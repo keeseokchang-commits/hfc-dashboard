@@ -121,6 +121,10 @@
 .hr-modal .hr-field>.hr-err{position:absolute;top:100%;left:0;margin-top:2px;line-height:14px}
 .hr-chip.hr-chip-add{border-style:dashed;background:transparent;color:var(--blue)}
 .hr-quick-line{background:var(--surface2);border-radius:8px;padding:10px 12px;margin-top:6px}
+/* v5.3.0 붙여넣어 채우기 · 매입처 발송 */
+.hr-chip.on .hr-sub{color:rgba(255,255,255,.85)}
+.hr-line-card[data-draft]{background:var(--surface2)}
+@media(max-width:767px){ .hr-send-btns>.btn{flex:1 1 100%} }
 details.hr-more>summary{cursor:pointer;font-size:12px;color:var(--blue);margin:6px 0 10px}
 .hr-today{display:flex;gap:8px;flex-wrap:wrap}
 .hr-today .hr-chip b{margin-left:4px}

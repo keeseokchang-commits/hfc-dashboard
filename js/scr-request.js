@@ -1,4 +1,4 @@
-// HFC scr-request.js v5.2.0 — STF-SCR-01 의뢰 대장
+// HFC scr-request.js v5.3.0 — STF-SCR-01 의뢰 대장
 // 근거: 프로그램 설계서 §4(SCR-01). 인력 의뢰 건을 한 화면에서 보고, 부족한 건과 조치가 필요한 건을 바로 찾게 한다. 읽기 전용(등록·수정은 의뢰 상세에서).
 // 의존: schema.js, common.js, cmn-sheet.js, cmn-derive.js(상태·충원·지연), cmn-alert.js(알림·연락처 유무), hr-ui.js
 const PAGE_SIZE=50;                     // 한 화면 표시 건수 (R5 확정) — 이후 "더 보기"
@@ -10,6 +10,8 @@ let ROWS=[], ALERTS=null, ASOF='';
 let sortKey='received', sortDir=-1;      // 기본 정렬: 의뢰일 최신순 (R4 확정)
 let quick='';                             // 상단 카드로 거른 조건 (R6 확정: 카드를 누르면 목록이 그 조건으로 걸러진다)
 let shown=PAGE_SIZE;
+// 응답 상태(v5.3.0): 접수 후 경과 시간과 함께 보여 주고, 목표 시간(접수 후 5분 안에 발송, 첫 회신 뒤 30분 안에 답신)을 넘기면 붉게 표시한다
+const RESP_ORDER=['발송 전','답신 전','회신 대기','답신함',''], RESP_COLOR={'발송 전':'amber','회신 대기':'blue','답신 전':'amber','답신함':'green'};
 
 // 의뢰 한 건의 화면용 행 — 저장하지 않는 값(상태·충원·부족)은 CMN-04 에서 가져온다
 function buildRows(d,asOf){
@@ -24,7 +26,7 @@ function buildRows(d,asOf){
       sellText:hrRangeMan(lines.map(l=>l.rate_sell)),buyText:hrRangeMan(lines.map(l=>l.rate_buy_target)),
       sellMin:Math.min(...lines.map(l=>parseFloat(l.rate_sell)||Infinity)),buyMin:Math.min(...lines.map(l=>parseFloat(l.rate_buy_target)||Infinity)),
       received:r.received_at||'',status:x.status,parties,partyText:parties.length?parties[0]+(parties.length>1?` 외 ${parties.length-1}곳`:''):'',
-      dueSoon:!x.closed&&dueIn!==null&&dueIn<=DUE_SOON_DAYS,dueIn,delayed:x.delayed,orderCount:x.orderCount};
+      dueSoon:!x.closed&&dueIn!==null&&dueIn<=DUE_SOON_DAYS,dueIn,delayed:x.delayed,orderCount:x.orderCount,resp:cmnResponse(r,x.status,d.S34,hrNow()),receivedDt:r.received_dt||''};
   });
 }
 function contactRequestIds(){ return new Set(((ALERTS&&ALERTS.contactRequest.list)||[]).map(c=>c.request_id)); }
@@ -40,12 +42,15 @@ function kpiDefs(){
     {key:'due',label:'마감 임박 의뢰',value:open.filter(r=>r.dueSoon).length,unit:'건',cls:'amber',sub:`요청자 회신 기한 ${DUE_SOON_DAYS}일 이내`,test:r=>r.dueSoon},
   ];
 }
-// v3.10.0 「오늘 할 일」(설계서 v0.2 AT-SP-07): 매일 열어 볼 이유가 되는 4가지를 맨 위에 모은다. 누르면 아래 목록이 그 조건으로 걸러진다.
+// v3.10.0 「오늘 할 일」(설계서 v0.2 AT-SP-07): 매일 열어 볼 이유가 되는 일을 맨 위에 모은다. 누르면 아래 목록이 그 조건으로 걸러진다.
+//   발송 전 = 아직 매입처에 보내지 않은 의뢰 / 답신 전 = 회신을 받았지만 고객에게 첫 답신을 하지 않은 의뢰(v5.3.0)
 //   회신 지연 = 서치업체 회신 기한이 지났는데 이력서가 없는 발송이 있는 진행 의뢰 / 추천 대기 = 업체에 보냈지만 아직 후보가 없는 의뢰
 //   인터뷰 결과 대기 = 후보가 인터뷰 단계인 의뢰 / 연락처 요청 필요 = 기존 알림 규칙 그대로
 function todayDefs(){
   const crIds=contactRequestIds(), open=ROWS.filter(isOpen), has=v=>Array.isArray(v)?v.length>0:!!v;
   return [
+    {key:'t_send',label:'발송 전',test:r=>isOpen(r)&&r.resp.state==='발송 전'},
+    {key:'t_reply',label:'답신 전',test:r=>isOpen(r)&&r.resp.state==='답신 전'},
     {key:'t_delay',label:'회신 지연',test:r=>isOpen(r)&&has(r.delayed)},
     {key:'t_wait',label:'추천 대기',test:r=>isOpen(r)&&r.status==='탐색'},
     {key:'t_iv',label:'인터뷰 결과 대기',test:r=>isOpen(r)&&r.status==='인터뷰'},
@@ -76,7 +81,7 @@ function filtered(){
   });
 }
 const SORTERS={id:r=>r.id,customer:r=>r.customer,alias:r=>r.alias,roles:r=>r.roles,need:r=>r.need,filled:r=>r.filled,short:r=>(r.short?1:0),
-  sell:r=>r.sellMin,buy:r=>r.buyMin,received:r=>r.received,status:r=>REQ_STATUSES.indexOf(r.status),party:r=>r.partyText};
+  sell:r=>r.sellMin,buy:r=>r.buyMin,received:r=>r.received,status:r=>REQ_STATUSES.indexOf(r.status),resp:r=>r.resp?RESP_ORDER.indexOf(r.resp.state)*1e7-(r.resp.minutes??-1):0,party:r=>r.partyText};
 function sorted(list){
   const f=SORTERS[sortKey]; const num=typeof f(list[0]||{need:0,sellMin:0,buyMin:0,received:''})==='number';
   return list.slice().sort((a,b)=>{ const x=f(a), y=f(b); const c=num?(x-y):String(x).localeCompare(String(y),'ko'); return (c||String(a.id).localeCompare(String(b.id)))*sortDir; });
@@ -87,7 +92,7 @@ function clearFilters(){ ['fYear','fMonth','fStatus','fClient'].forEach(i=>hrQ(i
 function showMore(){ shown+=PAGE_SIZE; renderList(); }
 
 const COLS=[['id','의뢰 번호',110,''],['customer','고객사',110,''],['alias','프로젝트명',150,''],['roles','역할',110,''],['need','필요 인원',64,'r'],['filled','충원 인원',64,'r'],['short','부족 여부',84,''],
-  ['sell','판매 단가(만원/월)',96,'r'],['buy','매입 목표 단가(만원/월)',104,'r'],['received','의뢰일',92,''],['status','상태',84,''],['party','매입처',200,'']];
+  ['sell','판매 단가(만원/월)',96,'r'],['buy','매입 목표 단가(만원/월)',104,'r'],['received','의뢰일',92,''],['status','상태',84,''],['resp','응답',176,''],['party','매입처',200,'']];
 function cellOf(r,k){
   switch(k){
     case 'id': return hrEsc(r.id);
@@ -101,10 +106,11 @@ function cellOf(r,k){
     case 'buy': return hrEsc(r.buyText);
     case 'received': return hrEsc(r.received);
     case 'status': return `<span class="hr-badge ${STATUS_COLOR[r.status]||'gray'}">${hrEsc(r.status)}</span>`;
+    case 'resp': { const s=r.resp; if(!s.state) return '-'; const t=cmnSpanText(s.minutes); return `<span class="hr-badge ${s.over?'red':RESP_COLOR[s.state]}" data-resp>${s.state}</span>${t?` <span class="hr-sub">${s.state==='답신함'?`${t} 만에`:`${t} 경과`}</span>`:''}`; }
     case 'party': return hrEsc(r.partyText||'-');
   }
 }
-const titleOf=(r,k)=>({customer:r.customer,alias:r.alias,roles:r.roles,party:r.parties.length?`${r.parties.join(', ')} (총 ${r.parties.length}곳)`:''})[k]||'';
+const titleOf=(r,k)=>({received:r.receivedDt?`접수 ${r.receivedDt.slice(0,16)}`:'',resp:r.resp.state?[r.receivedDt?`접수 ${r.receivedDt.slice(0,16)}`:'접수 시각 기록 없음',r.resp.sendMin!==null&&r.resp.sendMin>=0?`첫 발송까지 ${cmnSpanText(r.resp.sendMin)}`:'',r.resp.over?'목표 시간을 넘겼습니다':''].filter(Boolean).join(' · '):'',customer:r.customer,alias:r.alias,roles:r.roles,party:r.parties.length?`${r.parties.join(', ')} (총 ${r.parties.length}곳)`:''})[k]||'';
 function renderList(){
   const box=hrQ('listBox');
   if(!ROWS.length){ box.innerHTML='<div class="hr-empty">등록된 의뢰가 없습니다.</div>'; hrQ('btnNewReq').classList.add('btn-emph'); hrQ('listCount').textContent=''; return; }
@@ -158,3 +164,5 @@ async function loadAll(){
   fillFilters(); render(); renderAlerts();
 }
 window.addEventListener('load',loadAll);
+// 경과 시간은 1분마다 다시 계산한다(자료를 다시 읽지는 않는다)
+setInterval(()=>{ if(document.hidden||!D.S32.length||hrQ('screen').style.display==='none') return; ROWS=buildRows(D,ASOF); render(); },60000);

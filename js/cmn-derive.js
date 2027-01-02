@@ -1,4 +1,4 @@
-// HFC cmn-derive.js v2.9.76 — STF-CMN-04 파생값 계산 (읽기 전용 · 시트에 쓰지 않음)
+// HFC cmn-derive.js v5.3.0 — STF-CMN-04 파생값 계산 (읽기 전용 · 시트에 쓰지 않음)
 // 근거: 프로그램 설계서 §21(CMN-04), 통합 설계서 v0.9 §3.1(의뢰 상태)·§3.4(소요 개월수)·"파생값 표"
 // 원칙: 화면이 이미 읽은 행 배열과 기준일만 받는다(시트를 직접 읽지 않음) / 입력이 부족하면 "미상"을 돌려주고 추측하지 않는다.
 // 모든 화면이 이 함수들만 쓴다 — 화면마다 따로 계산하면 값이 어긋난다.
@@ -66,6 +66,33 @@ function cmnReplyDelay(order,req,asOf){
   const d=cmnDiffDays(order.reply_due,asOf);
   if(d===null||d<=0) return {delayed:false,days:0};
   return {delayed:true,days:d};
+}
+
+// v5.3.0 같은 매입처 · 같은 라인에 다시 보낸 기록이 있으면 앞의 「대기」 기록은 회신 지연으로 세지 않는다(조건 변경 뒤 재발송 — 앞 기록은 그대로 남긴다).
+function cmnSuperseded(order,orders){
+  if(String(order.reply_state??'').trim()!=='대기') return false;
+  const no=o=>parseInt(String(o.order_id||'').replace(/^.*-/,''),10)||0;
+  return (orders||[]).some(o=>o!==order&&o.request_id===order.request_id&&o.party_id===order.party_id&&String(o.line_id||'')===String(order.line_id||'')&&no(o)>no(order));
+}
+
+// ── 응답 상태와 경과 시간 (v5.3.0, 인력의뢰 빠른 처리 설계안 v0.1 §6.3) ─────────
+// 일시는 한국시간 글자 'YYYY-MM-DD HH:MM[:SS]'. 분 차이(b − a). 일시가 아니면 null(날짜만 있는 기존 기록은 시간을 추정하지 않는다)
+function cmnMinutes(a,b){ const f=s=>{ const m=/^(\d{4}-\d{2}-\d{2}) (\d{2}):(\d{2})/.exec(String(s??'').trim()); return m&&cmnDate(m[1])?cmnDayNo(cmnDate(m[1]))*1440+(+m[2])*60+(+m[3]):null; }; const x=f(a), y=f(b); return x===null||y===null?null:y-x; }
+// 35분 / 3시간 20분 / 2일 4시간
+function cmnSpanText(min){ if(min===null||min===undefined||min<0) return ''; const d=Math.floor(min/1440), h=Math.floor(min%1440/60), m=min%60; return d?`${d}일${h?` ${h}시간`:''}`:h?`${h}시간${m?` ${m}분`:''}`:`${m}분`; }
+const CMN_SEND_GOAL_MIN=5, CMN_REPLY_GOAL_MIN=30;   // 목표: 접수 후 5분 안에 매입처 발송, 첫 회신 뒤 30분 안에 고객 1차 답신(설계안 §3)
+// 발송 전 → 회신 대기 → 답신 전 → 답신함. 닫힌 의뢰와 일시 기록 전에 이미 고객에게 추천한 의뢰(단계 「회신」 이상)는 표시하지 않는다('').
+// 반환 {state, minutes(접수 후 경과 · 답신했으면 답신까지 걸린 시간, 모르면 null), sendMin(접수 → 첫 발송), over(목표 시간을 넘겼는가)}
+function cmnResponse(req,status,orders,now){
+  const ords=(orders||[]).filter(o=>o.request_id===req.request_id), rec=req.received_dt, done=!cmnBlank(req.first_reply_dt), first=(a)=>a.filter(x=>cmnMinutes(x,x)===0).sort()[0];
+  const sent=first(ords.map(o=>o.sent_dt)), got=first(ords.map(o=>o.replied_dt)), base={minutes:cmnMinutes(rec,done?req.first_reply_dt:now),sendMin:cmnMinutes(rec,sent),over:false};
+  if(cmnIsClosed(req)) return {...base,state:''};
+  if(done) return {...base,state:'답신함'};
+  if(CMN_STAGE_ORDER.indexOf(status)>=CMN_STAGE_ORDER.indexOf('회신')) return {...base,state:''};
+  const answered=ords.some(o=>!cmnBlank(o.reply_state)&&String(o.reply_state).trim()!=='대기')||status==='추천수령';
+  if(!ords.length&&!answered) return {...base,state:'발송 전',over:base.minutes!==null&&base.minutes>CMN_SEND_GOAL_MIN};
+  if(!answered) return {...base,state:'회신 대기'};
+  const w=cmnMinutes(got,now); return {...base,state:'답신 전',over:w!==null&&w>CMN_REPLY_GOAL_MIN};
 }
 
 // ── 만 나이 ─────────────────────────────────────────────────────────────────
@@ -164,10 +191,12 @@ function cmnDeriveRequests(data,asOf){
     const ords=data.orders.filter(o=>o.request_id===r.request_id);
     const fill=cmnFill(r.request_id,data.lines,data.cands);
     const delayed=[];
-    ords.forEach(o=>{ const d=cmnReplyDelay(o,r,asOf); if(d.delayed) delayed.push({order_id:o.order_id,party_id:o.party_id,reply_due:o.reply_due,days:d.days}); });
+    ords.forEach(o=>{ const d=cmnReplyDelay(o,r,asOf); if(d.delayed&&!cmnSuperseded(o,ords)) delayed.push({order_id:o.order_id,party_id:o.party_id,reply_due:o.reply_due,days:d.days}); });
     out[r.request_id]={status:cmnRequestStatus(r,data.lines,data.cands,data.orders),closed:cmnIsClosed(r),
       need:fill.need,filled:fill.filled,short:fill.short,lines:fill.lines,orderCount:ords.length,delayed,
       partyIds:[...new Set(ords.map(o=>o.party_id).filter(Boolean))]};
   });
   return out;
 }
+
+if(typeof module!=='undefined'&&module.exports) module.exports={cmnDeriveRequests,cmnReplyDelay,cmnSuperseded,cmnMinutes,cmnSpanText,cmnResponse,cmnRequestStatus,cmnYes,cmnBlank};

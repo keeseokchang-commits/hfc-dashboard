@@ -113,14 +113,14 @@ const HR_TABS={
   S36:{tab:'S36_PARTY_CONTACT',rows:600,mode:'full',id:{prefix:'PCT-',digits:4},
     cols:'pcontact_id:ID,party_id:ID,name:T,title:T,phone:T,email:T,contact_memo:TL,last_contacted_at:D,is_primary:YN,is_active:YN,created_at:D,updated_at:DT'},
   S32:{tab:'S32_REQUEST',rows:800,mode:'full',id:{prefix:'REQ-',digits:3,yearly:true},
-    cols:'request_id:ID,alias:T,requester_party_id:ID,end_client_name:T,end_client_party_id:ID,disclose_client:YN,work_place:T,start_ym:M,start_note:T,duration_months:N0,received_at:D,requester_due:D,closed_state:E,fail_reason_code:C,pipeline_id:ID,memo:TL,created_at:D,updated_at:DT',
+    cols:'request_id:ID,alias:T,requester_party_id:ID,end_client_name:T,end_client_party_id:ID,disclose_client:YN,work_place:T,start_ym:M,start_note:T,duration_months:N0,received_at:D,requester_due:D,closed_state:E,fail_reason_code:C,pipeline_id:ID,memo:TL,created_at:D,updated_at:DT,received_dt:DT,first_reply_dt:DT',   // v5.3.0(db/015): 접수 일시 · 고객 첫 답신 일시
     enums:{closed_state:['진행','실패','취소']}},
   S33:{tab:'S33_REQUEST_LINE',rows:1400,mode:'full',id:{prefix:'LN-',digits:4},
     cols:'line_id:ID,request_id:ID,line_no:N0,role_codes:CL,grade:E,headcount:N0,must_skills:CL,nice_skills:CL,industry:C,project_type:C,rate_sell:N0,rate_buy_target:N0,age_min:N0,age_max:N0,is_cancelled:YN,created_at:D,updated_at:DT',
     enums:{grade:GRADE4}},
   S34:{tab:'S34_SEARCH_ORDER',rows:2400,mode:'full',id:{prefix:'ORD-',digits:5},
-    cols:'order_id:ID,request_id:ID,line_id:ID,party_id:ID,sent_at:D,reply_due:D,offered_rate_buy:N0,conditions:TL,reply_state:E,replied_at:D,memo:TL,created_at:D,updated_at:DT',
-    enums:{reply_state:['대기','조건 협의 중','후보 추천','후보 없음','종결']}},
+    cols:'order_id:ID,request_id:ID,line_id:ID,party_id:ID,sent_at:D,reply_due:D,offered_rate_buy:N0,conditions:TL,reply_state:E,replied_at:D,memo:TL,created_at:D,updated_at:DT,sent_dt:DT,replied_dt:DT,send_method:E',   // v5.3.0(db/015): 발송 일시 · 회신 일시 · 발송 수단
+    enums:{reply_state:['대기','조건 협의 중','후보 추천','후보 없음','종결'],send_method:['카카오톡','메일','문자','전화','그 밖']}},
   S31:{tab:'S31_CANDIDACY',rows:5000,mode:'row',id:{prefix:'CND-',digits:5},
     cols:'cand_id:ID,line_id:ID,person_id:ID,via_party_id:ID,order_id:ID,stage:E,interview_type:E,interview_at:D,fail_reason_code:C,rate_buy:N0,rate_sell:N0,resume_file_id:ID,is_adopted:YN,fit_state:E,fit_level:E,fit_reason:TL,pitch_points:TL,concern_note:TL,client_exp:E,client_exp_note:TL,industry_exp:E,industry_exp_note:TL,type_exp:E,type_exp_note:TL,created_at:D,updated_at:DT',
     enums:{stage:STAGE8,interview_type:['대면','비대면'],fit_state:['초안','확정'],fit_level:['상','중','하'],

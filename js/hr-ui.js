@@ -1,4 +1,4 @@
-// HFC hr-ui.js v4.6.0 — 인력 화면 공통 화면 도우미 (v4.6.0: DB 전환 — 읽기 실패 사유 표시, 보기 전용 표시, 이력서 파일 기능 제한 / Phase 3 설계서 §5.1·§5.3)
+// HFC hr-ui.js v5.3.0 — 인력 화면 공통 화면 도우미 (v4.6.0: DB 전환 — 읽기 실패 사유 표시, 보기 전용 표시, 이력서 파일 기능 제한 / Phase 3 설계서 §5.1·§5.3)
 // 하는 일: HTML 이스케이프, 금액(원↔만원) 변환, 화면 읽기(탭 없음/읽기 실패 구분), 거래처 이름 찾기 등 세 화면이 같이 쓰는 작은 함수.
 // 시트 값은 사람이 직접 고칠 수 있으므로 화면에 넣는 모든 값은 hrEsc 를 거친다.
 // 의존: schema.js, common.js(toast), cmn-sheet.js(hrReadMany)
@@ -73,8 +73,8 @@ const HR_STALE_WHY='최신 내용을 확인한 뒤 저장할 수 있습니다';
 const HR_FILE_WHY='이력서 파일은 구글 드라이브에서 관리합니다. 대표에게 요청해 주세요.';   // v5.0.0(Phase 5 결정 D2)
 const HR_RO={stale:false,timer:0,
   ids:['btnNewReq','btnAddLine','btnCancel','btnCloseDo','btnDeleteReq','btnEstimate','btnFail','btnPromote','btnReopen','btnSaveInfo','btnSaveMemo','btnDeleteContact','btnDeleteParty','btnHideParty',
-       'btnNewParty','btnSaveContact','btnSaveParty','btnMsg','btnSend','prmDo','prmEstDo','btnBasic','btnReg'],
-  onclick:['newContact','addLine','saveInfo','saveMemo','doClose','deleteReq','reopenReq','openClosePanel','openPromote','openEstimatePanel','doPromote','doEstimate','newParty','saveParty','saveContact','deleteParty','deleteContact','toggleHideParty'],
+       'btnNewParty','btnSaveContact','btnSaveParty','btnCopy','btnShare','btnMail','btnSend','btnUndoSend','btnReplied','btnRepliedUndo','btnFill','prmDo','prmEstDo','btnBasic','btnReg'],
+  onclick:['newContact','addLine','saveInfo','saveMemo','doClose','deleteReq','reopenReq','openClosePanel','openPromote','openEstimatePanel','doPromote','doEstimate','newParty','saveParty','saveContact','deleteParty','deleteContact','toggleHideParty','pasteFill'],
   act:['cancelLine','deleteLine','restoreLine','saveLine','addRole','delItem','editCar','revertCar','rvApply','rvDismiss','saveBasis','saveCar','saveContact','saveGrade','saveManual','saveRating',
        'delCt','editCt','editCur','endCur','saveCt','saveCur','saveTouch','register'],
   // 상세 화면: 입력칸도 끈다. keep = 조회 조건으로 쓰는 칸(그대로 둔다)
@@ -89,7 +89,7 @@ function hrRoIsEdit(el){
   if(el.id&&HR_RO.ids.includes(el.id)) return true;
   const oc=el.getAttribute('onclick')||''; const fn=(oc.match(/^\s*([A-Za-z_$][\w$]*)/)||[])[1]; if(fn&&HR_RO.onclick.includes(fn)) return true;
   if(el.dataset.act&&HR_RO.act.includes(el.dataset.act)) return true;
-  if(el.dataset.copy!==undefined||el.dataset.oact||el.dataset.cact) return true;
+  if(el.dataset.oact||el.dataset.cact) return true;
   if(el.dataset.rs&&['pick','reply'].includes(el.dataset.rs)) return true;
   return false;
 }

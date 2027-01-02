@@ -52,7 +52,9 @@ create table if not exists public.hr_request(          -- S32_REQUEST 인력 의
   pipeline_id text,
   memo text,
   created_at date,
-  updated_at text check (updated_at ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}( [0-9]{2}:[0-9]{2}(:[0-9]{2})?)?$')
+  updated_at text check (updated_at ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}( [0-9]{2}:[0-9]{2}(:[0-9]{2})?)?$'),
+  received_dt text check (received_dt ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}( [0-9]{2}:[0-9]{2}(:[0-9]{2})?)?$'),
+  first_reply_dt text check (first_reply_dt ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}( [0-9]{2}:[0-9]{2}(:[0-9]{2})?)?$')
 );
 create index if not exists hr_request_requester_party_id on public.hr_request(requester_party_id);
 create index if not exists hr_request_end_client_party_id on public.hr_request(end_client_party_id);
@@ -89,7 +91,10 @@ create table if not exists public.hr_search_order(          -- S34_SEARCH_ORDER 
   replied_at date,
   memo text,
   created_at date,
-  updated_at text check (updated_at ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}( [0-9]{2}:[0-9]{2}(:[0-9]{2})?)?$')
+  updated_at text check (updated_at ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}( [0-9]{2}:[0-9]{2}(:[0-9]{2})?)?$'),
+  sent_dt text check (sent_dt ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}( [0-9]{2}:[0-9]{2}(:[0-9]{2})?)?$'),
+  replied_dt text check (replied_dt ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}( [0-9]{2}:[0-9]{2}(:[0-9]{2})?)?$'),
+  send_method text check (send_method in ('카카오톡','메일','문자','전화','그 밖'))
 );
 create index if not exists hr_search_order_request_id on public.hr_search_order(request_id);
 create index if not exists hr_search_order_line_id on public.hr_search_order(line_id);

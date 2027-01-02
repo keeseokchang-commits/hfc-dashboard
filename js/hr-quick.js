@@ -1,4 +1,4 @@
-// HFC hr-quick.js v5.2.0 — 인력 의뢰 원스톱 등록: 선택 목록에서 화면을 떠나지 않고 거래처·코드값을 새로 만든다
+// HFC hr-quick.js v5.3.0 — 인력 의뢰 원스톱 등록: 선택 목록에서 화면을 떠나지 않고 거래처·코드값을 새로 만든다
 // 근거: 인력의뢰 프로세스 간소화 설계서 v0.2 §4 원칙 6 · AT-SP-10·11.
 // 하는 일: ① 작은 입력창(모달) ② 거래처 새로 등록 ③ 코드값(인력 코드: 역할·업종·프로젝트 유형) 새로 등록(코드는 DB 가 자동 발급, 이름만 입력)
 // 지키는 것: 같은 이름이 있으면 만들지 않고 기존 값을 고르게 한다 / 읽기에 실패하면 쓰지 않는다 / 저장된 뒤에만 호출한 화면에 돌려준다.
@@ -53,10 +53,10 @@ function hqModal(spec){
 }
 
 // ── 거래처(S27) ─────────────────────────────────────────────────────────────
-// opts.roles = 미리 눌러 둘 구분(예: 요청자 → ['통로 회사'], 발송 업체 → ['매입처']). 반환: 새 거래처 행 또는 null
+// opts.roles = 미리 눌러 둘 구분(예: 요청자 → ['통로 회사'], 발송 업체 → ['매입처']), opts.name = 미리 넣을 이름(v5.3.0). 반환: 새 거래처 행 또는 null
 async function hqNewParty(opts={}){
   return hqModal({title:'거래처 새로 등록',help:'등록하면 바로 선택됩니다. 담당자·연락처 등은 나중에 거래처 관리에서 보완하세요.',
-    fields:[{id:'name',label:'거래처명',kind:'text',required:true},{id:'roles',label:'구분',kind:'chips',options:ST.PARTY_KINDS,value:opts.roles||[],required:true}],
+    fields:[{id:'name',label:'거래처명',kind:'text',required:true,value:opts.name||''},{id:'roles',label:'구분',kind:'chips',options:ST.PARTY_KINDS,value:opts.roles||[],required:true}],
     save:async v=>{
       const r=await hrReadMany(['S27']); if(r.failed.length) return {ok:false,error:'거래처 목록을 읽지 못해 등록하지 않았습니다. 다시 시도해 주세요.'};
       const same=hqFindSame(r.tabs.S27.rows,v.name);

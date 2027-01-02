@@ -47,6 +47,7 @@ const YEAR=new Date(Date.now()+9*3600*1000).toISOString().slice(0,4), TODAY=new 
 
   // ── 2. 새 의뢰 빠른 등록(의뢰 + 필요 인력 한 줄) ──
   pg=await E.open(env,'request-detail.html?new=1');
+  await pg.page.click('#btnManual').catch(()=>{});   // v5.3.0: 새 의뢰는 붙여넣기 한 칸에서 시작한다
   await pg.page.waitForSelector('#qlRoles .hr-chip[data-role]',{timeout:8000}).catch(()=>{});
   { const all=await pg.page.$$eval('#qlRoles .hr-chip[data-role]',e=>e.map(x=>x.dataset.role)), have=new Set(codes(env,'role').filter(c=>c.code_id).map(c=>c.name));
     snap.newRoles=all.filter(x=>have.has(x)); }   // 코드 번호가 없는 코드 줄은 이전 대상이 아니다(3-A 미리보기의 「번호가 비어 건너뛴 행」) — 비교에서 제외
@@ -163,6 +164,7 @@ const YEAR=new Date(Date.now()+9*3600*1000).toISOString().slice(0,4), TODAY=new 
 
   // ── 9. 원스톱 등록(거래처 · 코드를 화면을 떠나지 않고 등록) ──
   pg=await E.open(env,'request-detail.html?new=1');
+  await pg.page.click('#btnManual').catch(()=>{});
   await pg.page.waitForSelector('#qlRoles [data-newrole]',{timeout:8000}).catch(()=>{});
   await pg.page.selectOption('#fRequester','__new__'); await pg.page.waitForSelector('#hq_name',{timeout:5000}).catch(()=>{});
   await pg.page.fill('#hq_name','새 고객사'); await pg.page.click('[data-hq="save"]'); await wait(pg,1000);
