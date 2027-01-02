@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>HFC 견적·시뮬레이션</title>
-<link rel="stylesheet" href="css/common.css?v=5.6.0">
+<link rel="stylesheet" href="css/common.css?v=5.7.0">
 <style>
   :root{--bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;--border:#E2E8F0;--text:#1A202C;--text2:#4A5568;--text3:#A0AEC0;--blue:#2563EB;--blue-lt:#EBF4FF;--green:#059669;--green-lt:#ECFDF5;--amber:#D97706;--amber-lt:#FFFBEB;--red:#DC2626;--red-lt:#FEF2F2;--purple:#7C3AED;--purple-lt:#F3EFFE;--teal:#0891B2;--teal-lt:#ECFEFF;--nav-h:56px;--radius:12px;--shadow:0 1px 4px rgba(0,0,0,.08)}
   *{box-sizing:border-box;margin:0;padding:0}
@@ -29,6 +29,17 @@
   .item-del{position:absolute;top:8px;right:8px;background:none;border:none;color:var(--red);cursor:pointer;font-size:14px;padding:4px}
   .fr{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;align-items:end}
   .fr3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:8px;align-items:end}
+  .fr-n{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:8px;margin-bottom:8px;align-items:end;padding-right:22px}
+  .role-new{display:flex;gap:6px}.role-new .fi{flex:1;min-width:0}
+  .role-new button{flex:none;border:1px solid var(--border);background:var(--surface);border-radius:6px;font-size:11px;color:var(--text2);padding:0 8px;cursor:pointer;white-space:nowrap}
+  .mg{margin-top:12px;padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);font-size:12px;line-height:1.6;color:var(--text2)}
+  .mg.low{border-color:#FCD34D;background:var(--amber-lt)}.mg.ok{border-color:#A7F3D0;background:var(--green-lt)}
+  .mg b{color:var(--text)}.mg a{color:var(--blue)}
+  .mg .fl{margin:8px 0 3px;color:var(--text2)}
+  .mg-row{display:flex;gap:8px;align-items:stretch;flex-wrap:wrap}.mg-row .fi{flex:1 1 220px;min-width:0}
+  .mg-row button{flex:none;padding:8px 12px;border:1px solid var(--border);border-radius:6px;background:var(--surface);font-size:12px;color:var(--text2);cursor:pointer;white-space:nowrap}
+  .mg-row button:disabled{opacity:.5;cursor:default}
+  .mg-sub{font-size:11px;color:var(--text2);margin-top:4px}.mg-err{font-size:11px;color:var(--red);margin-top:4px}
   .fr .hint{font-size:11px;color:var(--text3);line-height:1.5;padding-bottom:6px}
   .sal-wrap{border:1px solid var(--border);border-radius:10px;padding:10px 10px 6px;margin-bottom:10px;background:var(--surface2,#F7F9FC);overflow-x:auto}
   .sal-title{font-size:12px;font-weight:600;color:var(--text2);margin-bottom:8px}
@@ -81,7 +92,7 @@
     .main{max-width:760px;padding:20px 24px 24px}
     .fr3{grid-template-columns:1fr 1fr 1fr 1fr 1fr}
   }
-  @media(max-width:767px){.side-nav{display:none}}
+  @media(max-width:767px){.side-nav{display:none}.fr-n{grid-template-columns:1fr;padding-right:0}.fr-n>div:first-child{padding-right:22px}}
 </style>
 </head>
 <body data-page="estimate">
@@ -128,6 +139,7 @@
     <div class="card">
       <div class="card-title">이 프로젝트 견적 요약 <span class="badge-vat">VAT 별도/포함 병기</span></div>
       <table class="sum-table"><tbody id="prjSummary"></tbody></table>
+      <div id="mgBox" class="mg" style="display:none"></div>
       <div class="btn-row">
         <button class="btn btn-secondary" onclick="loadOpp()">다시 불러오기</button>
         <button class="btn btn-primary" id="saveBtn" onclick="saveEstimate()">견적 저장</button>
@@ -149,17 +161,19 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=5.6.0"></script>
-<script src="js/common.js?v=5.6.0"></script>
+<script src="js/schema.js?v=5.7.0"></script>
+<script src="js/common.js?v=5.7.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=5.6.0"></script>
-<script src="js/perm.js?v=5.6.0"></script>
-<script src="js/auth.js?v=5.6.0"></script>
-<script src="js/db.js?v=5.6.0"></script>
-<script src="js/close.js?v=5.6.0"></script>
-<script src="js/calc.js?v=5.6.0"></script>
-<script src="js/payout.js?v=5.6.0"></script>
-<script src="js/nav.js?v=5.6.0"></script>
+<script src="js/sb.js?v=5.7.0"></script>
+<script src="js/perm.js?v=5.7.0"></script>
+<script src="js/auth.js?v=5.7.0"></script>
+<script src="js/db.js?v=5.7.0"></script>
+<script src="js/close.js?v=5.7.0"></script>
+<script src="js/calc.js?v=5.7.0"></script>
+<script src="js/payout.js?v=5.7.0"></script>
+<script src="js/sales-class.js?v=5.7.0"></script>
+<script src="js/sales-margin.js?v=5.7.0"></script>
+<script src="js/nav.js?v=5.7.0"></script>
 <script>
 let opps=[],rates=[],estimates=[];
 // v2.9.13: 이번 세션에서 저장을 실행한 파이프라인 집합 — "저장 이력 없음(신규)"과 "저장했지만 항목을 전부 지움(의도적 삭제)"을
@@ -175,6 +189,17 @@ let pendingAuth=null;
 
 // ── 로드 ──
 let estSet={};
+// v5.7.0: 직무 목록과 업종(분야), 이익 기준, 기준 미달 사유. 읽지 못해도 견적의 입력과 저장은 그대로 된다.
+const EX={roles:[],inds:[],codesOk:false,roleReady:false,std:{},hist:[],histOk:false,draft:'',pid:''};
+async function estLoadRefs(){
+  try{ const codes=await dbHrCodes(true); EX.inds=scIndustries(codes); EX.roles=(codes||[]).filter(c=>c.category==='role').map(c=>({id:String(c.code_id),name:String(c.setting_key??''),active:String(c.is_active??'Y').toUpperCase()!=='N'})); EX.codesOk=EX.inds.length>0; }catch(e){ EX.codesOk=false; }
+  try{ EX.std=(await dbState()).std||{}; }catch(e){ EX.std={}; }
+  try{ const r=await sb().from('sales_estimate').select('role_code').limit(1); EX.roleReady=!r.error; }catch(e){ EX.roleReady=false; }   // 배포 안내서의 SQL(db/018)을 실행했는가
+  await estLoadReasons();
+}
+async function estLoadReasons(){
+  try{ const r=await sb().from('sales_history').select('*').eq('target',SM_REASON).order('hist_id',{ascending:false}); if(r.error) throw r.error; EX.hist=r.data||[]; EX.histOk=true; }catch(e){ EX.hist=[]; EX.histOk=false; }
+}
 // v3.17.3: 사업소득형 인력의 고용·산재보험 회사·본인 부담 「참고」 계산(저장하지 않음). 적용 여부는 계약 뒤 지급 스케줄에서 정하므로, 전원 적용으로 가정한 부담 규모를 보여 준다.
 function insSim(p){
   const z={co:0,emp:0,g:0,m:null};
@@ -186,7 +211,7 @@ async function loadAll(){
   try{
     // v4.4.0: 사업기회 · 단가표 · 견적은 DB 에서 읽는다(조회 관문). 계산 설정과 고용·산재 요율도 DB 에서 읽는다 — 직원 계정은 설정 시트(S10)를 읽지 못한다.
     const [plR,rtR,esR,calcRows]=await Promise.all([
-      fetchSheet(...R.S01),fetchSheet(...R.S11),fetchSheet(...R.S12),dbCalcRows()]);
+      fetchSheet(...R.S01),fetchSheet(...R.S11),fetchSheet(...R.S12),dbCalcRows(),estLoadRefs()]);
     calcApplySettings(calcRows);
     estSet={}; calcRows.forEach(r=>{ estSet[r.setting_key]=r.setting_value; });   // v3.17.3: 고용·산재 요율 설정(참고 계산용)
     estApplyPerm();
@@ -232,6 +257,7 @@ function loadOpp(){
   const pid=document.getElementById('oppSel').value;
   if(!pid){document.getElementById('editorArea').style.display='none';cur=null;return;}
   cur=opps.find(o=>o.pipeline_id===pid);
+  EX.pid=pid; EX.draft=smReasonOf(EX.hist,pid).text; EX.err='';
   document.getElementById('editorArea').style.display='block';
   // 저장된 견적 로드
   const saved=estimates.filter(e=>e.pipeline_id===pid);
@@ -255,7 +281,7 @@ function loadOpp(){
     const ovVals=Object.values(monthlyOverride);
     const mmVal=numF(e.mm)||0;
     const buyDisplay=isSalaried?0:(num(e.buy_price)||0);
-    return {name:e.item_name,grade:e.grade,setId:e.grade_set_id,
+    return {name:e.item_name,role:e.role_code||'',grade:e.grade,setId:e.grade_set_id,
       sell:num(e.unit_price)||0,buy:buyDisplay,
       start:e.start_date,end:e.end_date,mm:(isSalaried&&e.start_date&&e.end_date)?(parseFloat(mmTotal(e.start_date,e.end_date))||0):mmVal,payType,monthlyOverride,salD,bizLegacy,mmRound:e.mm_round||'',cutUnit:e.cut_unit||'',cutMode:e.cut_mode||'',mmMode:e.mm_mode||'',bMmMode:e.buy_mm_mode||'',bMmRound:e.buy_mm_round||'',bCutUnit:e.buy_cut_unit||'',bCutMode:e.buy_cut_mode||''};
   });
@@ -287,7 +313,7 @@ function addLabor(re=true){
   const s=cur?.expected_start||'',e=cur?.expected_end||'';
   // v2.9.24: 기본 지급형태=세금계산서형(사업자 외주) — 청구 스케줄 자동 생성이 원래 이 유형을 전제로
   // 설계되어 있었고(cost_type='외주비', invoice_plan_date, vat_amt 자동 계산), 실무상 가장 흔한 형태이기도 함.
-  labor.push({name:'',grade:g.grade||'중급',setId,sell:num(g.sell_price)||0,buy:num(g.buy_price)||0,
+  labor.push({name:'',role:'',grade:g.grade||'중급',setId,sell:num(g.sell_price)||0,buy:num(g.buy_price)||0,
     start:s,end:e,mm:parseFloat(mmTotal(s,e))||0,payType:'세금계산서형'});
   if(re)renderLabor();recalc();
 }
@@ -296,8 +322,9 @@ function renderLabor(){
   const gs=gradesOf(setId);
   document.getElementById('laborList').innerHTML=labor.map((p,i)=>`
     <div class="item-card"><button class="item-del" onclick="labor.splice(${i},1);renderLabor();recalc()">✕</button>
-      <div class="fr">
+      <div class="fr-n">
         <div><label class="fl">인력명</label><input class="fi" value="${p.name}" oninput="labor[${i}].name=this.value"></div>
+        <div><label class="fl" for="role_${i}">직무</label>${roleField(p,i)}</div>
         <div><label class="fl">등급 (세트 단가 자동)</label>
           <select class="fi" onchange="pickGrade(${i},this.value)">
             ${gs.map(g=>`<option ${g.grade===p.grade?'selected':''}>${g.grade}</option>`).join('')}
@@ -420,6 +447,26 @@ function laborBuyTotal(p){
 }
 // 급여형 MM 표시값을 "월별 지급액 합계 ÷ 단가"로 근사(견적 요약 화면의 대략적 개월수 표시용, 청구스케줄은 monthlyOverride를 직접 사용)
 function recalcLaborMM(i){const p=labor[i]; if(p.payType!=='급여형'||!p.start||!p.end) return; p.mm=parseFloat(mmTotal(p.start,p.end))||0; const el=document.getElementById('mm_'+i); if(el) el.value=p.mm;}
+// v5.7.0 직무: 통로 · 직무별 단가를 나중에 모아 보기 위한 분류. 금액 계산에는 쓰지 않는다. 새 직무는 견적을 저장할 때 함께 등록한다(그 전에는 목록으로 되돌리면 등록하지 않는다).
+const ROLE_NEW='__new__';
+const roleCanAdd=()=>permGroupLevel('stf_req')==='E';
+function roleField(p,i){
+  if(!EX.roleReady||!EX.roles.length) return `<select class="fi" id="role_${i}" disabled title="직무 목록을 읽지 못했습니다"><option>${p.role?estEsc(p.role):EX.roleReady?'목록 없음':'DB 준비 전'}</option></select>`;
+  if(p.roleNew!==undefined) return `<div class="role-new"><input class="fi" id="role_${i}" maxlength="50" placeholder="새 직무 이름" value="${estEsc(p.roleNew)}" oninput="labor[${i}].roleNew=this.value" aria-label="새 직무 이름"><button type="button" onclick="roleBack(${i})">목록에서 선택</button></div>`;
+  const use=EX.roles.filter(r=>r.active||r.id===p.role), miss=p.role&&!EX.roles.some(r=>r.id===p.role)?`<option value="${estEsc(p.role)}" selected>${estEsc(p.role)}</option>`:'';
+  return `<select class="fi" id="role_${i}" onchange="pickRole(${i},this.value)"><option value="">미지정</option>${miss}${use.map(r=>`<option value="${estEsc(r.id)}"${r.id===p.role?' selected':''}>${estEsc(r.name)}${r.active?'':' (사용 중지)'}</option>`).join('')}${roleCanAdd()&&!estReadOnly()?`<option value="${ROLE_NEW}">+ 새로 등록…</option>`:''}</select>`;
+}
+function pickRole(i,v){ if(v===ROLE_NEW){ labor[i].roleNew=''; renderLabor(); const e=document.getElementById('role_'+i); if(e) e.focus(); return; } labor[i].role=v; }
+function roleBack(i){ delete labor[i].roleNew; renderLabor(); }
+// 새로 적은 직무를 등록하고 번호를 채운다. 같은 이름이 있으면 그 직무를 쓴다. 실패하면 사유를 던진다.
+async function roleRegister(){
+  for(const p of labor){ if(p.roleNew===undefined) continue; const name=p.roleNew.trim();
+    if(!name){ delete p.roleNew; continue; }
+    const d=await dbRpc('hr_code_add',{p_cat:'role',p_name:name});
+    if(String(d.is_active||'Y')==='N') throw Object.assign(new Error(''),{kind:'etc',msg:`사용 중지된 직무에 같은 이름(${d.name})이 있습니다. 설정 화면의 코드 관리에서 다시 사용으로 변경하거나 다른 이름을 입력해 주세요.`});
+    if(!EX.roles.some(r=>r.id===d.code_id)) EX.roles.push({id:d.code_id,name:d.name,active:true});
+    p.role=d.code_id; delete p.roleNew; }
+}
 function pickGrade(i,grade){
   const setId=document.getElementById('rateSetSel').value;
   const g=gradesOf(setId).find(x=>x.grade===grade);
@@ -504,7 +551,7 @@ function recalc(){
   const sell=un(cur?.contract_amount)||(lS+iS+sS+eS); // 수주금액 있으면 그 기준, 없으면 전 구성요소 매출 합
   const cost=lB+iB+sB+eB;
   const profit=sell-cost;
-  const rate=sell?(profit/sell*100).toFixed(1):0;
+  const rate=sell>0?smRate(profit,sell).toFixed(1):0;
   document.getElementById('prjSummary').innerHTML=`
     <tr><td>추정 매출 (공급가액)</td><td>${wf(sell)}</td></tr>
     <tr><td style="padding-left:16px;color:var(--text3)">└ VAT 포함</td><td style="color:var(--text3)">${wf(Math.round(sell*1.1))}</td></tr>
@@ -518,6 +565,49 @@ function recalc(){
       if(c&&es&&c!==es){const d=es-c;
         return `<tr><td colspan="2" style="padding-top:8px"><span style="font-size:11px;background:${d>0?'var(--green-lt)':'var(--red-lt)'};color:${d>0?'var(--green)':'var(--red)'};padding:3px 10px;border-radius:6px;font-weight:600">계약금액 대비 견적 매출 ${d>0?'+':''}${wf(d)} 차이</span></td></tr>`;}
       return '';})()}`;
+  mgRender(sell,cost);
+}
+// ── 이익 기준 비교와 미달 사유 (v5.7.0) ──
+// 사유는 변경 이력의 「기준 미달 사유」로 남기고, 가장 나중에 적은 내용을 지금의 사유로 본다. 이 자리에서 고치고 지울 수 있으며 종결된 사업도 같다.
+const estEmpty=()=>!labor.length&&!items.infra.length&&!items.sol.length&&!items.etc.length;
+function mgCheck(sell,cost,empty){ return smCheck({sell,cost,sector:scSectorOf(EX.inds,cur.industry),pre:cur.is_preinvest,status:cur.status,std:EX.std,empty}); }
+const mgCur=()=>smReasonOf(EX.hist,cur&&cur.pipeline_id);
+// 저장되어 있는 견적의 비교 — 「사유만 저장」은 저장된 금액을 기준으로 적는다
+function mgSaved(){
+  const l=estimates.filter(e=>e.pipeline_id===cur.pipeline_id&&e.comp_type!=='_EMPTY'); if(!l.length) return null; const t=f=>l.reduce((x,e)=>x+(e.comp_type==='인건비'?laborAmt(e,f):(num(e.qty)||1)*(num(e[f])||0)),0);
+  return mgCheck(un(cur.contract_amount)||t('unit_price'),t('buy_price'),false);
+}
+function mgRender(sell,cost){
+  const box=document.getElementById('mgBox'); if(!cur){ box.style.display='none'; return; }
+  const c=EX.c=mgCheck(sell,cost,estEmpty()), r=mgCur(), ro=estReadOnly(), low=c.state==='low';
+  if(c.state==='empty'&&!r.text){ box.style.display='none'; return; }
+  box.style.display='block'; box.className='mg'+(low?' low':c.state==='ok'?' ok':'');
+  const link=`<a href="pipeline.html?pid=${encodeURIComponent(cur.pipeline_id)}">사업기회에서 수정</a>`;
+  const msg=c.state==='nosector'?(EX.codesOk?`${estEsc(c.text)} ${link}`:'업종 목록을 읽지 못해 이익 기준과 비교하지 못했습니다. 화면을 다시 열어 주세요.'):c.state==='pre'?`${estEsc(c.text)} ${link}`:low&&!(sell>1)?`<b>${estEsc(c.text)}</b> ${link}`:low?`<b>${estEsc(c.text)}</b>`:estEsc(c.text||'견적 항목이 없습니다.');
+  const info=r.text?`<div class="mg-sub">기록된 사유 (${estEsc(r.at)}${r.label?', '+estEsc(r.label):''})${low?'':`: ${estEsc(r.text)}${!ro&&["ok","pre"].includes(c.state)?" · 견적을 저장하면 해제됩니다":""}`}</div>`:'';
+  const del=r.text&&!ro?'<button type="button" id="mgDel" onclick="mgClear()">사유 지우기</button>':'';
+  box.innerHTML=`<div id="mgText">${msg}</div>`+(low?`<label class="fl" for="mgReason">기준보다 낮은 사유${c.need?'':' (선택)'}</label>
+    <div class="mg-row"><input class="fi" id="mgReason" maxlength="200" autocomplete="off" placeholder="예: 기존 고객과의 관계 유지" value="${estEsc(EX.draft)}" oninput="mgInput(this.value)"${ro?' disabled':''}>${ro?'':'<button type="button" id="mgOnly" onclick="mgSaveOnly()">사유만 저장</button>'}${del}</div>${info}<div class="mg-sub" id="mgWhy"></div><div class="mg-err" id="mgErr" role="alert"></div>`
+    :info+(del?`<div class="mg-row" style="margin-top:6px">${del}</div>`:'')+`<div class="mg-err" id="mgErr" role="alert"></div>`);
+  mgState();
+}
+function mgInput(v){ EX.draft=v; EX.err=''; mgState(); }
+function mgState(){
+  const e=document.getElementById('mgErr'); if(e) e.textContent=EX.err||'';
+  const b=document.getElementById('mgOnly'), w=document.getElementById('mgWhy'); if(!w) return; if(estReadOnly()){ w.textContent='보기 권한 — 사유는 영업 담당이 입력합니다.'; return; }
+  const s=mgSaved(), r=mgCur(), d=EX.draft.trim();
+  const why=!s?'견적을 저장할 때 사유도 함께 저장됩니다.':s.state!=='low'?'저장된 견적은 기준에 맞습니다. 지금 입력한 금액을 저장할 때 사유도 함께 저장됩니다.':!d?'':d===r.text?'저장된 사유와 같습니다.':'';
+  b.disabled=!!why||!d; w.textContent=why;
+}
+async function mgWrite(h){
+  ['mgOnly','mgDel'].forEach(id=>{ const b=document.getElementById(id); if(b) b.disabled=true; });
+  try{ await dbAddHistory([h]); await estLoadReasons(); if(!EX.histOk) throw Object.assign(new Error(''),{kind:'etc',msg:'저장은 끝났지만 다시 읽지 못했습니다. 화면을 새로 고쳐 주세요.'}); EX.draft=mgCur().text; EX.err=''; recalc(); return true; }
+  catch(e){ EX.err=dbErrText(e); recalc(); return false; }
+}
+async function mgSaveOnly(){ const s=mgSaved(), h=s&&s.state==='low'?smReasonHist(cur.pipeline_id,mgCur(),EX.draft,s):null; if(!h||!h.newv) return; if(await mgWrite(h)) toast('✓ 사유를 저장했습니다'); }
+async function mgClear(){
+  const r=mgCur(); if(!r.text||!confirm(`기록된 사유를 지울까요?\n\n「${r.text}」\n\n변경 이력에는 지운 기록이 남고, 다시 적을 수 있습니다.`)) return;
+  if(await mgWrite({pl:cur.pipeline_id,target:SM_REASON,old:r.text,newv:'',reason:'사유 지움',source:'estimate'})) toast('사유를 지웠습니다');
 }
 function renderAllSummary(){
   const list=opps.filter(o=>selStatus.has(o.status));
@@ -553,7 +643,11 @@ async function estShowLatest(){ estErr(''); estSaveWhy(''); document.getElementB
 async function saveEstimate(){
   if(estReadOnly()) return;
   if(!cur){toast('사업기회를 먼저 선택하세요',true);return;}
+  recalc();
+  if(EX.c.need&&!EX.draft.trim()){ EX.err='사유를 입력한 뒤 저장해 주세요.'; mgState(); const r=document.getElementById('mgReason'); if(r){ r.focus(); r.scrollIntoView({block:'center'}); } toast('기준보다 낮은 사유를 입력해 주세요',true); return; }
   const btn=document.getElementById('saveBtn');btn.disabled=true;btn.textContent='저장 중…';
+  estErr('');
+  if(labor.some(p=>p.roleNew!==undefined)){ try{ await roleRegister(); renderLabor(); }catch(e){ btn.disabled=false; btn.textContent='견적 저장'; renderLabor(); estErr(estEsc(dbErrText(e))); return; } }
   const today=kstToday();
   const prevItems=estimates.filter(e=>e.pipeline_id===cur.pipeline_id);
   // v2.9.31: S12.buy_price는 급여형만 "월별 합계 총액"으로 저장되고, 세금계산서형·사업소득형은
@@ -588,7 +682,7 @@ async function saveEstimate(){
     rows.push({estimate_id:'',pipeline_id:cur.pipeline_id,
     comp_type:'인건비',item_name:p.name||`${p.grade} 인력`,grade:p.grade,grade_set_id:p.setId,qty:1,
     unit_price:p.sell,buy_price:buyToSave,amount:laborSellTotal(p),mm:p.mm,start_date:p.start,end_date:p.end,
-    memo,created_at:today,mm_round:p.mmRound||'',cut_unit:p.cutUnit||'',cut_mode:p.cutMode||'',mm_mode:p.mmMode||'',buy_mm_mode:p.bMmMode||'',buy_mm_round:p.bMmRound||'',buy_cut_unit:p.bCutUnit||'',buy_cut_mode:p.bCutMode||''});});
+    memo,created_at:today,mm_round:p.mmRound||'',cut_unit:p.cutUnit||'',cut_mode:p.cutMode||'',mm_mode:p.mmMode||'',buy_mm_mode:p.bMmMode||'',buy_mm_round:p.bMmRound||'',buy_cut_unit:p.bCutUnit||'',buy_cut_mode:p.bCutMode||'',role_code:p.role||''});});
   // v2.9.35: 세금계산서 미수취 항목은 memo에 "_NOINVOICE_" 접두사로 표시(비고 텍스트는 그대로 뒤에 보존).
   // 인건비의 급여형|{JSON}/사업소득형 태그와는 다른 네임스페이스라 comp_type이 인건비가 아닌 것으로
   // 이미 구분되니 충돌 없음. 기본값(수취=true)은 태그를 붙이지 않아 기존 데이터와 완전 호환.
@@ -609,6 +703,7 @@ async function saveEstimate(){
   const hist=[];
   if(prevItems.length&&prevSell!==newSell)hist.push({pl:cur.pipeline_id,target:'견적매출합계',old:String(prevSell),newv:String(newSell),reason:'견적 수정',source:'estimate'});
   if(prevItems.length&&prevBuy!==newBuy)hist.push({pl:cur.pipeline_id,target:'견적매입합계',old:String(prevBuy),newv:String(newBuy),reason:'견적 수정',source:'estimate'});
+  const mgH=smReasonHist(cur.pipeline_id,mgCur(),EX.draft,EX.c); if(mgH&&(EX.histOk||mgH.newv)) hist.push(mgH);   // v5.7.0: 견적과 함께 저장(기준에 맞게 되면 적어 둔 사유를 해제)
   const expected=prevItems.reduce((m,e)=>(e.updated_at&&e.updated_at>m?e.updated_at:m),'')||null;
   estErr('');
   try{ await dbRpc('sales_estimate_replace',{p_pipeline_id:cur.pipeline_id,p_rows:rows.map(r=>dbRowFor('S12',r)),p_expected:expected,p_hist:hist}); }
@@ -623,7 +718,8 @@ async function saveEstimate(){
   btn.disabled=false;btn.textContent='견적 저장';
   savedOnceThisSession.add(cur.pipeline_id);toast('✓ 견적 저장 완료');
   // 새 번호와 읽은 시점을 받기 위해 견적을 다시 읽는다(입력 중인 화면은 그대로 둔다)
-  try{ estimates=dedupe(toObj(await fetchSheet(...R.S12)).filter(e=>e.estimate_id),'estimate_id'); renderAllSummary(); }
+  await estLoadReasons(); EX.draft=mgCur().text;
+  try{ estimates=dedupe(toObj(await fetchSheet(...R.S12)).filter(e=>e.estimate_id),'estimate_id'); renderAllSummary(); recalc(); }
   catch(e){ toast('저장은 끝났지만 견적을 다시 읽지 못했습니다. 새로 고침해 주세요',true); }
 }
 function deployPlan(){

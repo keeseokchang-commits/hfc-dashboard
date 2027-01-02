@@ -1,4 +1,4 @@
-// HFC scr-request-promote.js v5.6.0 — STF-SCR-02 의뢰 상세: 사업기회 승격 · 견적에 반영 (개발 단계 ④-2, 사용자 승인 2026-10-21)
+// HFC scr-request-promote.js v5.7.0 — STF-SCR-02 의뢰 상세: 사업기회 승격 · 견적에 반영 (개발 단계 ④-2, 사용자 승인 2026-10-21)
 // 근거: 통합 설계서 v0.9 §3.3 불변식·§기존 시스템 연결(S01), §5.4 마진·재무 연결(S12).
 // 쓰는 곳: S32.pipeline_id(수정, CMN-01) · 사업기회(새 행 추가) · 견적(새 행 추가). 기존 사업기회·견적 행은 바꾸지 않는다.
 // v4.4.0(Phase 2 설계서 §5.2): 사업기회·견적은 DB 에 기록한다(번호는 DB 발급).
@@ -155,10 +155,12 @@ async function openEstimatePanel(){
   const have0=new Set((info&&info.names)||[]);
   PRM_EST={pid,setId:(info&&info.set_id)||'',items:[]};
   const sd=prmStart(), ed=prmEnd();
+  const rmap=await hrCodeMap().catch(()=>null), rby=(rmap&&rmap.role&&rmap.role.byName)||new Map();   // v5.7.0: 요청 인력의 역할이 하나면 견적의 직무로 함께 적는다(여럿이면 견적 화면에서 고른다)
   prmAdoptable().forEach((a,i)=>{
     const name=pName(a.cand.person_id); const dup=have0.has(name);
     const reason=dup?'이미 견적에 있음':(!(a.sell>0)||!(a.buy>0)?'단가 없음(후보 단계 ⑤ 또는 요청 라인에서 매출·매입 단가 입력)':'');
     const row={comp_type:'인건비',item_name:name,grade:a.line.grade||'',grade_set_id:PRM_EST.setId,qty:'1',unit_price:String(a.sell),buy_price:String(a.buy),mm:'',start_date:sd,end_date:ed,memo:''};
+    const lr=hrSplit(a.line.role_codes); if(lr.length===1&&rby.get(lr[0])) row.role_code=rby.get(lr[0]);
     if(sd&&ed) row.mm=mmTotal(sd,ed); else if(parseInt(REQ.duration_months,10)>0) row.mm=String(parseInt(REQ.duration_months,10));
     row.amount=String(row.mm!==''?laborAmt(row,'unit_price'):0);
     PRM_EST.items.push({i,name,row,reason,sell:a.sell,buy:a.buy,lineLabel:lineLabel(a.line)});

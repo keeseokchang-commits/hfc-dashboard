@@ -61,7 +61,7 @@ const HEADERS={
   // v2.9.9: 저장 로직(settings.html)의 실제 헤더는 setting_key/setting_value — 구 정의(key/value)는 결함이었음(설계서 결정2 반영, 즉시 수정)
   S10:["setting_key", "setting_value", "description", "category", "updated_at", "code_id", "is_active"], // v3.0.0: code_id(F)·is_active(G) 추가 — 코드 기반 키 전환 1단계
   S11:["set_id","set_name","grade","sell_price","buy_price","description","is_default","updated_at"],
-  S12:["estimate_id","pipeline_id","comp_type","item_name","grade","grade_set_id","qty","unit_price","buy_price","amount","mm","start_date","end_date","memo","created_at","mm_round","cut_unit","cut_mode","buy_mm_round","buy_cut_unit","buy_cut_mode","mm_mode","buy_mm_mode"],
+  S12:["estimate_id","pipeline_id","comp_type","item_name","grade","grade_set_id","qty","unit_price","buy_price","amount","mm","start_date","end_date","memo","created_at","mm_round","cut_unit","cut_mode","buy_mm_round","buy_cut_unit","buy_cut_mode","mm_mode","buy_mm_mode","role_code"],   // v5.7.0: 끝 칸 = 직무(인력 코드 번호 RL-nnn) — DB 전용(db/018)
   S13:["vat_id","year","quarter_code","period_start","period_end","due_date","sales_vat","purchase_vat","estimated_payment","actual_payment","paid_date","cashflow_reflected","status","memo","filing_type","other_deduct_vat","carry_offset","declared_tax"], // v3.8.0: O~R 신고 방식·카드 등 공제매입세액·예정 미환급 차감·신고서 최종 납부세액
   S14:["hist_id","changed_at","pipeline_id","target","old_value","new_value","reason","source"],
 };

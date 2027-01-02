@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>HFC 프로젝트 조회</title>
-<link rel="stylesheet" href="css/common.css?v=5.6.0">
+<link rel="stylesheet" href="css/common.css?v=5.7.0">
 <style>
   :root{--bg:#F2F4F7;--surface:#FFFFFF;--surface2:#F7F9FC;--border:#E2E8F0;--text:#1A202C;--text2:#4A5568;--text3:#A0AEC0;--blue:#2563EB;--blue-lt:#EBF4FF;--green:#059669;--green-lt:#ECFDF5;--amber:#D97706;--amber-lt:#FFFBEB;--red:#DC2626;--red-lt:#FEF2F2;--nav-h:56px;--radius:12px;--shadow:0 1px 4px rgba(0,0,0,.08)}
   *{box-sizing:border-box;margin:0;padding:0}
@@ -88,6 +88,19 @@
   .fin-bar .btn{padding:7px 14px;font-size:12px;white-space:nowrap}
   .fin-bar .why{font-size:11px;color:var(--text3)}
   body:not(.fin-on) .fin-only{display:none}
+  /* v5.7.0 분야별 · 통로별 손익과 선투자 누계 */
+  .sg-head{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px}
+  .sg-head label{font-size:11px;color:var(--text3);display:block;margin-bottom:3px}
+  .sg-head select{padding:8px 26px 8px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;background:var(--surface);color:var(--text)}
+  .sg-wrap{overflow-x:auto}
+  .sg-t{width:100%;min-width:520px}
+  .sg-t td.r{text-align:center;white-space:nowrap}
+  .sg-t tr.sg-row{cursor:pointer}.sg-t tr.sg-row td.l button{border:none;background:none;font:inherit;color:inherit;cursor:pointer;padding:0;text-align:left}
+  .sg-t tr.sg-sub td{background:var(--bg);font-size:11px}.sg-t tr.sg-sub td.l{padding-left:20px;white-space:normal}
+  .sg-t tr.sg-etc td{color:var(--text2)}
+  .sg-t .low{color:var(--red);font-weight:600}
+  .sg-note{font-size:11px;color:var(--text2);margin-top:8px;line-height:1.6}.sg-note a{color:var(--blue)}
+  .sg-bar{height:8px;background:var(--border);border-radius:4px;overflow:hidden;margin:8px 0 4px}.sg-bar>div{height:100%;background:var(--blue)}.sg-bar.over>div{background:var(--red)}
   .basic-kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
   .basic-kv .box{background:var(--surface2,#F8FAFC);border-radius:8px;padding:10px}
   .basic-kv .l{font-size:11px;color:var(--text3)}.basic-kv .v{font-size:14px;font-weight:600;margin-top:2px}
@@ -123,6 +136,20 @@
   <!-- 목록 뷰 -->
   <div id="finBar" class="fin-bar" style="display:none"></div>
   <div id="listView">
+    <div class="card fin-only" id="sgCard">
+      <div class="card-title">📊 분야별·통로별 손익 <span style="font-size:11px;color:var(--text3);font-weight:400">공급가, 원</span></div>
+      <div class="sg-head">
+        <div><label for="sgYear">기간 (일한 달 기준)</label><select id="sgYear" onchange="SG.year=this.value;sgRender()"></select></div>
+        <div><label for="sgBy">묶는 기준</label><select id="sgBy" onchange="SG.by=this.value;SG.open='';sgRender()"><option value="sector">분야별</option><option value="route">통로별</option></select></div>
+        <div><label for="sgBasis">금액</label><select id="sgBasis" onchange="SG.basis=this.value;sgRender()"><option value="plan">계획</option><option value="act">실적</option></select></div>
+      </div>
+      <div class="sg-wrap" id="sgTable"></div>
+      <div class="sg-note" id="sgNote"></div>
+    </div>
+    <div class="card fin-only" id="sgPreCard">
+      <div class="card-title">🌱 선투자 누계 <span style="font-size:11px;color:var(--text3);font-weight:400" id="sgPreSub"></span></div>
+      <div id="sgPre"></div>
+    </div>
     <div class="chip-bar" id="chips"></div>
     <div id="prjList"><div class="empty-state" style="text-align:center;color:var(--text3);padding:30px 0;font-size:13px">불러오는 중…</div></div>
   </div>
@@ -155,21 +182,23 @@
 <nav class="tab-bar"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="js/schema.js?v=5.6.0"></script>
-<script src="js/common.js?v=5.6.0"></script>
+<script src="js/schema.js?v=5.7.0"></script>
+<script src="js/common.js?v=5.7.0"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
-<script src="js/sb.js?v=5.6.0"></script>
-<script src="js/perm.js?v=5.6.0"></script>
-<script src="js/auth.js?v=5.6.0"></script>
-<script src="js/db.js?v=5.6.0"></script>
-<script src="js/close.js?v=5.6.0"></script>
-<script src="js/calc.js?v=5.6.0"></script>
-<script src="js/payout.js?v=5.6.0"></script>
-<script src="js/nav.js?v=5.6.0"></script>
+<script src="js/sb.js?v=5.7.0"></script>
+<script src="js/perm.js?v=5.7.0"></script>
+<script src="js/auth.js?v=5.7.0"></script>
+<script src="js/db.js?v=5.7.0"></script>
+<script src="js/close.js?v=5.7.0"></script>
+<script src="js/calc.js?v=5.7.0"></script>
+<script src="js/payout.js?v=5.7.0"></script>
+<script src="js/sales-class.js?v=5.7.0"></script>
+<script src="js/sales-margin.js?v=5.7.0"></script>
+<script src="js/nav.js?v=5.7.0"></script>
 <script>
 function wf(n){return comma(n)+'원';}
-const SC={'수주':['#ECFDF5','#059669'],'계약':['#F0FDFA','#0D9488'],'종료':['#F1F5F9','#64748B']};
-let pipelines=[],prjs=[],s04=[],s05=[],s15=[],est=[],curFilter='전체',curPrj=null,curPl=null;
+const ST_COL={'수주':['#ECFDF5','#059669'],'계약':['#F0FDFA','#0D9488'],'종료':['#F1F5F9','#64748B']};
+let pipelines=[],prjs=[],allPrjs=[],s04=[],s05=[],s15=[],est=[],curFilter='전체',curPrj=null,curPl=null;
 
 // v4.4.0(Phase 2 설계서 §5.3, 결정 D1): 사업기회 · 프로젝트 · 견적은 DB 에서 읽는다(구글 로그인 없이 열린다).
 // 손익(매출 · 원가 · 이익)과 청구 · 수금 내역은 자금 자료(구글 시트 S04 · S05 · S15)에 있으므로 관리자에게만 보이고, 구글 연결이 된 뒤에 읽는다.
@@ -191,18 +220,19 @@ async function loadFin(){
     s04=dedupe(toObj(rvR).filter(r=>r.revenue_id),'revenue_id');
     s05=dedupe(toObj(csR).filter(c=>c.cost_id),'cost_id');
     s15=poR?toObj(poR).filter(r=>r.payout_id):[];
-    finOn=true; document.body.classList.add('fin-on'); finBar();
+    finOn=true; document.body.classList.add('fin-on'); finBar(); sgBuild();
     if(document.getElementById('detailView').style.display!=='none'&&curPrj) openDetail(curPrj.project_id); else renderList();
   }catch(e){ toast('손익 자료를 읽지 못했습니다: '+e.message,true); if(b){ b.disabled=false; b.textContent='손익 보기'; } }
 }
 async function loadAll(){
  try{
   const [plR,prR,esR,calcRows]=await Promise.all([
-    fetchSheet(...R.S01),fetchSheet(...R.S03),fetchSheet(...R.S12),dbCalcRows()]);
+    fetchSheet(...R.S01),fetchSheet(...R.S03),fetchSheet(...R.S12),dbCalcRows(),finCan()?sgLoadRefs():null]);
   calcApplySettings(calcRows);
   pipelines=toObj(plR);
   const okPl=new Set(pipelines.filter(p=>['수주','계약','종료'].includes(p.status)).map(p=>p.pipeline_id));
-  prjs=dedupe(toObj(prR).filter(p=>okPl.has(p.pipeline_id)),'project_id');
+  allPrjs=dedupe(toObj(prR).filter(p=>p.project_id),'project_id');   // 선투자 누계는 포기 · 실주가 된 사업의 이미 지급한 금액도 본다
+  prjs=allPrjs.filter(p=>okPl.has(p.pipeline_id));
   est=toObj(esR).filter(e=>e.estimate_id);
   document.getElementById('hdrRight').textContent=`재무 대상 ${prjs.length}개`;
   finBar(); renderChips();
@@ -215,6 +245,44 @@ async function loadAll(){
  }catch(e){
   document.getElementById('prjList').innerHTML=`<div style="text-align:center;color:var(--red);padding:30px 0;font-size:13px">프로젝트를 읽지 못했습니다<br><span style="font-size:11px">${String(e.message||e).replace(/</g,'&lt;')}</span></div>`;
  }
+}
+// ── 분야별 · 통로별 손익과 선투자 누계 (v5.7.0, js/sales-margin.js) — 대표와 자금 권한자에게만. 저장하는 것은 없다 ──
+const SG={items:[],pre:{items:[],waiting:[]},std:{},year:null,by:'sector',basis:'plan',open:'',refOk:true};
+async function sgLoadRefs(){ SG.refOk=await scLoad(); try{ SG.std=(await dbState()).std||{}; }catch(e){ SG.std={}; } if(SG.refOk&&!SC.inds.length) SG.refOk=false; }
+function sgBuild(){
+  const ctx={revs:s04,costs:s05,payouts:s15,est};
+  SG.items=prjs.map(p=>({prj:p,pl:plOf(p),pn:poProjectPnL(p,ctx)})); SG.pre=smPreinvest({pls:pipelines,prjs:allPrjs,...ctx});
+  const now=kstToday().slice(0,4), ys=smYears(SG.items,SG.pre,now); if(SG.year===null||(SG.year&&!ys.includes(SG.year))) SG.year=now;
+  document.getElementById('sgYear').innerHTML=ys.map(y=>`<option value="${y}"${y===SG.year?' selected':''}>${y}년</option>`).join('')+`<option value=""${SG.year===''?' selected':''}>전체 기간</option>`;
+  sgRender();
+}
+const sgN=v=>`<td class="n"${v<0?' style="color:var(--red)"':''}>${comma(v)}</td>`;
+function sgToggle(k){ SG.open=SG.open===k?'':k; sgRender(); }
+function sgRender(){
+  const ref={inds:SC.inds,parties:SC.parties,std:SG.std}, d=smGroup(SG.items,{by:SG.by,basis:SG.basis,year:SG.year,ref}), sec=SG.by==='sector'&&SG.basis==='plan', isSec=SG.by==='sector', notes=[];
+  const row=g=>{ const on=SG.open===g.key;
+    return `<tr class="sg-row${g.kind!=='normal'?' sg-etc':''}" data-key="${scEsc(g.key)}" onclick="sgToggle(this.dataset.key)"><td class="l"><button type="button" aria-expanded="${on}">${on?'▾':'▸'} ${scEsc(g.name)}</button></td><td class="r">${g.n}</td>${sgN(g.rev)}${sgN(g.cost)}${sgN(g.profit)}<td class="r${g.low?' low':''}">${smPct(g.margin)}</td>${sec?`<td class="r">${g.std===null?'─':g.std===0?'0원 초과':g.std+'% 이상'}</td>`:''}</tr>`
+      +(on?g.list.map(x=>`<tr class="sg-sub"><td class="l"><a href="?pid=${encodeURIComponent(x.prj.project_id)}" onclick="event.preventDefault();openDetail('${scEsc(x.prj.project_id)}')" style="color:var(--blue);text-decoration:none">${scEsc(x.prj.project_name||x.prj.project_id)}</a></td><td class="r"></td>${sgN(x.rev)}${sgN(x.cost)}${sgN(x.profit)}<td class="r">${smPct(x.margin)}</td>${sec?'<td class="r"></td>':''}</tr>`).join(''):''); };
+  document.getElementById('sgTable').innerHTML=d.groups.length?`<table class="dtable pl-t sg-t"><thead><tr><th>${isSec?'분야':'통로 회사'}</th><th>건수</th><th>매출</th><th>원가</th><th>이익</th><th>이익률</th>${sec?'<th>기준</th>':''}</tr></thead><tbody>${d.groups.map(row).join('')}<tr class="pl-sum"><td class="l">합계</td><td class="r">${d.total.n}</td>${sgN(d.total.rev)}${sgN(d.total.cost)}${sgN(d.total.profit)}<td class="r">${smPct(d.total.margin)}</td>${sec?'<td class="r"></td>':''}</tr></tbody></table>`
+    :`<div style="color:var(--text3);text-align:center;padding:14px 0;font-size:12px">${SG.year?SG.year+'년에 일한 달이 있는 프로젝트가 없습니다':'프로젝트가 없습니다'}</div>`;
+  if(!SG.refOk) notes.push('⚠ 업종 또는 거래처 이름을 읽지 못해 묶음이 정확하지 않을 수 있습니다. 화면을 다시 열어 주세요.');
+  if(d.groups.some(g=>g.key==='~none')) notes.push(`${isSec?'업종이 없거나 업종에 분야가 지정되지 않은':'통로 회사가 비어 있는'} 사업이 있습니다. <a href="pipeline.html">사업기회</a> 화면의 「분류 한 번에 채우기」에서 입력합니다.`);
+  if(d.groups.some(g=>g.kind==='direct')) notes.push('「외부 비용 없음」은 외부에 지급하는 비용이 없는 프로젝트입니다(직접 수행 등). 이익률이 100%로 나와 비교가 어려우므로 따로 표시합니다.');
+  if(SG.basis==='act'&&d.groups.length) notes.push('실적은 입금된 매출과 지급이 끝난 비용만 더합니다. 입금과 지급의 시기가 달라 진행 중에는 이익률이 크게 달라질 수 있습니다.');
+  const fb=SG.items.filter(i=>i.pn.fallback).length; if(fb) notes.push(`지급 스케줄이 없는 ${fb}건은 견적 기준 원가로 계산했습니다.`);
+  if(d.noMonth) notes.push(`일한 달이 적히지 않은 금액이 있는 ${d.noMonth}건은 그 금액이 「전체 기간」에만 들어갑니다.`);
+  document.getElementById('sgNote').innerHTML=notes.map(t=>`<div>${t}</div>`).join('');
+  sgPreRender();
+}
+function sgPreRender(){
+  const t=smPreTotal(SG.pre,SG.year,SG.std.preinvest_limit), w=SG.pre.waiting, el=document.getElementById('sgPre'), any=SG.pre.items.length||w.length;
+  document.getElementById('sgPreSub').textContent=`${SG.year?SG.year+'년에 지급한 금액':'전체 기간에 지급한 금액'} (공급가)`;
+  if(!any){ el.innerHTML='<div style="color:var(--text3);font-size:12px;padding:6px 0">선투자로 표시한 사업이 없습니다. 사업기회 화면의 「선투자」에서 표시합니다.</div>'; return; }
+  const lim=t.limit?`<div class="sg-bar${t.over?' over':''}"><div style="width:${Math.min(100,t.pct)}%"></div></div><div style="font-size:12px;color:${t.over?'var(--red)':'var(--text2)'}">연간 한도 ${wf(t.limit)} 중 ${t.pct}% 지급 · ${t.over?`한도보다 ${wf(-t.left)} 많습니다`:`남은 금액 ${wf(t.left)}`}${t.willOver?' · 지급 예정까지 더하면 한도를 넘습니다':''}</div>`
+    :`<div class="sg-note">${SG.year?'연간 한도가 정해지지 않았습니다. 정한 뒤 설정 화면의 「수주 기준」에 입력하면 남은 금액이 표시됩니다.':'한도는 한 해 기준이므로 연도를 선택하면 비교합니다.'}</div>`;
+  el.innerHTML=`<div class="kv"><div class="box"><div class="l">지급한 누계</div><div class="v" id="sgPaid">${wf(t.paid)}</div></div><div class="box"><div class="l">지급 예정</div><div class="v" id="sgPlan">${wf(t.plan)}</div></div></div>${lim}
+    ${t.list.length?`<div class="sg-wrap" style="margin-top:10px"><table class="dtable pl-t sg-t"><thead><tr><th>사업</th><th>상태</th><th>지급</th><th>지급 예정</th><th>받은 매출</th></tr></thead><tbody>${t.list.map(x=>`<tr><td class="l" style="white-space:normal">${scEsc(x.pl.opportunity||x.pl.pipeline_id)}</td><td class="r">${scEsc(x.pl.status)}</td>${sgN(x.paid)}${sgN(x.plan)}${sgN(x.recv)}</tr>`).join('')}</tbody></table></div>`:`<div class="sg-note">${SG.year}년에 지급했거나 지급할 선투자 비용이 없습니다.</div>`}
+    ${w.length?`<div class="sg-note">아직 프로젝트가 없는 선투자 사업기회 ${w.length}건(${w.map(p=>scEsc(p.opportunity)).join(', ')})은 수주한 뒤 지급 일정이 생기면 누계에 들어갑니다.</div>`:''}`;
 }
 // 견적 기준 금액(직원에게 보이는 범위) — 손익 계산과 같은 함수(poProjectPnL)에서 견적 합계만 쓴다
 function estOf(p){ const pn=poProjectPnL(p,{revs:[],costs:[],payouts:[],est}); return {has:pn.hasItems,sell:pn.estSell,buy:pn.estBuy,n:est.filter(e=>e.pipeline_id===p.pipeline_id&&e.comp_type!=='_EMPTY').length}; }
@@ -237,7 +305,7 @@ function renderList(){
     const today=kstToday();
     const od=rv.filter(r=>r.is_received!=='Y'&&r.cash_recv_date&&r.cash_recv_date<today).length;
     const pct=tot?Math.round(done/tot*100):0;
-    const [bg,fg]=SC[pl.status]||['#EEE','#666'];
+    const [bg,fg]=ST_COL[pl.status]||['#EEE','#666'];
     return `<div class="prj-card" onclick="openDetail('${p.project_id}')">
       <div style="display:flex;justify-content:space-between;align-items:center">
         <b style="font-size:14px">${p.project_name||p.project_id}</b>
@@ -257,7 +325,7 @@ function openDetail(pid){
   document.getElementById('listView').style.display='none';
   document.getElementById('detailView').style.display='block';
   history.replaceState(null,'','?pid='+pid);
-  const [bg,fg]=SC[curPl.status]||['#EEE','#666'];
+  const [bg,fg]=ST_COL[curPl.status]||['#EEE','#666'];
   document.getElementById('dHeader').innerHTML=`
     <div style="display:flex;justify-content:space-between;align-items:center">
       <b style="font-size:16px">${curPrj.project_name||pid}</b>
