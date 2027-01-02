@@ -1,4 +1,4 @@
-// HFC cmn-paste.js v5.3.0 — 인력 의뢰 「붙여넣어 채우기」: 통화 내용이나 클로드가 정리한 조건 글을 의뢰 · 요청 인력 칸으로 나눈다(순수 계산 · 저장하지 않음)
+// HFC cmn-paste.js v5.3.1 — 인력 의뢰 「붙여넣어 채우기」: 통화 내용이나 클로드가 정리한 조건 글을 의뢰 · 요청 인력 칸으로 나눈다(순수 계산 · 저장하지 않음)
 // 근거: 인력의뢰 빠른 처리 설계안 v0.1 §6.3(Phase A, 승인 2027-01-02). 사양: SPEC-23.
 // 원칙: ① 확실히 읽은 것만 채우고, 읽지 못한 말은 그대로 돌려준다(추측해 채우지 않는다). ② 저장은 사용자가 화면에서 확인한 뒤 한 번 한다.
 //       ③ 「단가」만 적힌 금액은 판매인지 매입인지 알 수 없으므로 채우지 않는다 — 판매 단가가 매입처 문구에 들어가는 것을 막는다.
@@ -34,7 +34,7 @@ function cpStart(text,today){
   let re=new RegExp('(20\\d{2})\\s*(?:년|[-./])\\s*(1[0-2]|0?[1-9])(?:\\s*월|(?![\\d]))'+tail.replace('\\s*(\\d{1,2})\\s*일','(?:\\s*|[-./])(\\d{1,2})(?:\\s*일|(?!\\d))')); if((m=re.exec(t))) return out(+m[1],+m[2],note(m),re);
   re=new RegExp('(내년|올해)?\\s*(?<!\\d)(1[0-2]|0?[1-9])\\s*월'+tail); if((m=re.exec(t))){ const mo=+m[2]; return out(m[1]==='내년'?ty+1:m[1]==='올해'||mo>=tm?ty:ty+1,mo,note(m),re); }
   re=/(다음\s*달|내달|이번\s*달|당월)(?:\s*(초|중|말)(?![가-힣]))?\s*(?:부터|시작|투입)?/; if((m=re.exec(t))){ const add=/다음|내달/.test(m[1])?1:0, n=ty*12+tm-1+add; return out(Math.floor(n/12),n%12+1,m[2],re); }
-  re=/(즉시|ASAP|바로|최대한\s*빨리)\s*(?:부터|시작|투입)?(?:\s*가능)?/i; if((m=re.exec(t))) return {ym:cpYm(ty,tm),note:/asap/i.test(m[1])?'ASAP':'즉시',rest:t.replace(re,' ')};
+  re=/(즉시(?!\s*(?:연락|회신|답|확인|전달|통화))|ASAP|바로(?=\s*(?:투입|시작|착수|부터|가능|$))|최대한\s*빨리(?!\s*(?:연락|회신|답|확인|전달)))\s*(?:부터|시작|투입)?(?:\s*가능)?/i; if((m=re.exec(t))) return {ym:cpYm(ty,tm),note:/asap/i.test(m[1])?'ASAP':'즉시',rest:t.replace(re,' ')};
   return null;
 }
 function cpMonths(text,ym){
@@ -45,8 +45,22 @@ function cpMonths(text,ym){
 }
 function cpDate(text,today){ let m=/(20\d{2})\s*(?:년|[-./])\s*(\d{1,2})\s*(?:월|[-./])\s*(\d{1,2})/.exec(text), y, mo, d; if(m){ y=+m[1]; mo=+m[2]; d=+m[3]; } else if((m=/(\d{1,2})\s*(?:월|[/.])\s*(\d{1,2})/.exec(text))){ y=+today.slice(0,4); mo=+m[1]; d=+m[2]; } else { const k=[['오늘',0],['내일',1],['모레',2]].find(([w])=>text.includes(w)); return k?new Date(Date.parse(today)+k[1]*86400000).toISOString().slice(0,10):''; }
   const f=yy=>{ const t=new Date(Date.UTC(yy,mo-1,d)); return t.getUTCMonth()===mo-1&&t.getUTCDate()===d?t.toISOString().slice(0,10):''; }; let r=f(y); if(r&&m.length===3&&Date.parse(r)<Date.parse(today)-180*86400000) r=f(y+1); return r; }
-const CP_PLACES=['여의도','강남','판교','을지로','상암','분당','종로','마곡','가산','구로','명동','광화문','잠실','성수','용산','송도','과천','세종','대전','부산','대구','광주','춘천','원주','강릉','서울','인천','수원','안양','평촌','동탄','기흥','일산','마포','공덕','서초','역삼','삼성동','선릉','양재','문정','시청','충무로','서대문','목동','당산','영등포','천안','청주','전주','울산','포항','창원','제주','나주','재택','원격','상주'];
-function cpPlace(t){ const c=cpClean(t); if(!c||c.length>20) return false; const w=c.split(' '); return w.some(x=>CP_PLACES.some(p=>x.startsWith(p)))||(w.length<=2&&/(?:[가-힣]{1,4}역|[가-힣]{2,4}구|[가-힣]{2,4}동|[가-힣]{2,4}시|[가-힣]{1,6}센터|[가-힣]{0,6}본사|[가-힣]{2,6}빌딩|[가-힣]{2,4}로)(?:\s*근처|\s*인근)?$/.test(c)); }
+// 근무지: 아는 지명이 들어 있거나 건물 · 역 이름의 모양이 분명한 말만 근무지로 본다(v5.3.1 — 「요청으로」 같은 말을 도로 이름으로 읽던 결함 수정). 그 밖의 말은 읽지 못한 말로 돌려준다. 「근무지: …」로 적으면 적은 그대로 넣는다
+const CP_PLACES=['여의도','강남','강동','강북','강서','관악','광진','금천','노원','도봉','동대문','동작','성동','성북','송파','양천','은평','중랑','중구','판교','을지로','상암','분당','종로','마곡','가산','구로','명동','광화문','잠실','성수','용산','송도','과천','세종','대전','부산','대구','광주','춘천','원주','강릉','서울','인천','수원','안양','평촌','동탄','기흥','용인','성남','하남','고양','부천','광명','안산','화성','평택','파주','김포','일산','마포','공덕','서초','역삼','삼성동','선릉','양재','문정','시청','충무로','서대문','목동','당산','영등포','천안','청주','전주','울산','포항','창원','제주','나주','테헤란로','세종대로','남대문','합정','홍대','신촌','사당','교대','방배','논현','신논현','압구정','청담','삼성역','디지털단지'];
+const CP_ANY_RE=/^(?:재택|원격|상주)(?:근무|병행|가능)?$/;
+const CP_PLACE_RE=new RegExp('^(?:'+CP_PLACES.slice().sort((a,b)=>b.length-a.length).join('|')+')(?:특별시|광역시|특별자치시|특별자치도|시|구|동|역|도)?(?:본사|본점|사옥|센터|전산센터|청사|타워|빌딩|지점|지사|캠퍼스|디지털단지|밸리|테크노밸리|근처|인근|부근|쪽|내|근무|상주)*(?:에서|에)?$');
+const CP_BLDG_RE=/^(?:[가-힣A-Za-z0-9]{2,}(?:빌딩|타워|사옥|캠퍼스|전산센터|데이터센터|IT센터|IDC)|[가-힣]{2,5}역)$/i, CP_NOT_STATION=/(?:지역|영역|구역|용역|통역|번역|광역|내역|무역|방역|전역|병역|현역|주역|권역)$/;
+const CP_PLACE_MORE=/^(?:본사|본점|사옥|센터|전산센터|IT센터|청사|근처|인근|부근|근무|상주|재택|병행|일대|테크노밸리|[가-힣]{2,}센터|\d{1,2}번출구|\d{1,3}층|\d{1,4}(?:-\d+)?|[가-힣]{1,3}[구동])$/;
+const cpPlaceWord=w=>CP_PLACE_RE.test(w)||CP_ANY_RE.test(w)||(CP_BLDG_RE.test(w)&&!CP_NOT_STATION.test(w));
+// 글에서 근무지로 확실한 부분과 나머지를 나눈다. 없으면 null
+function cpPlaceIn(t){
+  const w=cpClean(t).split(' ').filter(Boolean), i=w.findIndex(cpPlaceWord); if(i<0) return null; let j=i+1; while(j<w.length&&(cpPlaceWord(w[j])||CP_PLACE_MORE.test(w[j]))) j++;
+  const place=w.slice(i,j).join(' ').replace(/([가-힣]{2})(?:에서|에)$/,'$1'); return place.length>40?null:{place,rest:cpClean([...w.slice(0,i),...w.slice(j)].join(' '))};
+}
+function cpPlace(t){ const r=cpPlaceIn(t); return !!r&&!r.rest; }
+// 이름이 아니라 말(조사 · 어미로 끝나거나 이어지는 글)인가 — 회사 이름이나 기술 칸에 잘못 넣지 않기 위한 확인
+const CP_TALK_END=/(?:으로|에서|에게|한테|하여|해서|하고|니다|어요|해요|라고|다고|때문에|관련|위한|대한)$/, CP_TALK_LAST=/(?:미정|협의|검토|확인|예정|필요|후|시|중|것|급함|음|함)$/;
+const cpTalk=t=>{ const w=cpClean(t).split(' '); return w.length>4||w.some(x=>CP_TALK_END.test(x)||/^(?:[가-힣]+의)$/.test(x))||CP_TALK_LAST.test(w[w.length-1])&&(w.length>1||/^(?:미정|협의|검토|확인|예정|필요)/.test(w[0])); };
 
 // text → {req, lines, requesterName, clientName, unread:[못 읽은 말], notes:[확인할 내용], missing:[빠진 항목]}
 // req 의 값은 화면 칸의 값 모양(requester_party_id, end_client_party_id, end_client_name, alias, work_place, start_ym, start_note, duration_months, requester_due, received_time, memo)
@@ -89,12 +103,17 @@ function cmnParseRequest(text,ctx){
   // 이름표가 없는 말에서 시기 · 기간을 빼고 남은 글을 돌려준다
   function free(t0){ let t=t0; if(req.start_ym===undefined||/부터|시작|투입/.test(t)){ const only=/까지/.test(t)&&!/부터/.test(t); const s=only?null:cpStart(t,c.today); if(s){ req.start_ym=s.ym; if(s.note) req.start_note=s.note; t=s.rest; } } const m=cpMonths(t,req.start_ym); if(m&&req.duration_months===undefined){ req.duration_months=String(m.n); t=m.rest; } return cpClean(t.replace(/(?:기간|투입|시작|부터|까지|정도|예정|필요|구함|구합니다|요청|찾습니다)(?![가-힣])/g,' ')); }
   const LAB_IN=[['sell',new RegExp('(?:판매\\s*(?:단가)?|고객\\s*단가)\\s*[:：]?\\s*'+CP_MONEY+'\\s*(?:이하|이내)?')],['buy',new RegExp('(?:매입\\s*(?:목표)?\\s*(?:단가)?|목표\\s*단가)\\s*[:：]?\\s*'+CP_MONEY+'\\s*(?:이하|이내)?')]];
+  // 콜론 없이 적은 이름표(「고객사 가나은행」)는 뒤의 말이 그 칸의 값으로 분명할 때만 쓴다. 「고객 요청으로」 「기술 검토 후」 같은 말은 칸에 넣지 않는다
+  function spaceOk(k,label,v){
+    if(k==='requester'||k==='client') return !!findParty(v)||(!cpTalk(v)&&v.split(' ').length<=2&&/요청처|요청자|회사|고객사|최종/.test(label));
+    if(k==='place') return cpPlace(v)||(/근무/.test(label)&&!cpTalk(v)); if(k==='must'&&/^기술$/.test(label)) return /[A-Za-z]/.test(v)&&!cpTalk(v); if(k==='alias'||k==='must'||k==='nice') return !cpTalk(v); return true;
+  }
   function token(t0){
     let t=cpClean(t0.replace(/^\s*(?:[-•*·▶■]|\d+[.)])\s+/,'')); if(!t) return;
     let m=CP_LABEL_COLON.exec(t); if(m) return labelled(cpKey(m[1]),m[2]);
     const after=[]; LAB_IN.forEach(([k,re])=>{ const x=re.exec(t); if(!x) return; const w=cpWon([x[0],x[1],x[2],x[3]]); t=t.replace(re,' '); if(w===null) unread.push(cpClean(x[0])); else after.push([k,w]); });
     t=cpClean(t);
-    if(t&&(m=CP_LABEL_SPACE.exec(t))&&!['role','hc','grade'].includes(cpKey(m[1]))){ const k=cpKey(m[1]); labelled(k,m[2]); t=''; }
+    if(t&&(m=CP_LABEL_SPACE.exec(t))&&!['role','hc','grade'].includes(cpKey(m[1]))&&spaceOk(cpKey(m[1]),m[1],cpClean(m[2]))){ const k=cpKey(m[1]); labelled(k,m[2]); t=''; }
     { const a=/\d{2}\s*(?:세)?\s*[~∼-]\s*\d{2}\s*세|\d{2}\s*세\s*(?:이하|미만|이상)/.exec(t); if(a){ labelled('age',a[0]); lastKey=''; t=cpClean(t.replace(a[0],' ')); } }
     if(t&&!req.requester_party_id&&/\s/.test(t)){ const w=t.split(' ')[0], q=findParty(w); if(q&&!(has(q,'최종 고객')&&!has(q,'통로 회사')&&!has(q,'계약 창구'))){ setReq(q); t=cpClean(t.slice(w.length)); } }   // 「○○에서 PM 1명 …」
     if(t){ const pt=findParty(t); if(pt){ const cli=tokenNo>0&&has(pt,'최종 고객')&&!has(pt,'통로 회사')&&!has(pt,'계약 창구'); if(cli||req.requester_party_id) setCli(pt); else setReq(pt); lastKey=''; t=''; } }   // 맨 앞의 회사는 요청처로 본다
@@ -102,9 +121,9 @@ function cmnParseRequest(text,ctx){
     after.forEach(([k,w])=>{ rateN[k]++; const f=k==='sell'?'rate_sell':'rate_buy_target'; if(cur()) cur()[f]=w; else com[f]=w; });
     if(t) t=free(t);
     if(t){ const i=cpTake(t,c.industries), y=cpTake(i.rest,c.types); if((i.got.length||y.got.length)&&cpClean(y.rest)===''){ if(i.got.length) put('industry',i.got[0]); if(y.got.length) put('project_type',y.got[0]); t=''; } }
-    if(t&&!req.work_place&&cpPlace(t)){ req.work_place=t; t=''; }
+    if(t&&!req.work_place){ const pl=cpPlaceIn(t); if(pl){ req.work_place=pl.place; t=pl.rest; } }
     if(t&&(lastKey==='must'||lastKey==='nice')){ skills(lastKey==='must'?'must_skills':'nice_skills',t); t=''; }
-    if(t){ if(!requesterName&&!lines.length&&t.length<=30&&!/[\d?!]|(?:다|요|까|음)$/.test(t)&&tokenNo===0) requesterName=cpClean(t.replace(/(?:에서|측|쪽)?\s*(?:요청|의뢰)?$/,'')); else unread.push(t); }
+    if(t){ if(!requesterName&&!lines.length&&t.length<=30&&!/[\d?!]|(?:다|요|까|음)$/.test(t)&&!cpTalk(t.replace(/(?:에서|측|쪽)?\s*(?:요청|의뢰)?$/,''))&&tokenNo===0) requesterName=cpClean(t.replace(/(?:에서|측|쪽)?\s*(?:요청|의뢰)?$/,'')); else unread.push(t); }
   }
   // 나누기: 줄 → (기술 · 메모는 줄 끝까지 한 값) → 쉼표(천 단위 쉼표는 제외) · 「 / 」 · 세미콜론
   let tokenNo=0;
@@ -124,4 +143,4 @@ function cmnParseRequest(text,ctx){
   if(!req.work_place) missing.push('근무지'); if(!req.start_ym) missing.push('투입 시기'); if(!req.duration_months) missing.push('기간'); if(!lines.length||lines.some(l=>!l.rate_buy_target)) missing.push('매입 목표 단가');
   return {req,lines,requesterName,clientName,unread:[...new Set(unread.map(cpClean).filter(Boolean))],notes:[...new Set(notes)],missing};
 }
-if(typeof module!=='undefined'&&module.exports) module.exports={cmnParseRequest,cpStart,cpMonths,cpDate,cpPlace,cpTake};
+if(typeof module!=='undefined'&&module.exports) module.exports={cmnParseRequest,cpStart,cpMonths,cpDate,cpPlace,cpPlaceIn,cpTake};
